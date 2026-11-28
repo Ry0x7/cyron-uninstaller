@@ -1,6 +1,6 @@
 [package]
 name = "cyron"
-version = "0.2.5"
+version = "0.2.6"
 description = "Windows Application Uninstaller, Disk Analyzer & Cleaner"
 authors = ["Chryypt"]
 license-file = "../LICENSE"

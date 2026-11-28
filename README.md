@@ -4,9 +4,9 @@ Cyron is a Windows desktop app for uninstalling software, finding what takes up 
 
 ## Download for Windows
 
-**[Download Cyron 0.2.5 for Windows](https://github.com/Ry0x7/cyron-uninstaller/releases/tag/v0.2.5)**
+**[Download Cyron 0.2.6 for Windows](https://github.com/Ry0x7/cyron-uninstaller/releases/tag/v0.2.6)**
 
-Cyron 0.2.5 is the current stable release. The Windows binaries are unsigned. Choose the `x64-setup.exe` asset for a per-user install and verify it against the release's `SHA256SUMS.txt`. Windows may show an unknown-publisher warning. [Release notes](docs/RELEASE_NOTES_v0.2.5.md)
+Cyron 0.2.6 is the current stable release. The Windows binaries are unsigned. Choose the `x64-setup.exe` asset for a per-user install and verify it against the release's `SHA256SUMS.txt`. Windows may show an unknown-publisher warning. [Release notes](docs/RELEASE_NOTES_v0.2.6.md)
 
 Cyron targets Windows 10 (1809 or later) and Windows 11 on x64 and uses the Microsoft Edge WebView2 Runtime.
 
@@ -37,6 +37,10 @@ Open **Performance → Monitor** for a Task Manager-style view. The resource rai
 Search installed Windows apps, current-user Store packages, Steam games and detected portable apps. Use **Find by window** if you know the window but need to identify the app. For supported apps, review the uninstall action and then check any leftover files or registry entries separately.
 
 ![Cyron Applications inventory with search, scope filters, and per-app uninstall controls](docs/screenshots/applications.png)
+
+### Open a folder from Explorer in the running window
+
+Right-click a folder and choose **Analyze with Cyron**, **Find Duplicates with Cyron** or **View Storage Breakdown with Cyron**. If Cyron is already open, it restores and focuses that window and opens the folder there instead of starting another instance. The last launch wins when two folders are clicked in quick succession.
 
 ### Search every fixed drive instantly
 
