@@ -55,7 +55,7 @@ pub struct AppState {
     pub force_delete_plans: Arc<Mutex<HashMap<String, explorer::StoredForceDeletePlan>>>,
     pub kill_process_plans: Arc<Mutex<HashMap<String, explorer::StoredKillProcessPlan>>>,
     pub cached_apps: Arc<Mutex<Option<(std::time::Instant, apps::AppInventory)>>>,
-    pub startup_route: Arc<Mutex<Option<explorer::StartupRoute>>>,
+    pub startup_route: Arc<Mutex<StartupRouteSlot>>,
     /// One optional Windows Performance Recorder session started by this app.
     pub performance_trace: Arc<Mutex<Option<perf::TraceSession>>>,
     pub index_manager: Arc<index::IndexManager>,
@@ -63,6 +63,51 @@ pub struct AppState {
     pub search_index: Arc<searchindex::SearchState>,
     /// True until the user deliberately enables cleaning.
     pub read_only: Arc<AtomicBool>,
+}
+
+/// One pending startup route plus the order of second-instance launches. Only
+/// the newest launch may store its route, so a slow registry lookup from an
+/// older launch cannot overwrite the folder the user clicked last.
+pub struct StartupRouteSlot {
+    next_sequence: u64,
+    pending: Option<explorer::StartupRoute>,
+}
+
+impl StartupRouteSlot {
+    fn new(pending: Option<explorer::StartupRoute>) -> Self {
+        Self {
+            next_sequence: 0,
+            pending,
+        }
+    }
+
+    /// Claims this launch's place before parsing leaves the window thread.
+    fn begin(&mut self) -> u64 {
+        let sequence = self.next_sequence;
+        self.next_sequence += 1;
+        sequence
+    }
+
+    /// Stores the route only while no later launch has begun. A parser that
+    /// resolves after a newer launch is a no-op, so the last click wins even
+    /// when its route is cheaper to resolve.
+    fn store_latest(&mut self, sequence: u64, route: explorer::StartupRoute) -> bool {
+        if sequence + 1 != self.next_sequence {
+            return false;
+        }
+        self.pending = Some(route);
+        true
+    }
+
+    pub(crate) fn take(&mut self) -> Option<explorer::StartupRoute> {
+        self.pending.take()
+    }
+}
+
+impl Default for StartupRouteSlot {
+    fn default() -> Self {
+        Self::new(None)
+    }
 }
 
 impl Default for AppState {
@@ -97,13 +142,54 @@ impl Default for AppState {
     }
 }
 
+/// Emitted after a second instance's command line has been stored as the
+/// pending startup route, so the webview can take it through `get_startup_route`.
+const STARTUP_ROUTE_EVENT: &str = "cyron-startup-route";
+
 pub fn run() {
     let args: Vec<String> = std::env::args().collect();
     let startup_route = explorer::parse_startup_args(&args);
     let mut state = AppState::default();
-    state.startup_route = Arc::new(Mutex::new(startup_route));
+    state.startup_route = Arc::new(Mutex::new(StartupRouteSlot::new(startup_route)));
 
     tauri::Builder::default()
+        // Registered before any other plugin: an extra process (for example a
+        // second "Analyze with Cyron" shell verb) exits during setup before it
+        // can create a window, handing its command line to this instance. We
+        // reuse the running main window instead of growing the window pile.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            use tauri::{Emitter, Manager};
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+            // Claim this launch's place before parsing leaves the window
+            // thread, so a slower earlier route cannot overwrite a newer one
+            // when it resolves.
+            let sequence = match app.state::<AppState>().startup_route.lock() {
+                Ok(mut slot) => slot.begin(),
+                Err(_) => return,
+            };
+            // Resolving an executable route reads the uninstall registry, so
+            // keep it off the window thread. The route joins the same pending
+            // slot the cold-start path already hands to `get_startup_route`.
+            let app = app.clone();
+            std::thread::spawn(move || {
+                let Some(route) = explorer::parse_startup_args(&args) else {
+                    return;
+                };
+                let state = app.state::<AppState>();
+                let Ok(mut slot) = state.startup_route.lock() else {
+                    return;
+                };
+                if !slot.store_latest(sequence, route) {
+                    return;
+                }
+                drop(slot);
+                let _ = app.emit(STARTUP_ROUTE_EVENT, ());
+            });
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -202,4 +288,55 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running Cyron");
+}
+
+#[cfg(test)]
+mod startup_route_tests {
+    use super::*;
+
+    fn route(path: &str) -> explorer::StartupRoute {
+        explorer::StartupRoute {
+            view: "analyzer".to_string(),
+            path: Some(path.to_string()),
+            subview: Some("map".to_string()),
+            target_app_id: None,
+            action: Some("scan".to_string()),
+            note: None,
+        }
+    }
+
+    #[test]
+    fn older_launch_cannot_overwrite_a_newer_one() {
+        let mut slot = StartupRouteSlot::default();
+        let older = slot.begin();
+        let newer = slot.begin();
+
+        assert!(!slot.store_latest(older, route("A")));
+        assert!(slot.store_latest(newer, route("B")));
+        assert_eq!(slot.take().unwrap().path.as_deref(), Some("B"));
+        assert!(slot.take().is_none());
+    }
+
+    #[test]
+    fn later_launch_replaces_a_route_stored_before_it_began() {
+        let mut slot = StartupRouteSlot::default();
+        let older = slot.begin();
+        assert!(slot.store_latest(older, route("A")));
+
+        let newer = slot.begin();
+        assert!(slot.store_latest(newer, route("B")));
+        assert_eq!(slot.take().unwrap().path.as_deref(), Some("B"));
+    }
+
+    #[test]
+    fn stale_launch_cannot_refill_after_the_newer_route_was_taken() {
+        let mut slot = StartupRouteSlot::default();
+        let older = slot.begin();
+        let newer = slot.begin();
+        assert!(slot.store_latest(newer, route("B")));
+        assert_eq!(slot.take().unwrap().path.as_deref(), Some("B"));
+
+        assert!(!slot.store_latest(older, route("A")));
+        assert!(slot.take().is_none());
+    }
 }

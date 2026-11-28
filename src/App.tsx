@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { api } from "./lib/api";
 import { IconButton, cx } from "./components/ui";
 import {
@@ -30,6 +31,7 @@ import { useInstalledVersion } from "./lib/updates";
 import type { InstalledApp, StartupRoute, ViewId } from "./lib/types";
 
 const COLLAPSE_KEY = "cyron.sidebar.collapsed";
+const STARTUP_ROUTE_EVENT = "cyron-startup-route";
 
 type Destination = "home" | "search" | "applications" | "storage" | "performance" | "history" | "settings";
 type NavDestination = Exclude<Destination, "settings">;
@@ -96,6 +98,18 @@ function defaultView(destination: Destination): ViewId {
     case "settings":
       return "settings";
   }
+}
+
+function routeDestination(route: StartupRoute): Destination | null {
+  // Modal verbs open over the current view; they do not remount a destination.
+  if (
+    route.action === "force-delete" ||
+    route.action === "find-locks" ||
+    route.action === "kill-process"
+  ) {
+    return null;
+  }
+  return destinationForView(route.view as ViewId);
 }
 
 function readCollapsed(): boolean {
@@ -234,6 +248,9 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [visited, setVisited] = useState<Destination[]>(["home"]);
   const [startupRoute, setStartupRoute] = useState<StartupRoute | null>(null);
+  const [startupRouteEpochs, setStartupRouteEpochs] = useState<
+    Partial<Record<Destination, number>>
+  >({});
   const [cleanerTargetId, setCleanerTargetId] = useState<string | null>(null);
   const [recoveryRequest, setRecoveryRequest] = useState(0);
   const [apps, setApps] = useState<InstalledApp[]>([]);
@@ -287,25 +304,65 @@ export default function App() {
     [navigate, view],
   );
 
+  const applyStartupRoute = useCallback(
+    (route: StartupRoute) => {
+      setStartupRoute(route);
+      // Bump only the destination receiving the route: routes for other views
+      // and modal verbs must not remount an existing scan.
+      const destination = routeDestination(route);
+      if (destination) {
+        setStartupRouteEpochs((current) => ({
+          ...current,
+          [destination]: (current[destination] ?? 0) + 1,
+        }));
+      }
+      if (route.action === "force-delete" && route.path) {
+        setForceDeleteTarget(route.path);
+      } else if (route.action === "find-locks" && route.path) {
+        setFindLocksTarget(route.path);
+      } else if (route.action === "kill-process" && route.path) {
+        setKillProcessTarget(route.path);
+      } else {
+        navigate(route.view as ViewId);
+      }
+    },
+    [navigate],
+  );
+
+  // The backend owns the pending route: a cold start and a second instance both
+  // store it in the same slot. The event only says "take it", and the drain
+  // after subscribing also catches a route that arrived before this listener.
   useEffect(() => {
-    api
-      .getStartupRoute()
-      .then((route) => {
-        if (route) {
-          setStartupRoute(route);
-          if (route.action === "force-delete" && route.path) {
-            setForceDeleteTarget(route.path);
-          } else if (route.action === "find-locks" && route.path) {
-            setFindLocksTarget(route.path);
-          } else if (route.action === "kill-process" && route.path) {
-            setKillProcessTarget(route.path);
-          } else {
-            navigate(route.view as ViewId);
-          }
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    const takeRoute = () => {
+      api
+        .getStartupRoute()
+        .then((route) => {
+          // The command already took the route; dropping it here would lose a
+          // launch. Applying after teardown is a harmless no-op at the root.
+          if (route) applyStartupRoute(route);
+        })
+        .catch(() => {});
+    };
+    // Preserve the cold-start intake, then cover routes that arrived before
+    // the listener finished subscribing.
+    takeRoute();
+    listen(STARTUP_ROUTE_EVENT, takeRoute)
+      .then((stop) => {
+        if (disposed) {
+          stop();
+        } else {
+          unlisten = stop;
+          takeRoute();
         }
       })
       .catch(() => {});
-  }, [navigate]);
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [applyStartupRoute]);
 
   const navigateToCleanerWithTarget = useCallback(
     (targetId?: string) => {
@@ -405,7 +462,7 @@ export default function App() {
       <main className="main" id="main-content" aria-label="Cyron content">
         {visited.map((destination) => (
           <ViewSlot
-            key={destination}
+            key={`${destination}:${startupRouteEpochs[destination] ?? 0}`}
             id={destination}
             active={activeDestination === destination}
             label={TITLES[destination]}
