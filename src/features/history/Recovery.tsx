@@ -18,7 +18,12 @@ import {
 } from "../../lib/format";
 import type { CleanupLogEntry, QuarantineBatch } from "../../lib/types";
 
-type Pending = { kind: "restore" | "purge"; batch: QuarantineBatch };
+// "merge" is the second step of a restore whose registry key already exists.
+type Pending = { kind: "restore" | "merge" | "purge"; batch: QuarantineBatch };
+
+function isRegistryConflict(message: string): boolean {
+  return /conflict|already exists/i.test(message);
+}
 type Status = "loading" | "ready" | "error";
 
 function batchTotal(batches: QuarantineBatch[]): number {
@@ -71,14 +76,38 @@ export function Recovery() {
     setNote(null);
     setError(null);
     try {
-      if (kind === "restore") {
-        const result = await api.restoreQuarantine(batch.runId);
-        const detail = result.failed > 0 && result.errors.length > 0 ? ` ${result.errors[0]}` : "";
-        setNote(
-          `Restored ${plural(result.restored, "file")}${
-            result.skipped ? `, ${plural(result.skipped, "skipped")}` : ""
-          }${result.failed ? `, ${plural(result.failed, "failed")}` : ""}.${detail}`,
-        );
+      if (kind === "restore" || kind === "merge") {
+        const parts: string[] = [];
+        // A merge retry only re-applies the registry backup; files were handled already.
+        if (kind === "restore") {
+          const result = await api.restoreQuarantine(batch.runId);
+          const detail = result.failed > 0 && result.errors.length > 0 ? ` ${result.errors[0]}` : "";
+          parts.push(
+            `Restored ${plural(result.restored, "file")}${
+              result.skipped ? `, ${plural(result.skipped, "skipped")}` : ""
+            }${result.failed ? `, ${plural(result.failed, "failed")}` : ""}.${detail}`,
+          );
+        }
+        if (batch.hasRegistryBackup) {
+          try {
+            const reg = await api.restoreRegistryBackup(batch.runId, kind === "merge");
+            parts.push(
+              `Restored ${plural(reg.keysRestored, "registry key")} and ${plural(
+                reg.valuesRestored,
+                "value",
+              )}.${reg.errors.length > 0 ? ` ${reg.errors[0]}` : ""}`,
+            );
+          } catch (caught) {
+            if (kind === "restore" && isRegistryConflict(errorMessage(caught))) {
+              if (parts.length > 0) setNote(parts.join(" "));
+              setPending({ kind: "merge", batch });
+              await load();
+              return;
+            }
+            throw caught;
+          }
+        }
+        setNote(parts.join(" "));
       } else {
         const result = await api.purgeQuarantine(batch.runId);
         setNote(
@@ -131,12 +160,21 @@ export function Recovery() {
                   loading={busy === pending.batch.runId}
                   onClick={() => void confirm()}
                 >
-                  {pending.kind === "purge" ? "Delete permanently" : "Restore files"}
+                  {pending.kind === "purge"
+                    ? "Delete permanently"
+                    : pending.kind === "merge"
+                      ? "Merge values"
+                      : "Restore"}
                 </Button>
               </>
             }
           >
-            {pending.kind === "purge" ? (
+            {pending.kind === "merge" ? (
+              <>
+                <strong>This registry key already exists.</strong> Write the backed-up values into
+                it? Values with the same name are replaced; nothing else in the key is removed.
+              </>
+            ) : pending.kind === "purge" ? (
               <>
                 <strong>Permanently delete this batch?</strong>{" "}
                 {plural(pending.batch.fileCount, "file")} ({formatBytes(pending.batch.bytes)}) will be
@@ -145,7 +183,10 @@ export function Recovery() {
             ) : (
               <>
                 <strong>Restore this batch?</strong> {plural(pending.batch.fileCount, "file")} will go
-                back to the original path. Existing files are never overwritten.
+                back to the original path. Existing files are never overwritten
+                {pending.batch.hasRegistryBackup
+                  ? ", and the registry backup is re-applied (you confirm first if its key already exists)."
+                  : "."}
               </>
             )}
           </Banner>

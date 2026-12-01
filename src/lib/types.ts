@@ -457,6 +457,7 @@ export interface QuarantineBatch {
   fileCount: number;
   dir: string;
   targetIds: string[];
+  hasRegistryBackup: boolean;
 }
 
 export interface RestoreReport {

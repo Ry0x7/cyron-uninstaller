@@ -389,7 +389,7 @@ Last run: 2026-11-06, Windows 10/11 development machine, MSVC toolchain via
 
 - [x] G55: Strict quarantine recovery isolation
   CHECK: `src-tauri/src/cleanup.rs` (`restore_batch`, `purge_batch`, `read_journal`), `rc1_e2e_fixture.rs` Scenario 5
-  EXPECT: Restoring file quarantine never deletes or invalidates an outstanding registry backup; purging a mixed batch purges only quarantined files while preserving `registry_backup.reg` and its manifest entry; journal records distinguish file entries from `registry_backup` entries.
+  EXPECT: Restoring file quarantine never deletes or invalidates an outstanding registry backup; purging a batch (explicit, permanent) removes its quarantined files and `registry_backup.reg`, and the batch folder is gone afterwards; journal records distinguish file entries from `registry_backup` entries.
   EVIDENCE: Passed in `rc1_e2e_fixture.rs` Scenario 5.
 
 - [x] G56: Strict external GUI targeting verification with real HWND (Local Desktop: PASS; Headless CI: NOT VERIFIED)

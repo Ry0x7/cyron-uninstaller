@@ -186,6 +186,8 @@ pub struct QuarantineBatch {
     pub file_count: u64,
     pub dir: String,
     pub target_ids: Vec<String>,
+    /// The batch holds a `registry_backup.reg` that Restore must also apply.
+    pub has_registry_backup: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1123,6 +1125,7 @@ pub fn list_quarantine(root: &Path) -> Vec<QuarantineBatch> {
             file_count,
             dir: dir.to_string_lossy().to_string(),
             target_ids: manifest.target_ids,
+            has_registry_backup: has_reg_backup,
         });
     }
     batches.sort_by(|left, right| right.created_at.cmp(&left.created_at));
@@ -1267,7 +1270,8 @@ pub fn restore_batch(root: &Path, run_id: &str) -> Result<RestoreReport, String>
 }
 
 /// Deletes the files of one batch, then the batch itself. Only paths recorded
-/// in that batch's manifest and still inside the batch folder are removed.
+/// in that batch's manifest and still inside the batch folder are removed,
+/// plus the batch's own `registry_backup.reg`, since Purge gives up recovery.
 /// If any file fails to delete, the manifest is preserved so the user can safely retry.
 pub fn purge_batch(root: &Path, run_id: &str) -> Result<PurgeReport, String> {
     let dir = batch_dir(root, run_id)?;
@@ -1280,10 +1284,9 @@ pub fn purge_batch(root: &Path, run_id: &str) -> Result<PurgeReport, String> {
         removed_files: 0,
         freed_bytes: 0,
     };
-    let has_reg_backup = dir.join("registry_backup.reg").exists() || manifest.registry_backup.is_some();
     let mut remaining = Vec::new();
 
-    for item in manifest.items {
+    for item in std::mem::take(&mut manifest.items) {
         let stored = Path::new(&item.stored_path);
         let Ok(canonical) = fs::canonicalize(stored) else {
             // File already gone
@@ -1306,36 +1309,32 @@ pub fn purge_batch(root: &Path, run_id: &str) -> Result<PurgeReport, String> {
         }
     }
 
-    if remaining.is_empty() {
-        if has_reg_backup {
-            // Preserve outstanding registry recovery; do not delete batch or registry backup unexpectedly
-            manifest.items = Vec::new();
-            let _ = write_manifest(&dir, &manifest);
-            let journal_path = dir.join(JOURNAL_FILE);
-            let _ = fs::remove_file(&journal_path);
-            let reg_file = dir.join("registry_backup.reg");
-            let reg_entry = serde_json::json!({
-                "originalPath": manifest.registry_key_path.as_deref().unwrap_or(""),
-                "storedPath": reg_file.to_string_lossy(),
-                "size": manifest.backup_size_bytes.unwrap_or(0),
-                "sha256": manifest.backup_sha256.as_deref().unwrap_or(""),
-                "action": "registry_backup"
-            });
-            let line = serde_json::to_string(&reg_entry).unwrap_or_default();
-            use std::io::Write;
-            if let Ok(mut jf) = fs::OpenOptions::new().create(true).append(true).open(&journal_path) {
-                let _ = writeln!(jf, "{line}");
-                let _ = jf.flush();
-                let _ = jf.sync_all();
+    // Purge is the explicit "delete forever" action, so the registry backup goes
+    // too. It is kept only when deleting it fails, so a retry can finish the job.
+    let reg_file = dir.join("registry_backup.reg");
+    let mut reg_kept = false;
+    if let Ok(meta) = fs::symlink_metadata(&reg_file) {
+        match fs::remove_file(&reg_file) {
+            Ok(()) => {
+                report.removed_files += 1;
+                report.freed_bytes += meta.len();
             }
-        } else {
-            let _ = fs::remove_file(dir.join("registry_backup.reg"));
-            let _ = fs::remove_file(dir.join(JOURNAL_FILE));
-            let _ = fs::remove_file(dir.join(MANIFEST));
-            // `remove_dir` fails if anything unexpected is still inside, which is the
-            // behaviour we want.
-            let _ = fs::remove_dir(&dir);
+            Err(_) => reg_kept = true,
         }
+    }
+    let has_reg_backup = reg_kept;
+    if !reg_kept {
+        manifest.registry_backup = None;
+        manifest.backup_sha256 = None;
+        manifest.backup_size_bytes = None;
+    }
+
+    if remaining.is_empty() && !reg_kept {
+        let _ = fs::remove_file(dir.join(JOURNAL_FILE));
+        let _ = fs::remove_file(dir.join(MANIFEST));
+        // `remove_dir` fails if anything unexpected is still inside, which is the
+        // behaviour we want.
+        let _ = fs::remove_dir(&dir);
     } else {
         manifest.items = remaining;
         let _ = write_manifest(&dir, &manifest);
@@ -2580,6 +2579,45 @@ mod tests {
                 "{id} must be refused"
             );
         }
+    }
+
+    #[test]
+    fn purge_removes_a_registry_only_batch() {
+        let quarantine = std::env::temp_dir()
+            .join(format!("cyron-purge-reg-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&quarantine);
+        let batch = quarantine.join("dead-startup-test");
+        fs::create_dir_all(&batch).expect("batch");
+        fs::write(batch.join("registry_backup.reg"), b"Windows Registry Editor Version 5.00\r\n")
+            .expect("reg fixture");
+        write_manifest(
+            &batch,
+            &BatchManifest {
+                run_id: "dead-startup-test".into(),
+                created_at: 0,
+                expires_at: 0,
+                target_ids: Vec::new(),
+                items: Vec::new(),
+                registry_backup: Some("registry_backup.reg".into()),
+                registry_key_path: Some("HKCU\\Software\\Test".into()),
+                hive: None,
+                subkey_name: None,
+                app_id: None,
+                backup_sha256: None,
+                backup_size_bytes: Some(40),
+            },
+        )
+        .expect("manifest");
+
+        let listed = list_quarantine(&quarantine);
+        assert!(listed[0].has_registry_backup, "Restore needs to know to apply the .reg");
+
+        let purge = purge_batch(&quarantine, "dead-startup-test").expect("purge");
+        assert_eq!(purge.removed_files, 1);
+        assert_eq!(purge.freed_bytes, 38, "freed bytes come from the real .reg size");
+        assert!(!batch.exists(), "registry-only batch must be gone after purge");
+        assert!(list_quarantine(&quarantine).is_empty());
+        let _ = fs::remove_dir_all(&quarantine);
     }
 
     #[test]

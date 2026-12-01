@@ -396,9 +396,10 @@ fn main() {
     assert!(dummy_reg.exists(), "restore_batch must NEVER delete or invalidate registry_backup.reg");
     assert!(mixed_dir.join("manifest.json").exists(), "manifest must be preserved for registry recovery");
 
-    // Purge batch files when mixed:
+    // Purge is the explicit "delete forever" action, so it removes the registry backup too.
     let _ = cleanup::purge_batch(&quarantine_dir, &mixed_batch_id).expect("purge mixed batch");
-    assert!(dummy_reg.exists(), "purge_batch on mixed batch must NEVER delete registry_backup.reg");
+    assert!(!dummy_reg.exists(), "purge_batch must remove registry_backup.reg");
+    assert!(!mixed_dir.exists(), "purged batch folder must be gone");
 
     // Clean up dummy test batch
     let _ = fs::remove_file(&dummy_reg);
