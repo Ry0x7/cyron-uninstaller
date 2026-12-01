@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { api, errorMessage } from "../../lib/api";
 import { useSettings, type ThemePreference } from "../../lib/settings";
+import { useBulkSelection } from "../../lib/listView";
+import { setSelectedStartupItems } from "../../lib/startupSelection";
+import { BulkSelection, CopySelection, RowCheckbox } from "../../components/BulkSelection";
 import {
   checkForUpdate,
   formatDownloadProgress,
@@ -19,6 +22,7 @@ import {
   Button,
   Field,
   KeyValue,
+  Modal,
   Panel,
   ProgressBar,
   Toggle,
@@ -161,7 +165,7 @@ const SECTIONS: {
   { value: "about", label: "About", icon: IconInfo },
 ];
 
-export function Settings() {
+export function Settings({ initialTab = "appearance" }: { initialTab?: SettingsTab } = {}) {
   const {
     settings,
     setTheme,
@@ -171,7 +175,30 @@ export function Settings() {
     reset,
   } = useSettings();
 
-  const [tab, setTab] = useState<SettingsTab>("appearance");
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [administrator, setAdministrator] = useState<boolean | null>(null);
+  const [administratorRequest, setAdministratorRequest] = useState<boolean | null>(null);
+  const [restarting, setRestarting] = useState(false);
+  const [administratorError, setAdministratorError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (tab !== "safety") return;
+    void api.getAdministratorMode().then(setAdministrator).catch((error) => setAdministratorError(errorMessage(error)));
+  }, [tab]);
+
+  const changeAdministratorMode = async () => {
+    if (administratorRequest === null || restarting) return;
+    setRestarting(true);
+    setAdministratorError(null);
+    try {
+      await api.restartWithAdministratorMode(administratorRequest);
+    } catch (error) {
+      setAdministratorError(errorMessage(error));
+    } finally {
+      setAdministratorRequest(null);
+      setRestarting(false);
+    }
+  };
 
   const [updatePhase, setUpdatePhase] = useState<UpdatePhase>("idle");
   const [availableUpdate, setAvailableUpdate] = useState<AvailableUpdate | null>(null);
@@ -314,6 +341,7 @@ export function Settings() {
   const [startupError, setStartupError] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [copiedStartup, setCopiedStartup] = useState<string | null>(null);
+  const startupSelection = useBulkSelection(startupItems, (item) => item.id);
 
   const loadStartup = () => {
     setStartupLoading(true);
@@ -329,34 +357,16 @@ export function Settings() {
       });
   };
 
-  const handleToggleStartup = async (item: StartupItem) => {
-    if (item.isProtected || !item.canToggle) return;
-    const targetState = !item.enabled;
-    const actionLabel = targetState ? "enable" : "disable";
-    let confirmed = false;
-    try {
-      confirmed = await ask(
-        `Are you sure you want to ${actionLabel} "${item.name}" from starting automatically?`,
-        {
-          title: targetState ? "Enable at startup?" : "Disable at startup?",
-          kind: "warning",
-          okLabel: targetState ? "Enable" : "Disable",
-          cancelLabel: "Cancel",
-        },
-      );
-    } catch (err) {
-      setStartupError(errorMessage(err));
-      return;
-    }
-    if (!confirmed) return;
-
-    setTogglingId(item.id);
+  const handleToggleStartup = async (items: readonly StartupItem[], enabled: boolean) => {
+    if (togglingId || !items.length) return;
+    setTogglingId(items[0].id);
     setStartupError(null);
     try {
-      const updated = await api.setStartupItemEnabled(item.id, targetState);
-      setStartupItems((prev) =>
-        prev.map((i) => (i.id === updated.id ? updated : i)),
-      );
+      const result = await setSelectedStartupItems(items, enabled);
+      if (!result) return;
+      const updated = new Map(result.updated.map((item) => [item.id, item]));
+      setStartupItems((current) => current.map((item) => updated.get(item.id) ?? item));
+      if (result.errors.length) setStartupError(result.errors.join(" "));
     } catch (err) {
       setStartupError(errorMessage(err));
     } finally {
@@ -656,11 +666,20 @@ export function Settings() {
                       Turning an app off keeps its startup entry and only stops Windows from
                       launching it. You can turn it back on at any time; nothing is deleted.
                     </p>
+                    <BulkSelection label="Startup applications" {...startupSelection.controls} disabled={togglingId !== null}>
+                      <CopySelection label="Copy selected commands" values={startupSelection.selected.map((item) => item.command)} />
+                      <Button size="sm" disabled={togglingId !== null || !startupSelection.selected.some((item) => item.canToggle && !item.isProtected && !item.enabled)}
+                        onClick={() => void handleToggleStartup(startupSelection.selected, true)}>Enable selected…</Button>
+                      <Button size="sm" disabled={togglingId !== null || !startupSelection.selected.some((item) => item.canToggle && !item.isProtected && item.enabled)}
+                        onClick={() => void handleToggleStartup(startupSelection.selected, false)}>Disable selected…</Button>
+                    </BulkSelection>
                     <ul className="set-startup-list">
                       {startupItems.map((item) => (
                         <li className="set-startup-item" key={item.id}>
                           <div className="set-startup-info">
                             <div className="set-startup-name">
+                              <RowCheckbox label={item.name} checked={startupSelection.checked.has(item.id)}
+                                disabled={togglingId !== null} onToggle={() => startupSelection.toggle(item)} />
                               <span className="set-startup-title">{item.name}</span>
                               <span className="set-startup-badges">
                                 <Badge tone="neutral">{item.location}</Badge>
@@ -682,7 +701,8 @@ export function Settings() {
                                 size="sm"
                                 variant={item.enabled ? "secondary" : "primary"}
                                 loading={togglingId === item.id}
-                                onClick={() => handleToggleStartup(item)}
+                                disabled={togglingId !== null}
+                                onClick={() => void handleToggleStartup([item], !item.enabled)}
                               >
                                 {item.enabled ? "Disable" : "Enable"}
                               </Button>
@@ -847,6 +867,29 @@ export function Settings() {
 
             {tab === "safety" && (
               <div className="set-stack">
+                <Panel title="Windows privileges">
+                  <Toggle
+                    checked={administrator === true}
+                    disabled={administrator === null || restarting}
+                    label="Administrator mode"
+                    description="Restart Cyron with administrator access for features such as fast NTFS scans. Turn it off to restart in standard mode. This switch applies to the current session."
+                    onChange={setAdministratorRequest}
+                  />
+                  {administratorError && <Banner tone="caution">{administratorError}</Banner>}
+                </Panel>
+                <Modal
+                  open={administratorRequest !== null}
+                  title={administratorRequest ? "Restart as administrator?" : "Restart in standard mode?"}
+                  onClose={() => { if (!restarting) setAdministratorRequest(null); }}
+                  footer={<>
+                    <Button variant="ghost" disabled={restarting} onClick={() => setAdministratorRequest(null)}>Cancel</Button>
+                    <Button variant="primary" loading={restarting} onClick={() => void changeAdministratorMode()}>Restart</Button>
+                  </>}
+                >
+                  <p>{administratorRequest
+                    ? "Cyron will close its current scans and reviews. Windows will ask you to approve administrator access."
+                    : "Cyron will close its current scans and reviews and restart with your desktop account's standard privileges."}</p>
+                </Modal>
                 <Panel title="Safety and quarantine">
                   <div className="set-status">
                     <Badge tone={settings.readOnly ? "accent" : "caution"}>
@@ -864,7 +907,7 @@ export function Settings() {
                     checked={!settings.readOnly}
                     onChange={(enabled) => setReadOnly(!enabled)}
                     label="Cleaning enabled"
-                    description="Off by default. Cyron still previews every cleanup and asks you to confirm. Eligible files move to a 7-day quarantine you can restore; protected data is refused by the backend, not merely hidden. Cyron never asks for administrator rights."
+                    description="Off by default. Cyron previews each cleanup and asks you to confirm. Eligible files move to a 7-day quarantine you can restore."
                   />
 
                   <hr className="hairline" />

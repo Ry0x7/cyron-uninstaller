@@ -7,6 +7,7 @@ import {
   Drawer,
   EmptyState,
   Eyebrow,
+  IconButton,
   KeyValue,
   Panel,
   ProgressBar,
@@ -21,12 +22,15 @@ import {
   ViewHeader,
 } from "../../components/ui";
 import {
+  IconChevronDown,
   IconChevronRight,
+  IconChevronUp,
   IconCleaner,
   IconInfo,
   IconLock,
   IconRefresh,
 } from "../../components/Icons";
+import { ContextMenu, menuGroups, pathEntries, useContextMenu } from "../../components/ContextMenu";
 import { api, errorMessage, invalidateCaches } from "../../lib/api";
 import {
   CLEANUP_GROUPS,
@@ -47,7 +51,8 @@ import {
   relativeTime,
   truncateMiddle,
 } from "../../lib/format";
-import { RISK_DESCRIPTION, RISK_LABEL, RISK_ORDER } from "../../lib/risk";
+import { RISK_DESCRIPTION, RISK_LABEL, RISK_ORDER, riskRank } from "../../lib/risk";
+import { sortRows, useListPrefs, type SortDir, type SortValue } from "../../lib/listView";
 import { useSettings } from "../../lib/settings";
 import {
   CLEANUP_EVENT,
@@ -86,8 +91,31 @@ function categoryLabel(category: string): string {
   return CATEGORY_LABEL[category] ?? `Other · ${category}`;
 }
 
-function bySize(a: CacheTarget, b: CacheTarget): number {
-  return b.size - a.size || a.tool.localeCompare(b.tool) || a.label.localeCompare(b.label);
+const SORT_OPTIONS = [
+  { value: "size", label: "Size" },
+  { value: "name", label: "Name" },
+  { value: "files", label: "File count" },
+  { value: "modified", label: "Last modified" },
+  { value: "risk", label: "Risk" },
+];
+const SORT_KEYS = SORT_OPTIONS.map((option) => option.value);
+const RISK_KEYS = ["all", ...RISK_ORDER];
+const LIST_DEFAULTS = { sort: "size", dir: "desc", filter: "all" } as const;
+const firstDirection = (sort: string): SortDir => (sort === "name" || sort === "risk" ? "asc" : "desc");
+
+function sortKey(sort: string): (target: CacheTarget) => SortValue {
+  switch (sort) {
+    case "name":
+      return (target) => `${target.tool} ${target.label}`;
+    case "files":
+      return (target) => target.fileCount;
+    case "modified":
+      return (target) => target.lastModified;
+    case "risk":
+      return (target) => riskRank(target.risk);
+    default:
+      return (target) => target.size;
+  }
 }
 
 function detailId(target: CacheTarget): string {
@@ -117,7 +145,10 @@ export function Cleaner({
   const [refreshing, setRefreshing] = useState(false);
 
   const [search, setSearch] = useState("");
-  const [riskFilter, setRiskFilter] = useState<RiskFilter>("all");
+  const list = useListPrefs("cleaner", LIST_DEFAULTS, { sorts: SORT_KEYS, filters: RISK_KEYS });
+  const riskFilter = list.prefs.filter as RiskFilter;
+  const setRiskFilter = list.setFilter;
+  const rowMenu = useContextMenu<CacheTarget>();
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [driveFilter, setDriveFilter] = useState<string>("all");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -289,18 +320,23 @@ export function Cleaner({
     });
   }, [existing, search, riskFilter, categoryFilter, driveFilter]);
 
+  const { sort, dir } = list.prefs;
   const groups = useMemo(
-    () => groupTargets(visible.filter((target) => target.risk !== "protected")),
-    [visible],
+    () =>
+      groupTargets(visible.filter((target) => target.risk !== "protected")).map((group) => ({
+        ...group,
+        targets: sortRows(group.targets, sortKey(sort), dir),
+      })),
+    [visible, sort, dir],
   );
 
   const protectedItems = useMemo(
-    () => visible.filter((target) => target.risk === "protected").sort(bySize),
-    [visible],
+    () => sortRows(visible.filter((target) => target.risk === "protected"), sortKey(sort), dir),
+    [visible, sort, dir],
   );
 
   const selectableVisible = useMemo(() => visible.filter(isSelectable), [visible]);
-  const selection = useMemo(() => selectedTotals(existing, selected), [existing, selected]);
+  const selection = useMemo(() => selectedTotals(selectableVisible, selected), [selectableVisible, selected]);
 
   const appliedFilters = search.trim() !== "" || riskFilter !== "all" || categoryFilter !== "all" || driveFilter !== "all";
 
@@ -324,6 +360,29 @@ export function Cleaner({
     if (!isSelectable(target)) return;
     setSelected((current) => toggleSelection(current, target.id));
   };
+
+  // Right-click actions reuse the same selection, so protected rows stay unselectable.
+  const rowMenuItems = (target: CacheTarget) =>
+    menuGroups(
+      isSelectable(target)
+        ? [
+            {
+              label: selected.has(target.id) ? "Deselect" : "Select",
+              onSelect: () => toggleTarget(target),
+            },
+            { label: "Select only this", onSelect: () => setSelected(new Set([target.id])) },
+          ]
+        : [],
+      target.risk === "protected"
+        ? []
+        : [
+            {
+              label: expanded.has(target.id) ? "Hide details" : "Show details",
+              onSelect: () => toggleExpanded(target.id),
+            },
+          ],
+      pathEntries(target.path),
+    );
 
   const toggleGroup = (items: CacheTarget[], on: boolean) => {
     setSelected((current) => {
@@ -352,7 +411,7 @@ export function Cleaner({
   };
 
   const openPreview = async () => {
-    const ids = Array.from(selected);
+    const ids = selectableVisible.filter((target) => selected.has(target.id)).map((target) => target.id);
     if (ids.length === 0) return;
     const ticket = ++previewRequest.current;
     setPreviewLoading(true);
@@ -780,6 +839,23 @@ export function Cleaner({
                     ]}
                   />
                 )}
+                <Select
+                  ariaLabel="Sort by"
+                  value={sort}
+                  onChange={(value) => list.setSort(value, firstDirection(value))}
+                  options={SORT_OPTIONS}
+                />
+                <IconButton
+                  label={dir === "asc" ? "Ascending. Switch to descending" : "Descending. Switch to ascending"}
+                  onClick={list.toggleDir}
+                >
+                  {dir === "asc" ? <IconChevronUp size={14} /> : <IconChevronDown size={14} />}
+                </IconButton>
+                {!list.isDefault && (
+                  <Button size="sm" variant="ghost" onClick={list.reset}>
+                    Reset
+                  </Button>
+                )}
                 <span className="cl-toolbar__spacer" />
                 <Button
                   size="sm"
@@ -856,7 +932,10 @@ export function Cleaner({
                               className={`cl-item${isOpen ? " cl-item--open" : ""}`}
                               key={target.id}
                             >
-                              <div className={`cl-row${isOpen ? " cl-row--open" : ""}`}>
+                              <div
+                                className={`cl-row${isOpen ? " cl-row--open" : ""}`}
+                                onContextMenu={(event) => rowMenu.open(event, target)}
+                              >
                                 {selectable ? (
                                   <input
                                     type="checkbox"
@@ -971,7 +1050,11 @@ export function Cleaner({
                         </div>
                       </header>
                       {protectedItems.map((target) => (
-                        <div className="cl-protected__row" key={target.id}>
+                        <div
+                          className="cl-protected__row"
+                          key={target.id}
+                          onContextMenu={(event) => rowMenu.open(event, target)}
+                        >
                           <div className="cl-row__name">
                             <span className="cl-row__tool">{target.tool}</span>
                             <span className="cl-row__label">{target.label}</span>
@@ -1010,6 +1093,16 @@ export function Cleaner({
           </>
         ) : null}
       </div>
+
+      {rowMenu.menu && (
+        <ContextMenu
+          x={rowMenu.menu.x}
+          y={rowMenu.menu.y}
+          items={rowMenuItems(rowMenu.menu.target)}
+          onClose={rowMenu.close}
+          label={`${rowMenu.menu.target.tool} ${rowMenu.menu.target.label}`}
+        />
+      )}
 
       <Drawer
         open={previewOpen}

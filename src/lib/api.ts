@@ -144,6 +144,9 @@ export const api = {
   /** true means the backend is in read-only mode and refuses to execute. */
   getCleanupMode: () => call<boolean>("get_cleanup_mode"),
   setCleanupMode: (readOnly: boolean) => call<boolean>("set_cleanup_mode", { readOnly }),
+  getAdministratorMode: () => call<boolean>("get_administrator_mode"),
+  restartWithAdministratorMode: (elevated: boolean) =>
+    call<boolean>("restart_with_administrator_mode", { elevated }),
   listQuarantine: () => call<QuarantineBatch[]>("list_quarantine"),
   restoreQuarantine: (runId: string) =>
     call<RestoreReport>("restore_quarantine", { runId }),

@@ -428,7 +428,8 @@ export default function App() {
     () => <HistoryRecovery onNavigate={navigate} recoveryRequest={recoveryRequest} />,
     [navigate, recoveryRequest],
   );
-  const settingsView = useMemo(() => <Settings />, []);
+  const settingsTab = startupRoute?.view === "settings" && startupRoute.subview === "safety" ? "safety" : "appearance";
+  const settingsView = useMemo(() => <Settings initialTab={settingsTab} />, [settingsTab]);
 
   const activeDestination = destinationForView(view);
 

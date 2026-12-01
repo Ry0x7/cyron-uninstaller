@@ -204,7 +204,7 @@ Monitor and Processes update once a second while visible. **Pause** stops automa
 - **Kernel, drivers and recent changes**: kernel time has no process row. When it dominates, Cyron shows the kernel share of busy CPU, the application CPU it does not explain, installed display/storage/network driver versions and package dates, and matching driver, storage, power or service errors from the Windows System log over the last seven days. A recent driver date beside a new slowdown is a lead, not proof of cause. Windows does not attribute DPC/ISR time to one driver in these counters; the optional trace is how you inspect that detail. **Open Reliability Monitor** shows the Windows reliability history without changing anything.
 - **Startup and scheduled tasks**: each startup entry shows its exact command, source and state. Boot impact comes only from Windows' administrator-only Diagnostics-Performance log; without that access the page says **Unavailable**. Enabling or disabling an entry is reversible, preserves the registration, and asks for confirmation in a native dialog. Machine-wide entries need administrator rights and stay unavailable otherwise. Scheduled tasks are listed read-only; Cyron never disables or runs them.
 - **Before and after**: record a labeled measurement, make the change you want to evaluate, then record another. The page compares CPU, memory, commit, disk busy and recorded boot time. Two samples show association, not causation, and Cyron does not claim a guaranteed speed gain.
-- **Advanced diagnostic trace**: only helpful when the basic metrics and the 20-second capture cannot explain the lag. It requires Windows Performance Recorder and an administrator session, stays on this PC, and is never uploaded. Cyron does not elevate itself; reopen it with **Run as administrator** if you choose to trace.
+- **Advanced diagnostic trace**: requires Windows Performance Recorder and an administrator session. Use **Settings → Safety → Administrator mode** before starting a trace. The trace stays on this PC.
 
 Cyron does not offer RAM boosters, registry cleaning, service disabling, Prefetch deletion, page-file changes, Defender/update disabling or driver tweaks. Those are not supported performance fixes. Driver dates and event-log records are evidence for your own troubleshooting; Cyron never installs, rolls back or removes a driver. Recommendations carry their measured evidence, expected effect, risk and a way to verify the result.
 
@@ -254,9 +254,22 @@ Search is read-only: it never adds, renames or deletes files or changes the inde
 
 ---
 
+## List selection, sorting and filtering
+
+Use the toolbar on results lists to search, sort and filter. The count shows how many rows are visible out of the total.
+
+- **Right-click menus** reuse the row's actions and offer commands such as **Show in Explorer**, **Copy path** and **Select / Deselect**. Actions that change the system still require review. Protected rows are excluded from mutations.
+- **Remembered per screen.** Sort field, direction and filter are saved on this PC in your browser profile storage and come back next time. **Reset** appears whenever a view differs from its default and puts it back in one click. Search text is not remembered. Nothing is sent anywhere.
+- Use the row checkboxes or **Select all shown** to choose a set. Previews only include checked, eligible rows in the current view. Search selects from loaded results. Diagnostic reports can copy selected paths or summaries.
+- Recovery can restore or purge selected batches after an explicit review. Registry conflicts still require a separate confirmation for the affected batch. System Health lets you queue selected entries and review each removal in turn.
+
+---
+
 ## Reviewed Analyzer actions and Cleaner scope
 
-In **Storage & Cleanup → Disk space**, select a file or folder in the listing or treemap, then use **Add selected item**. Add more items as needed, or exclude paths from the selection. **Move to Recycle Bin…** and **Permanently delete…** open separate reviews showing the exact paths, content counts and estimated logical bytes. Confirm only after reviewing the operation. Permanent deletion bypasses quarantine; Cyron cannot restore it. Recycling does not free space until Windows empties its bin. Files are recycled separately; empty selected folders are removed only when empty. Cancel stops the remaining work between items. Review any failures; the Analyzer refreshes after an attempt.
+In **Storage & Cleanup → Disk space**, open **Files** and use the checkboxes or **Select all shown**. You can also check rows in the folder tree and Largest list, or use **Add selected item** in the treemap. A plan takes up to 64 paths, and a selected folder includes its contents. **Move to Recycle Bin…** and **Permanently delete…** open separate reviews showing the exact paths, item counts and estimated logical bytes. Permanent deletion bypasses quarantine. Windows frees space from recycled files when it empties the Recycle Bin. Cancel stops the remaining work between items. The Analyzer refreshes after the operation.
+
+**Settings → Safety → Administrator mode** restarts Cyron when you approve Windows UAC. Use this session for fast NTFS scans or actions that need administrator access. Turn the switch off to restart with standard privileges. The setting applies only to the running session, and you must finish any active cleanup or trace before switching.
 
 Cleanup can scan selected mounted local drives for its supported locations. It does not search every file on a drive for things to delete. Path, size, modification time, risk and consequences remain visible in the review; exclusions remain available through Settings. Unsupported generic temporary folders and installer servicing stores are left alone. Applications removed during this session and persistent removal history appear under known removed applications. You can explicitly scan for an app removed before Cyron was installed by supplying its name, publisher, or install path; such matches are never preselected and remain unverified until you review them. Quarantined space is still on disk until an explicit purge.
 

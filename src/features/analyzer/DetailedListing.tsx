@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useMemo } from "react";
 import {
   IconChevronDown,
   IconCopy,
@@ -7,15 +7,27 @@ import {
   IconInfo,
   IconSearch,
 } from "../../components/Icons";
+import { ContextMenu, copyText, useContextMenu } from "../../components/ContextMenu";
+import { BulkSelection, RowCheckbox } from "../../components/BulkSelection";
+import { toggleSelection } from "../../lib/cleanup";
 import { formatBytes, formatCount, formatDate, formatPercent } from "../../lib/format";
+import { useListPrefs } from "../../lib/listView";
 import type { ScanNode } from "../../lib/types";
+import { ANALYZER_PATH_LIMIT, canSelectAnalyzerNode } from "./AnalyzerActions";
 import "./detailedListing.css";
 
 export type ColumnKey = "name" | "size" | "allocated" | "percent" | "files" | "dirs" | "modified";
 
+const COLUMN_KEYS: ColumnKey[] = ["name", "size", "allocated", "percent", "files", "dirs", "modified"];
+const LIST_DEFAULTS = { sort: "size", dir: "desc", filter: "" } as const;
+
 interface DetailedListingProps {
   node: ScanNode;
   selectedPath: string;
+  filterText: string;
+  onFilterChange: (value: string) => void;
+  checked: Set<string>;
+  onCheckedChange: (paths: Set<string>) => void;
   onSelect: (node: ScanNode) => void;
   onDrill: (node: ScanNode) => void;
   onReveal: (path: string) => void;
@@ -25,26 +37,25 @@ interface DetailedListingProps {
 export const DetailedListing = memo(function DetailedListing({
   node,
   selectedPath,
+  filterText,
+  onFilterChange,
+  checked,
+  onCheckedChange,
   onSelect,
   onDrill,
   onReveal,
   onShowProperties,
 }: DetailedListingProps) {
-  const [sortField, setSortField] = useState<ColumnKey>("size");
-  const [sortAsc, setSortAsc] = useState(false);
-  const [filterText, setFilterText] = useState("");
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; item: ScanNode } | null>(null);
+  // Column and direction are remembered between visits; the filter text is not.
+  const list = useListPrefs("analyzer-listing", LIST_DEFAULTS, { sorts: COLUMN_KEYS });
+  const sortField = list.prefs.sort as ColumnKey;
+  const sortAsc = list.prefs.dir === "asc";
+  const rowMenu = useContextMenu<ScanNode>();
 
   const parentSize = node.size || 1;
 
-  const handleHeaderClick = (key: ColumnKey) => {
-    if (sortField === key) {
-      setSortAsc((prev) => !prev);
-    } else {
-      setSortField(key);
-      setSortAsc(key === "name"); // Default name to ascending, numbers to descending
-    }
-  };
+  // Name starts ascending, numbers descending.
+  const handleHeaderClick = (key: ColumnKey) => list.setSort(key, key === "name" ? "asc" : "desc");
 
   const items = useMemo(() => {
     let list = node.children.slice();
@@ -87,14 +98,11 @@ export const DetailedListing = memo(function DetailedListing({
     return list;
   }, [node.children, filterText, sortField, sortAsc]);
 
-  const copyPath = (path: string) => {
-    if (path) {
-      void navigator.clipboard.writeText(path);
-    }
-  };
+  const selectable = items.filter(canSelectAnalyzerNode);
+  const limit = Math.min(selectable.length, ANALYZER_PATH_LIMIT);
 
   return (
-    <div className="az-details-wrap" onClick={() => setContextMenu(null)}>
+    <div className="az-details-wrap">
       <div className="az-details-toolbar">
         <div className="az-details-search">
           <IconSearch size={14} className="az-details-search-icon" />
@@ -102,8 +110,9 @@ export const DetailedListing = memo(function DetailedListing({
             type="search"
             placeholder="Filter files in this folder..."
             value={filterText}
-            onChange={(e) => setFilterText(e.target.value)}
+            onChange={(e) => onFilterChange(e.target.value)}
             className="az-details-search-input"
+            aria-label="Filter files in this folder"
           />
         </div>
         <div className="az-details-summary">
@@ -112,10 +121,17 @@ export const DetailedListing = memo(function DetailedListing({
         </div>
       </div>
 
+      <BulkSelection label="Files and folders" shown={limit} count={checked.size}
+        selectLabel={selectable.length > limit ? `Select first ${limit} shown` : undefined}
+        onToggleAll={() => onCheckedChange(checked.size === limit
+          ? new Set()
+          : new Set(selectable.slice(0, limit).map((child) => child.path)))} />
+
       <div className="az-details-table-scroll">
         <table className="az-details-table" role="grid">
           <thead>
             <tr>
+              <th className="az-col-check" aria-label="Include in cleanup" />
               <th
                 className={`az-col-name ${sortField === "name" ? "is-sorted" : ""}`}
                 onClick={() => handleHeaderClick("name")}
@@ -199,7 +215,7 @@ export const DetailedListing = memo(function DetailedListing({
           <tbody>
             {items.length === 0 ? (
               <tr>
-                <td colSpan={6} className="az-details-empty">
+                <td colSpan={8} className="az-details-empty">
                   No items in this folder match the filter.
                 </td>
               </tr>
@@ -230,12 +246,16 @@ export const DetailedListing = memo(function DetailedListing({
                       }
                     }}
                     onContextMenu={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
                       onSelect(child);
-                      setContextMenu({ x: e.clientX, y: e.clientY, item: child });
+                      rowMenu.open(e, child);
                     }}
                   >
+                    <td className="az-col-check">
+                      {canSelectAnalyzerNode(child) && <RowCheckbox label={child.name}
+                        checked={checked.has(child.path)}
+                        disabled={checked.size >= ANALYZER_PATH_LIMIT && !checked.has(child.path)}
+                        onToggle={() => onCheckedChange(toggleSelection(checked, child.path))} />}
+                    </td>
                     <td className="az-col-name">
                       <div className="az-name-cell">
                         <span className={`az-item-icon az-item-icon--${child.kind}`}>
@@ -273,59 +293,39 @@ export const DetailedListing = memo(function DetailedListing({
         </table>
       </div>
 
-      {contextMenu && (
-        <div
-          className="az-context-menu"
-          style={{ top: contextMenu.y, left: contextMenu.x }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {contextMenu.item.kind === "dir" && (
-            <button
-              type="button"
-              className="az-context-item"
-              onClick={() => {
-                onDrill(contextMenu.item);
-                setContextMenu(null);
-              }}
-            >
-              <IconFolder size={14} /> Drill into folder
-            </button>
-          )}
-          {contextMenu.item.path && (
-            <>
-              <button
-                type="button"
-                className="az-context-item"
-                onClick={() => {
-                  onReveal(contextMenu.item.path);
-                  setContextMenu(null);
-                }}
-              >
-                <IconExternal size={14} /> Show in Explorer
-              </button>
-              <button
-                type="button"
-                className="az-context-item"
-                onClick={() => {
-                  copyPath(contextMenu.item.path);
-                  setContextMenu(null);
-                }}
-              >
-                <IconCopy size={14} /> Copy full path
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            className="az-context-item"
-            onClick={() => {
-              onShowProperties(contextMenu.item);
-              setContextMenu(null);
-            }}
-          >
-            <IconInfo size={14} /> Properties
-          </button>
-        </div>
+      {rowMenu.menu && (
+        <ContextMenu
+          x={rowMenu.menu.x}
+          y={rowMenu.menu.y}
+          label="Item actions"
+          onClose={rowMenu.close}
+          items={[
+            rowMenu.menu.target.kind === "dir" && {
+              label: "Drill into folder",
+              icon: <IconFolder size={14} />,
+              onSelect: () => onDrill(rowMenu.menu!.target),
+            },
+            ...(rowMenu.menu.target.path
+              ? [
+                  {
+                    label: "Show in Explorer",
+                    icon: <IconExternal size={14} />,
+                    onSelect: () => onReveal(rowMenu.menu!.target.path),
+                  },
+                  {
+                    label: "Copy full path",
+                    icon: <IconCopy size={14} />,
+                    onSelect: () => copyText(rowMenu.menu!.target.path),
+                  },
+                ]
+              : []),
+            {
+              label: "Properties",
+              icon: <IconInfo size={14} />,
+              onSelect: () => onShowProperties(rowMenu.menu!.target),
+            },
+          ]}
+        />
       )}
     </div>
   );

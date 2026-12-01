@@ -451,7 +451,6 @@ fn destructive_calls_stay_inside_reviewed_modules() {
         "taskkill",
         "SetFileAttributes",
         "WriteFile(",
-        "ShellExecute",
     ];
     let allowed_destructive = [
         "cleanup.rs",
@@ -492,6 +491,13 @@ fn destructive_calls_stay_inside_reviewed_modules() {
                     "forbidden operation {pattern:?} in {}:{}: {original}",
                     file.display(),
                     line_number + 1
+                );
+            }
+
+            if lower.contains("shellexecute") || lower.contains("createprocesswithtokenw") {
+                assert_eq!(
+                    name, "privileges.rs",
+                    "Only Cyron's explicit self-relaunch may use these launch APIs"
                 );
             }
 

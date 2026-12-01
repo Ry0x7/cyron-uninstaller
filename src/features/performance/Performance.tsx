@@ -23,7 +23,12 @@ import {
   IconRefresh,
   IconStop,
 } from "../../components/Icons";
+import { ContextMenu, copyText, menuGroups, pathEntries, useContextMenu } from "../../components/ContextMenu";
+import { BulkSelection, CopySelection, RowCheckbox } from "../../components/BulkSelection";
+import { ListToolbar } from "../../components/ListToolbar";
 import { api, errorMessage } from "../../lib/api";
+import { matchesQuery, sortRows, useBulkSelection, useListPrefs, type SortValue } from "../../lib/listView";
+import { setSelectedStartupItems } from "../../lib/startupSelection";
 import {
   displayPath,
   formatBytes,
@@ -66,6 +71,37 @@ const LIVE_INTERVAL_MS = 1000;
 
 type SnapshotStatus = "loading" | "ready" | "error";
 type StartupTab = "apps" | "tasks";
+
+const STATE_FILTERS = [
+  { value: "all", label: "All" },
+  { value: "enabled", label: "Enabled" },
+  { value: "disabled", label: "Disabled" },
+];
+const APP_SORTS = [
+  { value: "name", label: "Name" },
+  { value: "impact", label: "Boot impact" },
+  { value: "memory", label: "Memory now" },
+  { value: "source", label: "Source" },
+];
+const TASK_SORTS = [
+  { value: "name", label: "Name" },
+  { value: "author", label: "Author" },
+];
+const APP_DEFAULTS = { sort: "name", dir: "asc", filter: "all" } as const;
+const TASK_DEFAULTS = { sort: "name", dir: "asc", filter: "all" } as const;
+const filterValues = STATE_FILTERS.map((option) => option.value);
+const APP_ALLOWED = { sorts: APP_SORTS.map((option) => option.value), filters: filterValues };
+const TASK_ALLOWED = { sorts: TASK_SORTS.map((option) => option.value), filters: filterValues };
+
+function appKey(sort: string): (item: StartupEvidence) => SortValue {
+  if (sort === "impact") return (item) => item.bootImpactMs;
+  if (sort === "memory") return (item) => item.currentWorkingSetBytes;
+  if (sort === "source") return (item) => item.location;
+  return (item) => item.name;
+}
+
+const stateMatches = (filter: string, enabled: boolean) =>
+  filter === "all" || (filter === "enabled") === enabled;
 type GuideId = "all" | "startup" | "app" | "kernel" | "disk" | "fan";
 
 const GUIDES: { id: GuideId; label: string; title: string; detail: string }[] = [
@@ -212,6 +248,12 @@ export function Performance({ onNavigate }: { onNavigate: (view: ViewId) => void
   const [startupTab, setStartupTab] = useState<StartupTab>("apps");
   const [showMicrosoftTasks, setShowMicrosoftTasks] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [appQuery, setAppQuery] = useState("");
+  const [taskQuery, setTaskQuery] = useState("");
+  const appList = useListPrefs("startup-apps", APP_DEFAULTS, APP_ALLOWED);
+  const taskList = useListPrefs("startup-tasks", TASK_DEFAULTS, TASK_ALLOWED);
+  const appMenu = useContextMenu<StartupEvidence>();
+  const taskMenu = useContextMenu<ScheduledStartupTask>();
 
   const [baselines, setBaselines] = useState<PerformanceBaseline[]>([]);
   const [baselineLabel, setBaselineLabel] = useState("");
@@ -320,53 +362,52 @@ export function Performance({ onNavigate }: { onNavigate: (view: ViewId) => void
     [snapshot, guide],
   );
 
-  const visibleTasks = useMemo(
-    () =>
-      (snapshot?.startup.scheduledTasks ?? []).filter(
-        (task) => showMicrosoftTasks || !task.isMicrosoft,
-      ),
-    [snapshot, showMicrosoftTasks],
-  );
+  const visibleTasks = useMemo(() => {
+    const { sort, dir, filter } = taskList.prefs;
+    const rows = (snapshot?.startup.scheduledTasks ?? []).filter(
+      (task) =>
+        (showMicrosoftTasks || !task.isMicrosoft) &&
+        stateMatches(filter, task.enabled) &&
+        matchesQuery(taskQuery, task.name, task.path, task.author, task.command),
+    );
+    return sortRows(rows, sort === "author" ? (task) => task.author : (task) => task.name, dir);
+  }, [snapshot, showMicrosoftTasks, taskList.prefs, taskQuery]);
 
-  const toggleStartup = useCallback(
-    async (item: StartupEvidence) => {
-      if (!item.canToggle || item.isProtected) return;
-      const target = !item.enabled;
-      const verb = target ? "enable" : "disable";
-      let confirmed = false;
-      try {
-        confirmed = await ask(
-          `${verb[0].toUpperCase() + verb.slice(1)} "${item.name}" at startup?\n\n` +
-            `${target ? "It will launch automatically again at your next sign-in." : "It will stop launching automatically. You can still open it yourself, and this change can be reversed here."}\n\n` +
-            `Location: ${item.location}`,
-          {
-            title: target ? "Enable at startup?" : "Disable at startup?",
-            kind: "warning",
-            okLabel: target ? "Enable" : "Disable",
-            cancelLabel: "Cancel",
-          },
-        );
-      } catch (caught) {
-        setError(errorMessage(caught));
-        return;
-      }
-      if (!confirmed) return;
-      setTogglingId(item.id);
+  const shownApps = useMemo(() => {
+    const { sort, dir, filter } = appList.prefs;
+    const rows = (snapshot?.startup.items ?? []).filter(
+      (item) =>
+        stateMatches(filter, item.enabled) &&
+        matchesQuery(appQuery, item.name, item.command, item.location),
+    );
+    return sortRows(rows, appKey(sort), dir);
+  }, [snapshot, appList.prefs, appQuery]);
+  const startupSelection = useBulkSelection(shownApps, (item) => item.id);
+  const taskSelection = useBulkSelection(visibleTasks, (task) => task.path || task.name);
+
+  const applyStartupSelection = useCallback(
+    async (items: readonly StartupEvidence[], enabled: boolean) => {
+      if (togglingId || !items.length) return;
+      setTogglingId(items[0].id);
       setNotice(null);
+      setError(null);
       try {
-        const updated = await api.setStartupItemEnabled(item.id, target);
-        setNotice(
-          `${updated.name} is now ${updated.enabled ? "enabled" : "disabled"} at startup. Restart Windows before comparing boot time.`,
-        );
-        await refresh(true, true);
+        const result = await setSelectedStartupItems(items, enabled);
+        if (!result) return;
+        if (result.updated.length) {
+          setNotice(`${plural(result.updated.length, "entry", "entries")} ${enabled ? "enabled" : "disabled"} at startup. Restart Windows before comparing boot time.`);
+          await refresh(true, true);
+        }
+        if (result.errors.length) setError(result.errors.join(" "));
       } catch (caught) {
         setError(errorMessage(caught));
       } finally {
         setTogglingId(null);
       }
     },
-    [refresh],
+    [refresh, togglingId],
   );
+  const toggleStartup = useCallback((item: StartupEvidence) => applyStartupSelection([item], !item.enabled), [applyStartupSelection]);
 
   const runRecommendation = useCallback(
     async (recommendation: PerformanceRecommendation) => {
@@ -651,6 +692,32 @@ export function Performance({ onNavigate }: { onNavigate: (view: ViewId) => void
 
               {startupTab === "apps" ? (
                 <>
+                  <div className="perf-list-toolbar">
+                    <ListToolbar
+                      query={appQuery}
+                      onQuery={setAppQuery}
+                      placeholder="Search startup apps"
+                      sorts={APP_SORTS}
+                      sort={appList.prefs.sort}
+                      dir={appList.prefs.dir}
+                      onSort={(value) => appList.setSort(value, value === "name" || value === "source" ? "asc" : "desc")}
+                      onToggleDir={appList.toggleDir}
+                      filters={STATE_FILTERS}
+                      filter={appList.prefs.filter}
+                      onFilter={appList.setFilter}
+                      filterLabel="Filter startup apps"
+                      shown={shownApps.length}
+                      total={startup?.items.length ?? 0}
+                      onReset={appList.isDefault ? undefined : appList.reset}
+                    />
+                    <BulkSelection label="Startup apps" {...startupSelection.controls} disabled={togglingId !== null}>
+                      <CopySelection label="Copy selected commands" values={startupSelection.selected.map((item) => item.command)} />
+                      <Button size="sm" disabled={togglingId !== null || !startupSelection.selected.some((item) => item.canToggle && !item.isProtected && !item.enabled)}
+                        onClick={() => void applyStartupSelection(startupSelection.selected, true)}>Enable selected…</Button>
+                      <Button size="sm" disabled={togglingId !== null || !startupSelection.selected.some((item) => item.canToggle && !item.isProtected && item.enabled)}
+                        onClick={() => void applyStartupSelection(startupSelection.selected, false)}>Disable selected…</Button>
+                    </BulkSelection>
+                  </div>
                   <div className="table-wrap">
                     <table className="table perf-table">
                       <caption className="sr-only">
@@ -667,11 +734,13 @@ export function Performance({ onNavigate }: { onNavigate: (view: ViewId) => void
                         </tr>
                       </thead>
                       <tbody>
-                        {startup?.items.map((item) => (
-                          <tr key={item.id}>
+                        {shownApps.map((item) => (
+                          <tr key={item.id} onContextMenu={(event) => appMenu.open(event, item)}>
                             <td>
                               <div className="perf-process">
                                 <span className="perf-process__name">
+                                  <RowCheckbox label={item.name} checked={startupSelection.checked.has(item.id)}
+                                    disabled={togglingId !== null} onToggle={() => startupSelection.toggle(item)} />
                                   <span className="truncate">{item.name}</span>
                                   {item.isProtected && <Badge tone="caution">Protected</Badge>}
                                   <Badge tone="neutral">{item.scope === "machine" ? "All users" : "This user"}</Badge>
@@ -745,9 +814,28 @@ export function Performance({ onNavigate }: { onNavigate: (view: ViewId) => void
                       label="Include Microsoft tasks"
                       description="Windows maintenance tasks are read-only here and usually are not the cause of lag."
                     />
-                    <span className="faint small">
-                      {visibleTasks.length} of {startup?.scheduledTasks.length ?? 0} boot/logon tasks
-                    </span>
+                  </div>
+                  <div className="perf-list-toolbar">
+                    <ListToolbar
+                      query={taskQuery}
+                      onQuery={setTaskQuery}
+                      placeholder="Search scheduled tasks"
+                      sorts={TASK_SORTS}
+                      sort={taskList.prefs.sort}
+                      dir={taskList.prefs.dir}
+                      onSort={(value) => taskList.setSort(value, "asc")}
+                      onToggleDir={taskList.toggleDir}
+                      filters={STATE_FILTERS}
+                      filter={taskList.prefs.filter}
+                      onFilter={taskList.setFilter}
+                      filterLabel="Filter scheduled tasks"
+                      shown={visibleTasks.length}
+                      total={startup?.scheduledTasks.length ?? 0}
+                      onReset={taskList.isDefault ? undefined : taskList.reset}
+                    />
+                    <BulkSelection label="Scheduled startup tasks" {...taskSelection.controls}>
+                      <CopySelection label="Copy selected task paths" values={taskSelection.selected.map((task) => task.path || task.name)} />
+                    </BulkSelection>
                   </div>
                   <div className="table-wrap">
                     <table className="table perf-table">
@@ -765,10 +853,12 @@ export function Performance({ onNavigate }: { onNavigate: (view: ViewId) => void
                       </thead>
                       <tbody>
                         {visibleTasks.map((task) => (
-                          <tr key={task.path || task.name}>
+                          <tr key={task.path || task.name} onContextMenu={(event) => taskMenu.open(event, task)}>
                             <td>
                               <div className="perf-process">
                                 <span className="perf-process__name">
+                                  <RowCheckbox label={task.name} checked={taskSelection.checked.has(task.path || task.name)}
+                                    onToggle={() => taskSelection.toggle(task)} />
                                   <span className="truncate">{task.name}</span>
                                   {task.isMicrosoft && <Badge tone="neutral">Microsoft</Badge>}
                                 </span>
@@ -1258,8 +1348,7 @@ export function Performance({ onNavigate }: { onNavigate: (view: ViewId) => void
                   )}
                   {!trace?.available && (
                     <p className="perf-note">
-                      Close Cyron, choose <strong>Run as administrator</strong>, and reopen this page.
-                      Cyron never elevates itself.
+                      Enable <strong>Administrator mode</strong> in Settings → Safety, then reopen this page.
                     </p>
                   )}
                   {trace?.outputPath && !trace.active && (
@@ -1315,6 +1404,47 @@ export function Performance({ onNavigate }: { onNavigate: (view: ViewId) => void
           </Panel>
         )}
       </div>
+      {appMenu.menu && (
+        <ContextMenu
+          x={appMenu.menu.x}
+          y={appMenu.menu.y}
+          label={appMenu.menu.target.name}
+          onClose={appMenu.close}
+          items={menuGroups(
+            // Same confirm-first flow as the row button; protected entries stay locked.
+            [
+              {
+                label: appMenu.menu.target.enabled ? "Disable at startup" : "Enable at startup",
+                disabled:
+                  !appMenu.menu.target.canToggle || appMenu.menu.target.isProtected || togglingId !== null,
+                onSelect: () => void toggleStartup(appMenu.menu!.target),
+              },
+            ],
+            pathEntries(appMenu.menu.target.launchPath, "file path"),
+            [
+              { label: "Copy command", onSelect: () => copyText(appMenu.menu!.target.command) },
+              { label: "Copy name", onSelect: () => copyText(appMenu.menu!.target.name) },
+            ],
+          )}
+        />
+      )}
+      {taskMenu.menu && (
+        <ContextMenu
+          x={taskMenu.menu.x}
+          y={taskMenu.menu.y}
+          label={taskMenu.menu.target.name}
+          onClose={taskMenu.close}
+          items={[
+            { label: "Copy task path", onSelect: () => copyText(taskMenu.menu!.target.path) },
+            {
+              label: "Copy command line",
+              onSelect: () =>
+                copyText(`${taskMenu.menu!.target.command} ${taskMenu.menu!.target.arguments}`.trim()),
+            },
+            { label: "Copy name", onSelect: () => copyText(taskMenu.menu!.target.name) },
+          ]}
+        />
+      )}
     </div>
   );
 }

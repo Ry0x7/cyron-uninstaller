@@ -1294,3 +1294,11 @@
   font-size: 11.5px;
   white-space: nowrap;
 }
+.az-largest-row {
+  padding-inline-start: 12px;
+}
+
+.az-largest-row .az-list__row {
+  min-width: 0;
+  flex: 1;
+}

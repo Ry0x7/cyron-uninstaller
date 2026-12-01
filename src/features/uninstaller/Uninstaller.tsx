@@ -10,7 +10,9 @@ import {
   truncateMiddle,
 } from "../../lib/format";
 import { useAsync, useDebouncedValue } from "../../lib/hooks";
+import { useListPrefs } from "../../lib/listView";
 import type { BatchUninstallPlan, BatchUninstallReport, InstalledApp } from "../../lib/types";
+import { ContextMenu, copyText, menuGroups, pathEntries, useContextMenu } from "../../components/ContextMenu";
 import {
   Badge,
   Banner,
@@ -29,7 +31,6 @@ import {
   IconChevronDown,
   IconChevronUp,
   IconCopy,
-  IconFolder,
   IconLock,
   IconPlay,
   IconRefresh,
@@ -55,6 +56,11 @@ const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: "version", label: "Version" },
   { value: "scope", label: "Scope" },
 ];
+
+const SORT_KEYS = SORT_OPTIONS.map((option) => option.value);
+const SOURCE_KEYS: SourceFilter[] = ["all", "win32", "store", "steam", "portable", "broken"];
+const LIST_DEFAULTS = { sort: "name", dir: "asc", filter: "all" } as const;
+const firstDirection = (key: SortKey): SortDirection => (key === "size" || key === "installed" ? "desc" : "asc");
 
 function compareNullableText(a: string | null, b: string | null): number {
   if (!a && !b) return 0;
@@ -105,9 +111,11 @@ export function Uninstaller({
   const [query, setQuery] = useState(initialQuery ?? "");
   const debouncedQuery = useDebouncedValue(query, 120);
   const [scope, setScope] = useState<ScopeFilter>("all");
-  const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
-  const [sort, setSort] = useState<SortKey>("name");
-  const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
+  // Sort order and source filter are remembered between visits; search text and scope are not.
+  const list = useListPrefs("uninstaller", LIST_DEFAULTS, { sorts: SORT_KEYS, filters: SOURCE_KEYS });
+  const sort = list.prefs.sort as SortKey;
+  const sortDirection = list.prefs.dir;
+  const sourceFilter = list.prefs.filter as SourceFilter;
   const [selected, setSelected] = useState<InstalledApp | null>(null);
   const [wizardApp, setWizardApp] = useState<InstalledApp | null>(null);
   const [wizardInitialMode, setWizardInitialMode] = useState<UninstallMode | undefined>(undefined);
@@ -129,13 +137,7 @@ export function Uninstaller({
   const [batchPreparing, setBatchPreparing] = useState(false);
   const [batchReport, setBatchReport] = useState<BatchUninstallReport | null>(null);
   const [batchError, setBatchError] = useState<string | null>(null);
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; app: InstalledApp } | null>(null);
-
-  useEffect(() => {
-    const handleClose = () => setContextMenu(null);
-    window.addEventListener("click", handleClose);
-    return () => window.removeEventListener("click", handleClose);
-  }, []);
+  const rowMenu = useContextMenu<InstalledApp>();
 
   const apps = inventory.data?.apps ?? [];
   const warnings = [...new Set(inventory.data?.warnings ?? [])];
@@ -188,14 +190,7 @@ export function Uninstaller({
     return { all: matching.length, machine, user, win32, store, steam, portable, broken };
   }, [apps, debouncedQuery]);
 
-  const handleSortHeader = (key: SortKey) => {
-    if (sort === key) {
-      setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
-    } else {
-      setSort(key);
-      setSortDirection(key === "size" || key === "installed" ? "desc" : "asc");
-    }
-  };
+  const handleSortHeader = (key: SortKey) => list.setSort(key, firstDirection(key));
 
   const visible = useMemo(() => {
     const needle = normalizeSearch(debouncedQuery);
@@ -265,11 +260,10 @@ export function Uninstaller({
     }
   };
 
-  const selectedApps = useMemo(() => {
-    return apps.filter(
-      (app) => selectedIds.has(app.id) && batchEligibility(app, batchQuiet).selectable,
-    );
-  }, [apps, selectedIds, batchQuiet]);
+  const selectedApps = useMemo(
+    () => selectableVisible.filter((app) => selectedIds.has(app.id)),
+    [selectableVisible, selectedIds],
+  );
 
   useEffect(() => {
     setSelectedIds((prev) => {
@@ -443,7 +437,7 @@ export function Uninstaller({
             <Select
               ariaLabel="Filter by application source"
               value={sourceFilter}
-              onChange={(val) => setSourceFilter(val as SourceFilter)}
+              onChange={list.setFilter}
               options={[
                 { value: "all", label: `All sources (${counts.all})` },
                 { value: "win32", label: `Win32 (${counts.win32})` },
@@ -461,11 +455,7 @@ export function Uninstaller({
               <Select
                 ariaLabel="Sort applications"
                 value={sort}
-                onChange={(value) => {
-                  const k = value as SortKey;
-                  setSort(k);
-                  setSortDirection(k === "size" || k === "installed" ? "desc" : "asc");
-                }}
+                onChange={(value) => list.setSort(value, firstDirection(value as SortKey))}
                 options={SORT_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
               />
             </div>
@@ -508,7 +498,7 @@ export function Uninstaller({
                     onClick={() => {
                       setQuery("");
                       setScope("all");
-                      setSourceFilter("all");
+                      list.setFilter("all");
                     }}
                   >
                     Clear filters
@@ -642,11 +632,7 @@ export function Uninstaller({
                       aria-label={`View details for ${app.name}`}
                       onClick={() => openRow(app)}
                       onKeyDown={(event) => onRowKeyDown(event, app)}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setContextMenu({ x: e.clientX, y: e.clientY, app });
-                      }}
+                      onContextMenu={(e) => rowMenu.open(e, app)}
                     >
                       <td style={{ textAlign: "center" }} onClick={(e) => e.stopPropagation()}>
                         <input
@@ -730,105 +716,50 @@ export function Uninstaller({
             </div>
           )}
 
-          {contextMenu && (
-            <div
-              className="un-context-menu"
-              style={{ top: contextMenu.y, left: contextMenu.x }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              {contextMenu.app.source === "store" ? (
-                <button
-                  type="button"
-                  className="un-context-item"
-                  onClick={() => {
-                    openWizard(contextMenu.app, "store");
-                    setContextMenu(null);
-                  }}
-                >
-                  Remove Store app…
-                </button>
-              ) : contextMenu.app.uninstallSupport === "missing" ? (
-                <button
-                  type="button"
-                  className="un-context-item un-context-item--danger"
-                  onClick={() => {
-                    openWizard(contextMenu.app, "forced");
-                    setContextMenu(null);
-                  }}
-                >
-                  <IconTrash size={14} /> Clean Broken Entry
-                </button>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    className="un-context-item un-context-item--danger"
-                    onClick={() => {
-                      openWizard(contextMenu.app, "standard");
-                      setContextMenu(null);
-                    }}
-                  >
-                    <IconTrash size={14} /> Safe Uninstall
-                  </button>
-                  <button
-                    type="button"
-                    className="un-context-item"
-                    onClick={() => {
-                      openWizard(contextMenu.app, "forced");
-                      setContextMenu(null);
-                    }}
-                  >
-                    <IconTrash size={14} /> Forced Removal
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                className="un-context-item"
-                onClick={() => {
-                  setSelected(contextMenu.app);
-                  setContextMenu(null);
-                }}
-              >
-                <IconApps size={14} /> Inspect Details
-              </button>
-              <div className="un-context-divider" />
-              {contextMenu.app.installLocation && (
-                <>
-                  <button
-                    type="button"
-                    className="un-context-item"
-                    onClick={() => {
-                      api.revealPath(contextMenu.app.installLocation!);
-                      setContextMenu(null);
-                    }}
-                  >
-                    <IconFolder size={14} /> Open Install Directory
-                  </button>
-                  <button
-                    type="button"
-                    className="un-context-item"
-                    onClick={() => {
-                      navigator.clipboard.writeText(contextMenu.app.installLocation!);
-                      setContextMenu(null);
-                    }}
-                  >
-                    <IconCopy size={14} /> Copy Install Path
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                className="un-context-item"
-                onClick={() => {
-                  const text = `${contextMenu.app.name}${contextMenu.app.version ? ` (${contextMenu.app.version})` : ""}`;
-                  navigator.clipboard.writeText(text);
-                  setContextMenu(null);
-                }}
-              >
-                <IconCopy size={14} /> Copy Name &amp; Version
-              </button>
-            </div>
+          {rowMenu.menu && (
+            <ContextMenu
+              x={rowMenu.menu.x}
+              y={rowMenu.menu.y}
+              label="Application actions"
+              onClose={rowMenu.close}
+              items={(() => {
+                const app = rowMenu.menu.target;
+                return menuGroups(
+                  [
+                    app.source === "store"
+                      ? { label: "Remove Store app…", onSelect: () => openWizard(app, "store") }
+                      : app.uninstallSupport === "missing"
+                        ? {
+                            label: "Clean Broken Entry",
+                            icon: <IconTrash size={14} />,
+                            danger: true,
+                            onSelect: () => openWizard(app, "forced"),
+                          }
+                        : {
+                            label: "Safe Uninstall",
+                            icon: <IconTrash size={14} />,
+                            danger: true,
+                            onSelect: () => openWizard(app, "standard"),
+                          },
+                    app.source !== "store" &&
+                      app.uninstallSupport !== "missing" && {
+                        label: "Forced Removal",
+                        icon: <IconTrash size={14} />,
+                        onSelect: () => openWizard(app, "forced"),
+                      },
+                    { label: "Inspect Details", icon: <IconApps size={14} />, onSelect: () => setSelected(app) },
+                  ],
+                  [
+                    ...pathEntries(app.installLocation, "install path"),
+                    {
+                      label: "Copy name & version",
+                      icon: <IconCopy size={14} />,
+                      onSelect: () => copyText(`${app.name}${app.version ? ` (${app.version})` : ""}`),
+                    },
+                  ],
+                );
+              })()}
+            />
           )}
         </Panel>
 

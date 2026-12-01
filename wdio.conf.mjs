@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const appBinaryPath = path.resolve("src-tauri/target/debug/cyron.exe");
+const isolated = process.env.CYRON_E2E_ISOLATED === "1";
+const appBinaryPath = path.resolve("src-tauri/target/debug", isolated ? "cyron-e2e.exe" : "cyron.exe");
 let originalSettings = null;
 let originalCollapsed = null;
 
@@ -61,6 +62,10 @@ export const config = {
   connectionRetryTimeout: 120_000,
   connectionRetryCount: 2,
   before: async () => {
+    if (isolated) {
+      const identifier = await browser.execute(() => window.__TAURI_INTERNALS__.invoke("plugin:app|identifier"));
+      if (identifier !== "dev.cyron.uninstaller.e2e") throw new Error(`Unexpected desktop test identifier: ${identifier}`);
+    }
     originalSettings = await browser.execute(() => localStorage.getItem("cyron.settings.v1"));
     originalCollapsed = await browser.execute(() => localStorage.getItem("cyron.sidebar.collapsed"));
     fs.mkdirSync("test-results/desktop", { recursive: true });

@@ -48,29 +48,23 @@ export async function clickElement(element) {
 }
 
 export async function nav(label, title = label) {
-  const button = await displayedButton(label, true);
-  await clickElement(button);
+  await clickButton(label);
   await waitHeading(title);
 }
 
-export async function displayedButton(text, exact = true) {
-  return browser.waitUntil(
-    async () => {
-      const buttons = await browser.$$("button");
-      for (const button of buttons) {
-        if (!(await button.isDisplayed())) continue;
-        const label = (await button.getText()).trim();
-        if (exact ? label === text : label.includes(text)) return button;
-      }
-      return false;
-    },
+export async function clickButton(text, exact = true) {
+  await browser.waitUntil(
+    () => browser.execute((label, matchExact) => {
+      const button = [...document.querySelectorAll("button")].find((candidate) => {
+        if (candidate.disabled || !candidate.getClientRects().length || getComputedStyle(candidate).visibility === "hidden") return false;
+        const name = candidate.innerText.trim();
+        return matchExact ? name === label : name.includes(label);
+      });
+      button?.click();
+      return Boolean(button);
+    }, text, exact),
     { timeout: 15_000, timeoutMsg: `no displayed button ${exact ? "matching" : "containing"} ${text}` },
   );
-}
-
-export async function clickButton(text, exact = true) {
-  const button = await displayedButton(text, exact);
-  await clickElement(button);
 }
 
 export async function clickWithin(element, text) {
@@ -197,6 +191,8 @@ export async function setWindow(width, height) {
       String(width),
       "-Height",
       String(height),
+      "-ProcessName",
+      process.env.CYRON_E2E_ISOLATED === "1" ? "cyron-e2e" : "cyron",
     ],
     { stdio: "ignore" },
   );

@@ -1,7 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Banner, Button, Panel, RiskBadge } from "../../components/ui";
+import { ContextMenu, copyText, menuGroups, pathEntries, useContextMenu } from "../../components/ContextMenu";
+import { BulkSelection, CopySelection, RowCheckbox } from "../../components/BulkSelection";
+import { ListToolbar } from "../../components/ListToolbar";
 import { api, errorMessage } from "../../lib/api";
 import { formatBytes, formatDateTime } from "../../lib/format";
+import { matchesQuery, sortRows, toggleShownRows, useBulkSelection, useListPrefs } from "../../lib/listView";
+import { RISK_LABEL, RISK_ORDER, riskRank } from "../../lib/risk";
 import type {
   AppHistoryRecord,
   CleanupPreview,
@@ -11,6 +16,28 @@ import type {
 } from "../../lib/types";
 
 type Review = { appId: string; report: LeftoverScanReport };
+
+const CANDIDATE_SORTS = [
+  { value: "size", label: "Size" },
+  { value: "risk", label: "Risk" },
+  { value: "path", label: "Path" },
+];
+const CANDIDATE_FILTERS = [
+  { value: "all", label: "All" },
+  ...RISK_ORDER.map((risk) => ({ value: risk as string, label: RISK_LABEL[risk] })),
+];
+const CANDIDATE_DEFAULTS = { sort: "size", dir: "desc", filter: "all" } as const;
+const CANDIDATE_ALLOWED = {
+  sorts: CANDIDATE_SORTS.map((option) => option.value),
+  filters: CANDIDATE_FILTERS.map((option) => option.value),
+};
+
+const HISTORY_SORTS = [
+  { value: "removed", label: "Removed" },
+  { value: "name", label: "Name" },
+];
+const HISTORY_DEFAULTS = { sort: "removed", dir: "desc", filter: "" } as const;
+const HISTORY_ALLOWED = { sorts: HISTORY_SORTS.map((option) => option.value) };
 
 /** The Cleaner only quarantines filesystem candidates on drives in scope. */
 function narrowReport(report: LeftoverScanReport, driveLetters: string[]): LeftoverScanReport {
@@ -55,6 +82,15 @@ export function CleanerRemnants({
 
   const driveScope = driveLetters.join(",");
   const activeDriveScope = useRef(driveScope);
+
+  // Sort and filter are remembered per list; search text is not.
+  const [candidateQuery, setCandidateQuery] = useState("");
+  const [historyQuery, setHistoryQuery] = useState("");
+  const candidateList = useListPrefs("remnant-candidates", CANDIDATE_DEFAULTS, CANDIDATE_ALLOWED);
+  const historyList = useListPrefs("removal-history", HISTORY_DEFAULTS, HISTORY_ALLOWED);
+  const appMenu = useContextMenu<InstalledApp>();
+  const historyMenu = useContextMenu<AppHistoryRecord>();
+  const candidateMenu = useContextMenu<LeftoverCandidate>();
 
   const refresh = async () => {
     try {
@@ -140,8 +176,27 @@ export function CleanerRemnants({
     });
   };
 
+  // Only candidates you can see and have ticked are previewed; a filter never carries a hidden pick along.
+  const shownCandidates = useMemo(() => {
+    const { sort, dir, filter } = candidateList.prefs;
+    const rows = (review?.report.candidates ?? []).filter(
+      (candidate) =>
+        (filter === "all" || candidate.risk === filter) &&
+        matchesQuery(candidateQuery, candidate.path, candidate.reason),
+    );
+    const key =
+      sort === "risk"
+        ? (candidate: LeftoverCandidate) => riskRank(candidate.risk)
+        : sort === "path"
+          ? (candidate: LeftoverCandidate) => candidate.path
+          : (candidate: LeftoverCandidate) => candidate.size;
+    return sortRows(rows, key, dir);
+  }, [review, candidateList.prefs, candidateQuery]);
+  const eligible = shownCandidates.filter((candidate) => candidate.risk !== "protected").map((candidate) => candidate.id);
+  const chosen = eligible.filter((id) => selected.has(id));
+
   const preview = async () => {
-    if (!review || selected.size === 0) return;
+    if (!review || chosen.length === 0) return;
     const previewScope = activeDriveScope.current;
     setBusy(review.appId);
     setError(null);
@@ -149,7 +204,7 @@ export function CleanerRemnants({
       const cleanupPreview = await api.previewRemnantCleanup(
         review.appId,
         review.report.planId,
-        Array.from(selected),
+        chosen,
         exclusions,
         driveLetters,
       );
@@ -164,9 +219,24 @@ export function CleanerRemnants({
     }
   };
 
-  const removedHistory = (history ?? []).filter((record) => record.removedAt !== null);
+  const removedHistory = useMemo(
+    () => (history ?? []).filter((record) => record.removedAt !== null),
+    [history],
+  );
+  const shownHistory = useMemo(() => {
+    const rows = removedHistory.filter((record) =>
+      matchesQuery(historyQuery, record.name, record.publisher, record.installLocation, record.removalMethod),
+    );
+    const { sort, dir } = historyList.prefs;
+    return sortRows(rows, sort === "name" ? (record) => record.name : (record) => record.removedAt, dir);
+  }, [removedHistory, historyList.prefs, historyQuery]);
   const evidenceCount = (apps?.length ?? 0) + removedHistory.length;
+  const removedSelection = useBulkSelection(apps ?? [], (app) => app.id);
+  const shownRecords = shownHistory.slice(0, 20);
+  const historySelection = useBulkSelection(shownRecords, (record) => record.id);
   const sessionIds = new Set((apps ?? []).map((app) => app.id));
+  const canReview = busy === null && driveLetters.length > 0;
+  const canUseKnownPaths = (record: AppHistoryRecord) => !sessionIds.has(record.id) && Boolean(record.installLocation);
 
   return (
     <details className="cl-remnants-block">
@@ -200,9 +270,15 @@ export function CleanerRemnants({
             No verified app removals in this session. Cyron does not infer stale installers or app remnants from old file names or age; use the explicit scan below only when you know the application. Windows Installer data stays under Windows management.
           </p>
         ) : (
+          <>
+          <BulkSelection label="Removed applications" {...removedSelection.controls}>
+            <CopySelection label="Copy selected apps" values={removedSelection.selected.map((app) => app.installLocation || app.name)} />
+          </BulkSelection>
           <ul className="cl-remnants__apps">
             {apps.map((app) => (
-              <li key={app.id}>
+              <li key={app.id} onContextMenu={(event) => appMenu.open(event, app)}>
+                <RowCheckbox label={app.name} checked={removedSelection.checked.has(app.id)}
+                  onToggle={() => removedSelection.toggle(app)} />
                 <div>
                   <strong>{app.name}</strong>
                   <span>{app.publisher || "Publisher unknown"}</span>
@@ -211,12 +287,13 @@ export function CleanerRemnants({
                     {app.installLocation || "registered app identity"}
                   </small>
                 </div>
-                <Button size="sm" loading={busy === app.id} disabled={busy !== null || driveLetters.length === 0} onClick={() => void scan(app)}>
+                <Button size="sm" loading={busy === app.id} disabled={!canReview} onClick={() => void scan(app)}>
                   Review remnants
                 </Button>
               </li>
             ))}
           </ul>
+          </>
         )}
 
         <section aria-label="Persistent removal history">
@@ -229,9 +306,31 @@ export function CleanerRemnants({
           ) : removedHistory.length === 0 ? (
             <p className="cl-muted">No stored removals yet. Installing and refreshing the app list starts the lifecycle record.</p>
           ) : (
+            <>
+            <ListToolbar
+              query={historyQuery}
+              onQuery={setHistoryQuery}
+              placeholder="Search removed apps"
+              sorts={HISTORY_SORTS}
+              sort={historyList.prefs.sort}
+              dir={historyList.prefs.dir}
+              onSort={(value) => historyList.setSort(value, value === "name" ? "asc" : "desc")}
+              onToggleDir={historyList.toggleDir}
+              shown={shownHistory.length}
+              total={removedHistory.length}
+              onReset={historyList.isDefault ? undefined : historyList.reset}
+            />
+            <BulkSelection label="Removal history" {...historySelection.controls}>
+              <CopySelection label="Copy selected records" values={historySelection.selected.map((record) => record.installLocation || record.name)} />
+            </BulkSelection>
             <ul className="cl-remnants__apps">
-              {removedHistory.slice(0, 20).map((record) => (
-                <li key={`history-${record.id}`}>
+              {shownRecords.map((record) => (
+                <li
+                  key={`history-${record.id}`}
+                  onContextMenu={(event) => historyMenu.open(event, record)}
+                >
+                  <RowCheckbox label={record.name} checked={historySelection.checked.has(record.id)}
+                    onToggle={() => historySelection.toggle(record)} />
                   <div>
                     <strong>{record.name}</strong>
                     <span>{record.publisher || "Publisher unknown"}</span>
@@ -242,7 +341,7 @@ export function CleanerRemnants({
                       install evidence: {record.installLocation || "name only"}
                     </small>
                   </div>
-                  {!sessionIds.has(record.id) && record.installLocation ? (
+                  {canUseKnownPaths(record) ? (
                     <Button size="sm" variant="secondary" onClick={() => useKnownPaths(record)}>
                       Review known paths
                     </Button>
@@ -250,6 +349,7 @@ export function CleanerRemnants({
                 </li>
               ))}
             </ul>
+            </>
           )}
         </section>
 
@@ -315,9 +415,29 @@ export function CleanerRemnants({
                 No filesystem candidates under the selected drives met the evidence rules. Registry candidates and other drives remain available through Applications review.
               </p>
             ) : (
+              <>
+              <ListToolbar
+                query={candidateQuery}
+                onQuery={setCandidateQuery}
+                placeholder="Search candidates"
+                sorts={CANDIDATE_SORTS}
+                sort={candidateList.prefs.sort}
+                dir={candidateList.prefs.dir}
+                onSort={(value) => candidateList.setSort(value, value === "size" ? "desc" : "asc")}
+                onToggleDir={candidateList.toggleDir}
+                filters={CANDIDATE_FILTERS}
+                filter={candidateList.prefs.filter}
+                onFilter={candidateList.setFilter}
+                filterLabel="Filter by risk"
+                shown={shownCandidates.length}
+                total={review.report.candidates.length}
+                onReset={candidateList.isDefault ? undefined : candidateList.reset}
+              />
+              <BulkSelection label="Remnants candidates" shown={eligible.length} count={chosen.length} disabled={busy !== null}
+                onToggleAll={() => setSelected((current) => toggleShownRows(eligible, current))} />
               <ul className="cl-remnants__candidates">
-                {review.report.candidates.map((candidate) => (
-                  <li key={candidate.id}>
+                {shownCandidates.map((candidate) => (
+                  <li key={candidate.id} onContextMenu={(event) => candidateMenu.open(event, candidate)}>
                     <input
                       type="checkbox"
                       checked={selected.has(candidate.id)}
@@ -339,6 +459,7 @@ export function CleanerRemnants({
                   </li>
                 ))}
               </ul>
+              </>
             )}
             <div className="cl-remnants__actions">
               <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => setReview(null)}>Close review</Button>
@@ -346,10 +467,10 @@ export function CleanerRemnants({
                 size="sm"
                 variant="primary"
                 loading={busy === review.appId}
-                disabled={selected.size === 0 || busy !== null}
+                disabled={chosen.length === 0 || busy !== null}
                 onClick={() => void preview()}
               >
-                Preview {selected.size} for quarantine
+                Preview {chosen.length} for quarantine
               </Button>
             </div>
           </section>
@@ -357,6 +478,64 @@ export function CleanerRemnants({
           </div>
         </Panel>
       </div>
+      {appMenu.menu && (
+        <ContextMenu
+          x={appMenu.menu.x}
+          y={appMenu.menu.y}
+          label={appMenu.menu.target.name}
+          onClose={appMenu.close}
+          items={menuGroups(
+            [{ label: "Review remnants", disabled: !canReview, onSelect: () => void scan(appMenu.menu!.target) }],
+            [
+              { label: "Copy name", onSelect: () => copyText(appMenu.menu!.target.name) },
+              appMenu.menu.target.installLocation
+                ? { label: "Copy install location", onSelect: () => copyText(appMenu.menu!.target.installLocation!) }
+                : null,
+            ],
+          )}
+        />
+      )}
+      {historyMenu.menu && (
+        <ContextMenu
+          x={historyMenu.menu.x}
+          y={historyMenu.menu.y}
+          label={historyMenu.menu.target.name}
+          onClose={historyMenu.close}
+          items={menuGroups(
+            [
+              canUseKnownPaths(historyMenu.menu.target)
+                ? { label: "Review known paths", onSelect: () => useKnownPaths(historyMenu.menu!.target) }
+                : null,
+            ],
+            [
+              { label: "Copy name", onSelect: () => copyText(historyMenu.menu!.target.name) },
+              historyMenu.menu.target.installLocation
+                ? { label: "Copy install location", onSelect: () => copyText(historyMenu.menu!.target.installLocation!) }
+                : null,
+            ],
+          )}
+        />
+      )}
+      {candidateMenu.menu && (
+        <ContextMenu
+          x={candidateMenu.menu.x}
+          y={candidateMenu.menu.y}
+          label={candidateMenu.menu.target.path}
+          onClose={candidateMenu.close}
+          items={menuGroups(
+            [
+              candidateMenu.menu.target.risk === "protected"
+                ? null
+                : {
+                    label: selected.has(candidateMenu.menu.target.id) ? "Deselect" : "Select",
+                    disabled: busy !== null,
+                    onSelect: () => toggle(candidateMenu.menu!.target),
+                  },
+            ],
+            pathEntries(candidateMenu.menu.target.path),
+          )}
+        />
+      )}
     </details>
   );
 }

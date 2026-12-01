@@ -1090,3 +1090,7 @@
     transition: none;
   }
 }
+
+.perf-list-toolbar {
+  padding: 12px 16px 0;
+}

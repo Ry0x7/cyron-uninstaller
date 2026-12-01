@@ -10,7 +10,11 @@ import {
   relativeTime,
 } from "../../lib/format";
 import { useAsync } from "../../lib/hooks";
+import { matchesQuery, sortRows, useBulkSelection, useListPrefs } from "../../lib/listView";
 import type { HistoryEntry, ViewId } from "../../lib/types";
+import { ContextMenu, copyText, menuGroups, pathEntries, useContextMenu } from "../../components/ContextMenu";
+import { BulkSelection, CopySelection, RowCheckbox } from "../../components/BulkSelection";
+import { ListToolbar } from "../../components/ListToolbar";
 import {
   Badge,
   Banner,
@@ -87,6 +91,25 @@ const STATUS_LABEL: Record<HistoryEntry["status"], string> = {
   failed: "Failed",
 };
 
+const SORTS = [
+  { value: "when", label: "When" },
+  { value: "data", label: "Data" },
+  { value: "items", label: "Items" },
+  { value: "result", label: "Result" },
+];
+const FILTERS = [
+  { value: "all", label: "All" },
+  ...(Object.keys(STATUS_LABEL) as HistoryEntry["status"][]).map((status) => ({
+    value: status as string,
+    label: STATUS_LABEL[status],
+  })),
+];
+const LIST_DEFAULTS = { sort: "when", dir: "desc", filter: "all" } as const;
+const LIST_ALLOWED = {
+  sorts: SORTS.map((option) => option.value),
+  filters: FILTERS.map((option) => option.value),
+};
+
 export function Activity({
   embedded = false,
   onNavigate,
@@ -100,6 +123,9 @@ export function Activity({
   const [clearing, setClearing] = useState(false);
   const [clearError, setClearError] = useState<string | null>(null);
   const [cleared, setCleared] = useState(false);
+  const [query, setQuery] = useState("");
+  const list = useListPrefs("activity", LIST_DEFAULTS, LIST_ALLOWED);
+  const rowMenu = useContextMenu<HistoryEntry>();
 
   useEffect(() => {
     if (history.data) setLastEntries(history.data);
@@ -141,6 +167,26 @@ export function Activity({
       ),
     [history.data, lastEntries],
   );
+
+  // `entries` stays newest-first for the summary; only the table follows the chosen view.
+  const shownEntries = useMemo(() => {
+    const { sort, dir, filter } = list.prefs;
+    const rows = entries.filter(
+      (entry) =>
+        (filter === "all" || entry.status === filter) &&
+        matchesQuery(query, operationTitle(entry.title, kindLabel(entry.kind)), describeEntry(entry), kindLabel(entry.kind)),
+    );
+    const key =
+      sort === "data"
+        ? (entry: HistoryEntry) => entry.bytes
+        : sort === "items"
+          ? (entry: HistoryEntry) => entry.items
+          : sort === "result"
+            ? (entry: HistoryEntry) => STATUS_LABEL[entry.status]
+            : (entry: HistoryEntry) => entry.at;
+    return sortRows(rows, key, dir);
+  }, [entries, list.prefs, query]);
+  const selection = useBulkSelection(shownEntries, (entry) => entry.id);
 
   const totals = useMemo(
     () =>
@@ -352,6 +398,30 @@ export function Activity({
               }
             />
           ) : (
+            <>
+            <div className="act-toolbar">
+            <ListToolbar
+              query={query}
+              onQuery={setQuery}
+              placeholder="Search operations"
+              sorts={SORTS}
+              sort={list.prefs.sort}
+              dir={list.prefs.dir}
+              onSort={(value) => list.setSort(value, "desc")}
+              onToggleDir={list.toggleDir}
+              filters={FILTERS}
+              filter={list.prefs.filter}
+              onFilter={list.setFilter}
+              filterLabel="Filter by result"
+              shown={shownEntries.length}
+              total={entries.length}
+              onReset={list.isDefault ? undefined : list.reset}
+            />
+            <BulkSelection label="Activity entries" {...selection.controls}>
+              <CopySelection label="Copy selected operations" values={selection.selected.map((entry) =>
+                `${operationTitle(entry.title, kindLabel(entry.kind))} · ${describeEntry(entry)}`)} />
+            </BulkSelection>
+            </div>
             <div className="table-wrap">
               <table className="table act-table">
                 <thead>
@@ -373,12 +443,15 @@ export function Activity({
                   </tr>
                 </thead>
                 <tbody>
-                  {entries.map((entry) => {
+                  {shownEntries.map((entry) => {
                     const title = operationTitle(entry.title, kindLabel(entry.kind));
                     return (
-                    <tr key={entry.id}>
+                    <tr key={entry.id} onContextMenu={(event) => rowMenu.open(event, entry)}>
                       <td>
-                        <Badge tone={STATUS_TONE[entry.status]}>{STATUS_LABEL[entry.status]}</Badge>
+                        <span className="row">
+                          <RowCheckbox label={title} checked={selection.checked.has(entry.id)} onToggle={() => selection.toggle(entry)} />
+                          <Badge tone={STATUS_TONE[entry.status]}>{STATUS_LABEL[entry.status]}</Badge>
+                        </span>
                       </td>
                       <td className="act-type">
                         <KindBadge kind={entry.kind} />
@@ -407,6 +480,7 @@ export function Activity({
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </Panel>
 
@@ -418,6 +492,29 @@ export function Activity({
           </p>
         )}
       </div>
+
+      {rowMenu.menu && (
+        <ContextMenu
+          x={rowMenu.menu.x}
+          y={rowMenu.menu.y}
+          label={operationTitle(rowMenu.menu.target.title, kindLabel(rowMenu.menu.target.kind))}
+          onClose={rowMenu.close}
+          items={menuGroups(
+            // Scans are titled with the folder they read; other entries are not paths.
+            /^[A-Za-z]:[\\/]|^\\\\/.test(rowMenu.menu.target.title)
+              ? pathEntries(rowMenu.menu.target.title, "folder path")
+              : [],
+            [
+              {
+                label: "Copy title",
+                onSelect: () =>
+                  copyText(operationTitle(rowMenu.menu!.target.title, kindLabel(rowMenu.menu!.target.kind))),
+              },
+              { label: "Copy details", onSelect: () => copyText(describeEntry(rowMenu.menu!.target)) },
+            ],
+          )}
+        />
+      )}
     </>
   );
 }

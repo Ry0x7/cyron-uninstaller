@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { BulkSelection, RowCheckbox } from "../../components/BulkSelection";
+import { toggleSelection } from "../../lib/cleanup";
+import { ANALYZER_PATH_LIMIT, canSelectAnalyzerNode } from "./AnalyzerActions";
 import { IconChevronRight, IconFolder } from "../../components/Icons";
 import { formatBytes, formatCount } from "../../lib/format";
 import { filterTree, sortNodes, type AnalyzerFilters } from "../../lib/analyzerFilters";
@@ -41,6 +44,8 @@ interface TreeViewProps {
   filters: AnalyzerFilters;
   onSelect: (node: ScanNode) => void;
   onDrill: (node: ScanNode) => void;
+  checked?: Set<string>;
+  onCheckedChange?: (paths: Set<string>) => void;
   /** Bumped when folder contents are loaded on demand. */
   version?: number;
   /** Loads a summarized folder's contents when it is expanded. */
@@ -135,6 +140,8 @@ export function TreeView({
   filters,
   onSelect,
   onDrill,
+  checked,
+  onCheckedChange,
   version = 0,
   onLoadContents,
 }: TreeViewProps) {
@@ -155,6 +162,15 @@ export function TreeView({
     return flattenVisible(filteredRoot, expanded, filters);
   }, [filteredRoot, expanded, filters, version]);
   const { rows, capped, indexByKey } = view;
+  const shownFiles = useMemo(() => {
+    const paths: string[] = [];
+    for (const { node } of rows) {
+      if (node.kind !== "file" || !node.path) continue;
+      paths.push(node.path);
+      if (paths.length > ANALYZER_PATH_LIMIT) break;
+    }
+    return paths;
+  }, [rows]);
 
   const previousRootKey = useRef(rootKey);
   useEffect(() => {
@@ -319,6 +335,13 @@ export function TreeView({
 
   return (
     <div className="az-tree-view-wrap">
+      {checked && onCheckedChange && <BulkSelection label="Scanned folder tree selection"
+        shown={Math.min(shownFiles.length, ANALYZER_PATH_LIMIT)}
+        count={checked.size}
+        selectLabel={shownFiles.length > ANALYZER_PATH_LIMIT ? `Select first ${ANALYZER_PATH_LIMIT} shown files` : "Select shown files"}
+        onToggleAll={() => onCheckedChange(checked.size === Math.min(shownFiles.length, ANALYZER_PATH_LIMIT)
+          ? new Set()
+          : new Set(shownFiles.slice(0, ANALYZER_PATH_LIMIT)))} />}
       <div
         ref={containerRef}
         className="az-tree-view"
@@ -390,8 +413,12 @@ export function TreeView({
                 ) : (
                   <span className="az-tree-row__toggle-placeholder" aria-hidden="true" />
                 )}
-                <span className={`az-tree-row__icon az-tree-row__icon--${node.kind}`} aria-hidden="true">
-                  {node.kind === "dir" ? <IconFolder size={13} /> : node.kind === "group" ? "…" : "·"}
+                <span className={`az-tree-row__icon az-tree-row__icon--${node.kind}`}>
+                  {checked && onCheckedChange && canSelectAnalyzerNode(node) ? (
+                    <RowCheckbox label={node.name} checked={checked.has(node.path)}
+                      disabled={checked.size >= ANALYZER_PATH_LIMIT && !checked.has(node.path)}
+                      onToggle={() => onCheckedChange(toggleSelection(checked, node.path))} />
+                  ) : <span aria-hidden="true">{node.kind === "dir" ? <IconFolder size={13} /> : node.kind === "group" ? "…" : "·"}</span>}
                 </span>
                 <span className="az-tree-row__name">{node.name || "Scanned folder"}</span>
                 {node.kind === "group" && (

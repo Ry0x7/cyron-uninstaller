@@ -11,12 +11,17 @@ import {
   RiskBadge,
   SearchField,
   Segmented,
+  Select,
   Skeleton,
   Stat,
 } from "../../components/ui";
+import { ContextMenu, menuGroups, pathEntries, useContextMenu } from "../../components/ContextMenu";
+import { BulkSelection, RowCheckbox } from "../../components/BulkSelection";
 import {
   IconAlert,
+  IconChevronDown,
   IconChevronRight,
+  IconChevronUp,
   IconClose,
   IconFolder,
   IconInfo,
@@ -29,7 +34,6 @@ import {
   ACTIVITY_OPTIONS,
   ARTIFACT_KIND_LABEL,
   filterProjects,
-  flattenArtifacts,
   selectedArtifactTotals,
   verificationTone,
   type ActivityFilter,
@@ -44,6 +48,7 @@ import {
   plural,
   truncateMiddle,
 } from "../../lib/format";
+import { sortRows, toggleShownRows, useBulkSelection, useListPrefs, type SortDir, type SortValue } from "../../lib/listView";
 import { useSettings } from "../../lib/settings";
 import type {
   CacheInventory,
@@ -51,11 +56,43 @@ import type {
   CleanupReport,
   DeveloperArtifact,
   DeveloperCleanupVerification,
+  DeveloperProject,
   DeveloperStorageScan,
 } from "../../lib/types";
 import "./cleaner.css";
 
 type Status = "idle" | "scanning" | "ready" | "error";
+
+// "activity" is the scan's own order (activity, then size), so the default view is unchanged.
+const SORT_OPTIONS = [
+  { value: "activity", label: "Activity" },
+  { value: "size", label: "Reclaimable size" },
+  { value: "name", label: "Name" },
+  { value: "modified", label: "Last modified" },
+  { value: "artifacts", label: "Artifact count" },
+];
+const LIST_DEFAULTS = { sort: "activity", dir: "asc", filter: "all" } as const;
+const LIST_ALLOWED = {
+  sorts: SORT_OPTIONS.map((option) => option.value),
+  filters: ACTIVITY_OPTIONS.map((option) => option.value),
+};
+const ACTIVITY_RANK: Record<string, number> = { active: 0, recent: 1, unknown: 2, old: 3 };
+const firstDirection = (sort: string): SortDir => (sort === "activity" || sort === "name" ? "asc" : "desc");
+
+function projectKey(sort: string): (project: DeveloperProject) => SortValue {
+  switch (sort) {
+    case "size":
+      return (project) => project.artifacts.reduce((sum, artifact) => sum + artifact.size, 0);
+    case "name":
+      return (project) => project.name;
+    case "modified":
+      return (project) => project.modified;
+    case "artifacts":
+      return (project) => project.artifacts.length;
+    default:
+      return (project) => ACTIVITY_RANK[project.activity] ?? 4;
+  }
+}
 
 function projectTotal(project: DeveloperStorageScan["projects"][number]): number {
   return project.artifacts.reduce((sum, artifact) => sum + artifact.size, 0);
@@ -91,7 +128,11 @@ export function DeveloperStorage({
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [activity, setActivity] = useState<ActivityFilter>("all");
+  const list = useListPrefs("developer-projects", LIST_DEFAULTS, LIST_ALLOWED);
+  const activity = list.prefs.filter as ActivityFilter;
+  const setActivity = list.setFilter;
+  const projectMenu = useContextMenu<DeveloperProject>();
+  const artifactMenu = useContextMenu<DeveloperArtifact>();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
@@ -142,7 +183,6 @@ export function DeveloperStorage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const artifacts = useMemo(() => flattenArtifacts(scan), [scan]);
   // The empty state already explains an unrecognised root; do not also show
   // it as a caution banner.
   const scanWarnings = useMemo(
@@ -150,10 +190,15 @@ export function DeveloperStorage({
     [scan],
   );
   const visibleProjects = useMemo(
-    () => (scan ? filterProjects(scan.projects, query, activity) : []),
-    [scan, query, activity],
+    () =>
+      scan
+        ? sortRows(filterProjects(scan.projects, query, activity), projectKey(list.prefs.sort), list.prefs.dir)
+        : [],
+    [scan, query, activity, list.prefs.sort, list.prefs.dir],
   );
-  const selection = useMemo(() => selectedArtifactTotals(artifacts, selected), [artifacts, selected]);
+  const visibleArtifacts = useMemo(() => visibleProjects.flatMap((project) => project.artifacts), [visibleProjects]);
+  const selection = useMemo(() => selectedArtifactTotals(visibleArtifacts, selected), [visibleArtifacts, selected]);
+  const rootSelection = useBulkSelection(settings.projectRoots, (root) => root);
 
   const toolCaches = useMemo(() => {
     const existing = (cacheInventory?.targets ?? []).filter((target) => target.exists);
@@ -193,6 +238,19 @@ export function DeveloperStorage({
     });
   };
 
+  // Right-click "Select all" uses the same selection set as the row checkboxes.
+  const toggleProject = (project: DeveloperProject) => {
+    setSelected((current) => {
+      const next = new Set(current);
+      const all = project.artifacts.every((artifact) => current.has(artifact.id));
+      for (const artifact of project.artifacts) {
+        if (all) next.delete(artifact.id);
+        else next.add(artifact.id);
+      }
+      return next;
+    });
+  };
+
   const toggleExpanded = (id: string) => {
     setExpanded((current) => {
       const next = new Set(current);
@@ -215,7 +273,7 @@ export function DeveloperStorage({
     try {
       const data = await api.previewDeveloperCleanup(
         scan.scanId,
-        Array.from(selected),
+        visibleArtifacts.filter((artifact) => selected.has(artifact.id)).map((artifact) => artifact.id),
         settings.exclusions,
       );
       if (!mounted.current) return;
@@ -298,6 +356,14 @@ export function DeveloperStorage({
           </>
         }
       >
+        <BulkSelection label="Project folders" {...rootSelection.controls}>
+          <Button size="sm" variant="ghost" disabled={!rootSelection.selected.length} onClick={() => {
+            const next = settings.projectRoots.filter((root) => !rootSelection.checked.has(root));
+            setProjectRoots(next);
+            rootSelection.clear();
+            void runScan(next);
+          }}>Remove selected folders</Button>
+        </BulkSelection>
         <div className="cl-dev-roots" aria-label="Project folders">
           {settings.projectRoots.length === 0 && (
             <span className="small muted">
@@ -307,6 +373,7 @@ export function DeveloperStorage({
           )}
           {settings.projectRoots.map((root) => (
             <span className="cl-dev-root" key={root}>
+              <RowCheckbox label={root} checked={rootSelection.checked.has(root)} onToggle={() => rootSelection.toggle(root)} />
               <IconFolder size={12} />
               <span title={root}>{truncateMiddle(root, 48)}</span>
               <IconButton label={`Remove ${root}`} onClick={() => removeFolder(root)}>
@@ -411,9 +478,30 @@ export function DeveloperStorage({
               onChange={setActivity}
               options={ACTIVITY_OPTIONS}
             />
+            <Select
+              ariaLabel="Sort projects by"
+              value={list.prefs.sort}
+              onChange={(value) => list.setSort(value, firstDirection(value))}
+              options={SORT_OPTIONS}
+            />
+            <IconButton
+              label={
+                list.prefs.dir === "asc" ? "Ascending. Switch to descending" : "Descending. Switch to ascending"
+              }
+              onClick={list.toggleDir}
+            >
+              {list.prefs.dir === "asc" ? <IconChevronUp size={14} /> : <IconChevronDown size={14} />}
+            </IconButton>
+            {!list.isDefault && (
+              <Button size="sm" variant="ghost" onClick={list.reset}>
+                Reset
+              </Button>
+            )}
             <span className="cl-toolbar__spacer" />
             <span className="small muted">{plural(visibleProjects.length, "project")} shown</span>
           </div>
+          <BulkSelection label="Project artifacts" shown={visibleArtifacts.length} count={selection.count}
+            onToggleAll={() => setSelected((current) => toggleShownRows(visibleArtifacts.map((artifact) => artifact.id), current))} />
 
           {visibleProjects.length === 0 ? (
             <Panel title="Projects">
@@ -451,7 +539,12 @@ export function DeveloperStorage({
                 const total = projectTotal(project);
                 const protectedTotal = projectProtected(project);
                 return (
-                  <section className="cl-dev-project" key={project.id} aria-label={project.name}>
+                  <section
+                    className="cl-dev-project"
+                    key={project.id}
+                    aria-label={project.name}
+                    onContextMenu={(event) => projectMenu.open(event, project)}
+                  >
                     <header className="cl-dev-project__head">
                       <div className="cl-dev-project__identity">
                         <div className="cl-dev-project__titleline">
@@ -493,7 +586,11 @@ export function DeveloperStorage({
                           const isSelected = selected.has(artifact.id);
                           const isOpen = expanded.has(artifact.id);
                           return (
-                            <div className={`cl-dev-artifact${isSelected ? " is-selected" : ""}`} key={artifact.id}>
+                            <div
+                              className={`cl-dev-artifact${isSelected ? " is-selected" : ""}`}
+                              key={artifact.id}
+                              onContextMenu={(event) => artifactMenu.open(event, artifact)}
+                            >
                               <input
                                 type="checkbox"
                                 className="cl-check"
@@ -589,6 +686,49 @@ export function DeveloperStorage({
             </div>
           )}
         </>
+      )}
+
+      {projectMenu.menu && (
+        <ContextMenu
+          x={projectMenu.menu.x}
+          y={projectMenu.menu.y}
+          label={projectMenu.menu.target.name}
+          onClose={projectMenu.close}
+          items={menuGroups(
+            projectMenu.menu.target.artifacts.length > 0
+              ? [
+                  {
+                    label: projectMenu.menu.target.artifacts.every((artifact) => selected.has(artifact.id))
+                      ? "Deselect all artifacts"
+                      : "Select all artifacts",
+                    onSelect: () => toggleProject(projectMenu.menu!.target),
+                  },
+                ]
+              : [],
+            pathEntries(projectMenu.menu.target.path, "project path"),
+          )}
+        />
+      )}
+      {artifactMenu.menu && (
+        <ContextMenu
+          x={artifactMenu.menu.x}
+          y={artifactMenu.menu.y}
+          label={artifactMenu.menu.target.label}
+          onClose={artifactMenu.close}
+          items={menuGroups(
+            [
+              {
+                label: selected.has(artifactMenu.menu.target.id) ? "Deselect" : "Select",
+                onSelect: () => toggleArtifact(artifactMenu.menu!.target),
+              },
+              {
+                label: expanded.has(artifactMenu.menu.target.id) ? "Hide details" : "Show details",
+                onSelect: () => toggleExpanded(artifactMenu.menu!.target.id),
+              },
+            ],
+            pathEntries(artifactMenu.menu.target.path),
+          )}
+        />
       )}
 
       <Drawer

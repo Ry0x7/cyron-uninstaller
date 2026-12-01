@@ -1,8 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Banner, Button, EmptyState, KeyValue, Modal, Panel, SectionHeader, Skeleton } from "../../components/ui";
+import { ContextMenu, copyText, menuGroups, useContextMenu } from "../../components/ContextMenu";
+import { BulkSelection, RowCheckbox } from "../../components/BulkSelection";
 import { IconCheck, IconRefresh, IconShield } from "../../components/Icons";
+import { ListToolbar } from "../../components/ListToolbar";
 import { api, errorMessage } from "../../lib/api";
 import { formatCount, relativeTime } from "../../lib/format";
+import { matchesQuery, sortRows, useBulkSelection, useListPrefs } from "../../lib/listView";
 import type {
   BrokenEntryPlan,
   DeadEntryScanReport,
@@ -12,10 +16,28 @@ import type {
 } from "../../lib/types";
 
 type Status = "loading" | "ready" | "error";
+type DeadEntry = DeadStartupEntry | DeadRegistryEntry;
 
 type Removal =
   | { kind: "startup"; entry: DeadStartupEntry; plan: DeadStartupPlan }
   | { kind: "registry"; entry: DeadRegistryEntry; plan: BrokenEntryPlan };
+
+const SORTS = [
+  { value: "name", label: "Name" },
+  { value: "source", label: "Source" },
+];
+const FILTERS = [
+  { value: "all", label: "All" },
+  { value: "removable", label: "Removable" },
+  { value: "blocked", label: "Can't remove" },
+];
+const LIST_DEFAULTS = { sort: "name", dir: "asc", filter: "all" } as const;
+const LIST_ALLOWED = {
+  sorts: SORTS.map((option) => option.value),
+  filters: FILTERS.map((option) => option.value),
+};
+const removableMatches = (filter: string, canRemove: boolean) =>
+  filter === "all" || (filter === "removable") === canRemove;
 
 function startupTitle(entry: DeadStartupEntry): string {
   return `${entry.registryKeyPath}\\${entry.valueName}`;
@@ -36,6 +58,35 @@ export function SystemHealth({ readOnly }: { readOnly: boolean | null }) {
   const [confirming, setConfirming] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [reviewQueue, setReviewQueue] = useState<DeadEntry[]>([]);
+  const list = useListPrefs("system-health", LIST_DEFAULTS, LIST_ALLOWED);
+  const startupMenu = useContextMenu<DeadStartupEntry>();
+  const registryMenu = useContextMenu<DeadRegistryEntry>();
+
+  const shownStartup = useMemo(() => {
+    const { sort, dir, filter } = list.prefs;
+    const rows = (report?.startup ?? []).filter(
+      (entry) =>
+        removableMatches(filter, entry.canRemove) &&
+        matchesQuery(query, entry.name, entry.command, entry.location, entry.reason),
+    );
+    return sortRows(rows, sort === "source" ? (entry) => entry.location : (entry) => entry.name, dir);
+  }, [report, list.prefs, query]);
+
+  const shownRegistry = useMemo(() => {
+    const { sort, dir, filter } = list.prefs;
+    const rows = (report?.registry ?? []).filter(
+      (entry) =>
+        removableMatches(filter, entry.canRemove) &&
+        matchesQuery(query, entry.displayName, entry.publisher, entry.registryKeyPath, entry.reason),
+    );
+    return sortRows(rows, sort === "source" ? (entry) => entry.publisher : (entry) => entry.displayName, dir);
+  }, [report, list.prefs, query]);
+
+  const startupSelection = useBulkSelection(shownStartup.filter((entry) => entry.canRemove && !entry.isProtected), (entry) => entry.id);
+  const registrySelection = useBulkSelection(shownRegistry.filter((entry) => entry.canRemove && !entry.isProtected), (entry) => entry.appId);
+  useEffect(() => { setReviewQueue([]); }, [query, list.prefs.filter]);
 
   const mounted = useRef(true);
   const request = useRef(0);
@@ -52,6 +103,7 @@ export function SystemHealth({ readOnly }: { readOnly: boolean | null }) {
     if (initial) setStatus("loading");
     else setRefreshing(true);
     setActionError(null);
+    setReviewQueue([]);
     try {
       const data = await api.scanDeadEntries();
       if (!mounted.current || request.current !== id) return;
@@ -71,7 +123,8 @@ export function SystemHealth({ readOnly }: { readOnly: boolean | null }) {
     void scan(true);
   }, [scan]);
 
-  const startRemoval = async (entry: DeadStartupEntry | DeadRegistryEntry) => {
+  const startRemoval = async (entry: DeadEntry) => {
+    if (busyId || removal || confirming || readOnly !== false || !entry.canRemove || entry.isProtected) return;
     setBusyId("valueName" in entry ? entry.id : entry.appId);
     setActionError(null);
     setResult(null);
@@ -88,6 +141,13 @@ export function SystemHealth({ readOnly }: { readOnly: boolean | null }) {
     } finally {
       if (mounted.current) setBusyId(null);
     }
+  };
+
+  const reviewSelected = (entries: DeadEntry[]) => {
+    const [entry, ...next] = entries;
+    if (!entry || busyId || removal || confirming) return;
+    setReviewQueue(next);
+    void startRemoval(entry);
   };
 
   const confirmRemoval = async () => {
@@ -249,6 +309,32 @@ export function SystemHealth({ readOnly }: { readOnly: boolean | null }) {
             </span>
           </div>
 
+          {total > 0 && (
+            <ListToolbar
+              query={query}
+              onQuery={setQuery}
+              placeholder="Search entries"
+              sorts={SORTS}
+              sort={list.prefs.sort}
+              dir={list.prefs.dir}
+              onSort={(value) => list.setSort(value, "asc")}
+              onToggleDir={list.toggleDir}
+              filters={FILTERS}
+              filter={list.prefs.filter}
+              onFilter={list.setFilter}
+              filterLabel="Filter entries"
+              shown={shownStartup.length + shownRegistry.length}
+              total={total}
+              onReset={list.isDefault ? undefined : list.reset}
+            />
+          )}
+
+          {reviewQueue.length > 0 && <div className="row bulk-selection">
+            <Button size="sm" disabled={removalBlocked || busyId !== null || confirming || removal !== null}
+              onClick={() => reviewSelected(reviewQueue)}>Review next of {reviewQueue.length} selected</Button>
+            <Button size="sm" variant="ghost" onClick={() => setReviewQueue([])}>Clear review queue</Button>
+          </div>}
+
           <Panel
             title="Startup entries"
             subtitle="Registry Run and RunOnce values whose executable no longer exists. Startup-folder shortcuts are not touched."
@@ -262,13 +348,24 @@ export function SystemHealth({ readOnly }: { readOnly: boolean | null }) {
                 description="Every registry startup command points at a program that still exists."
               />
             ) : (
+              <>
+              <BulkSelection label="Dead startup entries" {...startupSelection.controls}>
+                <Button size="sm" disabled={removalBlocked || !startupSelection.selected.length || busyId !== null}
+                  onClick={() => reviewSelected(startupSelection.selected)}>Review selected…</Button>
+              </BulkSelection>
               <ul className="cl-health-list">
-                {report?.startup.map((entry) => {
+                {shownStartup.map((entry) => {
                   const disabled = removalBlocked || !entry.canRemove || busyId === entry.id;
                   return (
-                    <li className="cl-health-row" key={entry.id}>
+                    <li
+                      className="cl-health-row"
+                      key={entry.id}
+                      onContextMenu={(event) => startupMenu.open(event, entry)}
+                    >
                       <div className="cl-health-main">
                         <div className="cl-health-title">
+                          {entry.canRemove && !entry.isProtected && <RowCheckbox label={entry.name}
+                            checked={startupSelection.checked.has(entry.id)} onToggle={() => startupSelection.toggle(entry)} />}
                           <strong>{entry.name}</strong>
                           {entry.isProtected && <Badge tone="neutral">Protected</Badge>}
                           {!entry.isProtected && entry.requiresElevation && (
@@ -308,6 +405,7 @@ export function SystemHealth({ readOnly }: { readOnly: boolean | null }) {
                   );
                 })}
               </ul>
+              </>
             )}
           </Panel>
 
@@ -324,13 +422,24 @@ export function SystemHealth({ readOnly }: { readOnly: boolean | null }) {
                 description="Every registered application still has an uninstaller or an install folder."
               />
             ) : (
+              <>
+              <BulkSelection label="Dead uninstall registrations" {...registrySelection.controls}>
+                <Button size="sm" disabled={removalBlocked || !registrySelection.selected.length || busyId !== null}
+                  onClick={() => reviewSelected(registrySelection.selected)}>Review selected…</Button>
+              </BulkSelection>
               <ul className="cl-health-list">
-                {report?.registry.map((entry) => {
+                {shownRegistry.map((entry) => {
                   const disabled = removalBlocked || !entry.canRemove || busyId === entry.appId;
                   return (
-                    <li className="cl-health-row" key={entry.registryKeyPath}>
+                    <li
+                      className="cl-health-row"
+                      key={entry.registryKeyPath}
+                      onContextMenu={(event) => registryMenu.open(event, entry)}
+                    >
                       <div className="cl-health-main">
                         <div className="cl-health-title">
+                          {entry.canRemove && !entry.isProtected && <RowCheckbox label={entry.displayName}
+                            checked={registrySelection.checked.has(entry.appId)} onToggle={() => registrySelection.toggle(entry)} />}
                           <strong>{registryTitle(entry)}</strong>
                           {entry.displayVersion && <span className="cl-health-version">{entry.displayVersion}</span>}
                           {entry.isProtected && <Badge tone="neutral">Protected</Badge>}
@@ -370,10 +479,67 @@ export function SystemHealth({ readOnly }: { readOnly: boolean | null }) {
                   );
                 })}
               </ul>
+              </>
             )}
           </Panel>
         </>
       ) : null}
+
+      {startupMenu.menu && (
+        <ContextMenu
+          x={startupMenu.menu.x}
+          y={startupMenu.menu.y}
+          label={startupMenu.menu.target.name}
+          onClose={startupMenu.close}
+          items={menuGroups(
+            [
+              {
+                label: "Remove…",
+                danger: true,
+                disabled:
+                  removalBlocked || !startupMenu.menu.target.canRemove || busyId === startupMenu.menu.target.id,
+                onSelect: () => void startRemoval(startupMenu.menu!.target),
+              },
+            ],
+            [
+              { label: "Copy command", onSelect: () => copyText(startupMenu.menu!.target.command) },
+              { label: "Copy registry value", onSelect: () => copyText(startupTitle(startupMenu.menu!.target)) },
+              { label: "Copy name", onSelect: () => copyText(startupMenu.menu!.target.name) },
+            ],
+          )}
+        />
+      )}
+      {registryMenu.menu && (
+        <ContextMenu
+          x={registryMenu.menu.x}
+          y={registryMenu.menu.y}
+          label={registryMenu.menu.target.displayName}
+          onClose={registryMenu.close}
+          items={menuGroups(
+            [
+              {
+                label: "Remove…",
+                danger: true,
+                disabled:
+                  removalBlocked ||
+                  !registryMenu.menu.target.canRemove ||
+                  busyId === registryMenu.menu.target.appId,
+                onSelect: () => void startRemoval(registryMenu.menu!.target),
+              },
+            ],
+            [
+              { label: "Copy registry key", onSelect: () => copyText(registryMenu.menu!.target.registryKeyPath) },
+              { label: "Copy name", onSelect: () => copyText(registryMenu.menu!.target.displayName) },
+              registryMenu.menu.target.installLocation
+                ? {
+                    label: "Copy install folder",
+                    onSelect: () => copyText(registryMenu.menu!.target.installLocation!),
+                  }
+                : null,
+            ],
+          )}
+        />
+      )}
 
       <Modal
         open={removal !== null}

@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 import { mergeDesktopResults } from "./desktop-results.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const isolated = process.env.CYRON_E2E_ISOLATED === "1";
+const appName = isolated ? "cyron-e2e" : "cyron";
 const results = path.join(root, "test-results", "desktop");
 const evidence = process.env.CYRON_E2E_EVIDENCE_DIR
   ? path.resolve(root, process.env.CYRON_E2E_EVIDENCE_DIR)
@@ -37,7 +39,7 @@ function cyronPids() {
     "-NoProfile",
     "-NonInteractive",
     "-Command",
-    "Get-Process cyron -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id",
+    `Get-Process ${appName} -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id`,
   ]);
   return `${result.stdout ?? ""}`
     .split(/\s+/)
@@ -98,7 +100,7 @@ if (!fs.existsSync(fixture)) fail(`fixture binary missing at ${fixture}`);
 
 let exitCode = 1;
 let child;
-let appData = path.join(process.env.APPDATA ?? "", "dev.cyron.uninstaller");
+const appData = path.resolve(process.env.APPDATA ?? "", isolated ? "dev.cyron.uninstaller.e2e" : "dev.cyron.uninstaller");
 let appDataBackup = "";
 let appDataExisted = false;
 

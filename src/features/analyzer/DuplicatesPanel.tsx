@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { Banner, Button, EmptyState, Select, Spinner } from "../../components/ui";
-import { IconAlert, IconExternal, IconSearch } from "../../components/Icons";
+import { ContextMenu, copyText, useContextMenu } from "../../components/ContextMenu";
+import { BulkSelection, CopySelection, RowCheckbox } from "../../components/BulkSelection";
+import { IconAlert, IconCopy, IconExternal, IconFolderOpen, IconSearch } from "../../components/Icons";
+import { ListToolbar } from "../../components/ListToolbar";
 import { api, errorMessage } from "../../lib/api";
+import { matchesQuery, sortRows, useBulkSelection, useListPrefs } from "../../lib/listView";
 import {
   formatBytes,
   formatCount,
@@ -14,6 +18,7 @@ import {
 } from "../../lib/format";
 import {
   DUPLICATE_EVENT,
+  type DuplicateFile,
   type DuplicateGroup,
   type DuplicateProgress,
   type DuplicateReport,
@@ -33,6 +38,20 @@ const PHASE_LABEL: Record<string, string> = {
 };
 
 const GROUP_PAGE = 50;
+
+const SORTS = [
+  { value: "wasted", label: "Space wasted" },
+  { value: "size", label: "File size" },
+  { value: "copies", label: "Copies" },
+];
+const SORT_DEFAULTS = { sort: "wasted", dir: "desc", filter: "" } as const;
+const SORT_ALLOWED = { sorts: SORTS.map((option) => option.value) };
+
+function groupKey(sort: string): (group: DuplicateGroup) => number {
+  if (sort === "size") return (group) => group.size;
+  if (sort === "copies") return (group) => group.files.length;
+  return (group) => group.wasted;
+}
 
 function createJobId(): string {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
@@ -64,6 +83,10 @@ export function DuplicatesPanel({
   const [visibleGroups, setVisibleGroups] = useState(GROUP_PAGE);
   const [revealError, setRevealError] = useState<string | null>(null);
   const [revealing, setRevealing] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const list = useListPrefs("duplicates", SORT_DEFAULTS, SORT_ALLOWED);
+  const groupMenu = useContextMenu<DuplicateGroup>();
+  const fileMenu = useContextMenu<DuplicateFile>();
 
   const jobRef = useRef<string | null>(null);
   const runningRef = useRef(false);
@@ -114,6 +137,7 @@ export function DuplicatesPanel({
     setProgress(null);
     setReport(null);
     setError(null);
+    setQuery("");
     setExpanded(new Set());
     setVisibleGroups(GROUP_PAGE);
     setRevealError(null);
@@ -204,8 +228,22 @@ export function DuplicatesPanel({
     });
   };
 
-  const groups = report?.groups.slice(0, visibleGroups) ?? [];
-  const groupsHidden = report ? report.groups.length - groups.length : 0;
+  const matching = useMemo(
+    () =>
+      sortRows(
+        (report?.groups ?? []).filter((group) =>
+          matchesQuery(query, ...group.files.map((file) => file.path)),
+        ),
+        groupKey(list.prefs.sort),
+        list.prefs.dir,
+      ),
+    [report, query, list.prefs.sort, list.prefs.dir],
+  );
+  const groups = matching.slice(0, visibleGroups);
+  const groupSelection = useBulkSelection(groups, (group) => group.id);
+  const shownFiles = groups.flatMap((group) => expanded.has(group.id) ? group.files : []);
+  const fileSelection = useBulkSelection(shownFiles, (file) => file.path);
+  const groupsHidden = matching.length - groups.length;
   const wasted = report?.totalWasted ?? 0;
   const shareLabel = (group: DuplicateGroup) =>
     wasted > 0 ? `${formatPercent(group.wasted / wasted)} of recoverable` : "—";
@@ -352,6 +390,26 @@ export function DuplicatesPanel({
               }
             />
           ) : (
+            <>
+            <ListToolbar
+              query={query}
+              onQuery={setQuery}
+              placeholder="Search file paths"
+              sorts={SORTS}
+              sort={list.prefs.sort}
+              dir={list.prefs.dir}
+              onSort={(value) => list.setSort(value, "desc")}
+              onToggleDir={list.toggleDir}
+              shown={matching.length}
+              total={report.groups.length}
+              onReset={list.isDefault ? undefined : list.reset}
+            />
+            <BulkSelection label="Duplicate groups" {...groupSelection.controls}>
+              <CopySelection label="Copy paths in selected groups" values={groupSelection.selected.flatMap((group) => group.files.map((file) => file.path))} />
+            </BulkSelection>
+            <BulkSelection label="Expanded duplicate files" {...fileSelection.controls} selectLabel="Select all expanded files">
+              <CopySelection label="Copy selected file paths" values={fileSelection.selected.map((file) => file.path)} />
+            </BulkSelection>
             <div className="dup-groups">
               <div className="dup-groups__head">
                 <span>Duplicate group</span>
@@ -359,10 +417,18 @@ export function DuplicatesPanel({
                   {formatCount(report.groups.length)} {plural(report.groups.length, "group")}
                 </span>
               </div>
+              {matching.length === 0 && <p className="dup-footnote">No groups match the search.</p>}
               {groups.map((group) => {
                 const open = expanded.has(group.id);
                 return (
-                  <section className={`dup-group${open ? " is-open" : ""}`} key={group.id}>
+                  <section
+                    className={`dup-group${open ? " is-open" : ""}`}
+                    key={group.id}
+                    onContextMenu={(event) => groupMenu.open(event, group)}
+                  >
+                    <div className="row dup-group-select">
+                    <RowCheckbox label={`duplicate group for ${group.files[0]?.path ?? group.id}`}
+                      checked={groupSelection.checked.has(group.id)} onToggle={() => groupSelection.toggle(group)} />
                     <button
                       type="button"
                       className="dup-group__head"
@@ -380,10 +446,17 @@ export function DuplicatesPanel({
                       <span className="dup-group__wasted">{formatBytes(group.wasted)} wasted</span>
                       <span className="dup-group__share">{shareLabel(group)}</span>
                     </button>
+                    </div>
                     {open && (
                       <ul className="dup-files" id={`dup-files-${group.id}`}>
                         {group.files.map((file) => (
-                          <li className="dup-file" key={file.path}>
+                          <li
+                            className="dup-file"
+                            key={file.path}
+                            onContextMenu={(event) => fileMenu.open(event, file)}
+                          >
+                            <RowCheckbox label={file.path} checked={fileSelection.checked.has(file.path)}
+                              onToggle={() => fileSelection.toggle(file)} />
                             <div className="dup-file__info">
                               <span className="dup-file__path" title={file.path}>
                                 {truncateMiddle(file.path, 96)}
@@ -423,6 +496,7 @@ export function DuplicatesPanel({
                 </div>
               )}
             </div>
+            </>
           )}
         </>
       )}
@@ -432,6 +506,52 @@ export function DuplicatesPanel({
           Hard links are counted once. Files that change size while hashing are skipped rather than
           reported as duplicates.
         </p>
+      )}
+
+      {groupMenu.menu && (
+        <ContextMenu
+          x={groupMenu.menu.x}
+          y={groupMenu.menu.y}
+          label="Duplicate group"
+          onClose={groupMenu.close}
+          items={[
+            {
+              label: expanded.has(groupMenu.menu.target.id) ? "Collapse group" : "Expand group",
+              onSelect: () => toggleGroup(groupMenu.menu!.target),
+            },
+            {
+              label: "Show first copy in Explorer",
+              icon: <IconFolderOpen size={14} />,
+              onSelect: () => void reveal(groupMenu.menu!.target.files[0].path),
+              disabled: groupMenu.menu.target.files.length === 0,
+            },
+            {
+              label: "Copy all paths",
+              icon: <IconCopy size={14} />,
+              onSelect: () => copyText(groupMenu.menu!.target.files.map((file) => file.path).join("\n")),
+            },
+          ]}
+        />
+      )}
+      {fileMenu.menu && (
+        <ContextMenu
+          x={fileMenu.menu.x}
+          y={fileMenu.menu.y}
+          label="Duplicate file"
+          onClose={fileMenu.close}
+          items={[
+            {
+              label: "Show in Explorer",
+              icon: <IconFolderOpen size={14} />,
+              onSelect: () => void reveal(fileMenu.menu!.target.path),
+            },
+            {
+              label: "Copy path",
+              icon: <IconCopy size={14} />,
+              onSelect: () => copyText(fileMenu.menu!.target.path),
+            },
+          ]}
+        />
       )}
     </div>
   );

@@ -17,6 +17,7 @@ pub mod mft;
 pub mod perf;
 pub mod perf_live;
 pub mod process;
+mod privileges;
 pub mod providers;
 pub mod scan;
 pub mod searchindex;
@@ -63,6 +64,7 @@ pub struct AppState {
     pub search_index: Arc<searchindex::SearchState>,
     /// True until the user deliberately enables cleaning.
     pub read_only: Arc<AtomicBool>,
+    pub(crate) session_writes: privileges::SessionWrites,
 }
 
 /// One pending startup route plus the order of second-instance launches. Only
@@ -138,6 +140,7 @@ impl Default for AppState {
             index_manager: Arc::default(),
             search_index: Arc::default(),
             read_only: Arc::new(AtomicBool::new(true)),
+            session_writes: privileges::SessionWrites::default(),
         }
     }
 }
@@ -148,7 +151,21 @@ const STARTUP_ROUTE_EVENT: &str = "cyron-startup-route";
 
 pub fn run() {
     let args: Vec<String> = std::env::args().collect();
-    let startup_route = explorer::parse_startup_args(&args);
+    let startup_route = match privileges::wait_for_restart(&args[1..]) {
+        Ok(true) => Some(explorer::StartupRoute {
+            view: "settings".into(),
+            path: None,
+            subview: Some("safety".into()),
+            target_app_id: None,
+            action: None,
+            note: None,
+        }),
+        Ok(false) => explorer::parse_startup_args(&args),
+        Err(error) => {
+            eprintln!("Could not restart Cyron: {error}");
+            return;
+        }
+    };
     let mut state = AppState::default();
     state.startup_route = Arc::new(Mutex::new(StartupRouteSlot::new(startup_route)));
 
@@ -216,6 +233,8 @@ pub fn run() {
             commands::clear_history,
             commands::get_cleanup_mode,
             commands::set_cleanup_mode,
+            commands::get_administrator_mode,
+            commands::restart_with_administrator_mode,
             commands::preview_cleanup,
             commands::preview_remnant_cleanup,
             commands::start_cleanup,

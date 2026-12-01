@@ -363,9 +363,10 @@ interface ToggleProps {
   onChange: (checked: boolean) => void;
   label: string;
   description?: string;
+  disabled?: boolean;
 }
 
-export function Toggle({ checked, onChange, label, description }: ToggleProps) {
+export function Toggle({ checked, onChange, label, description, disabled }: ToggleProps) {
   const labelId = useId();
   const descriptionId = useId();
   return (
@@ -387,6 +388,7 @@ export function Toggle({ checked, onChange, label, description }: ToggleProps) {
         aria-labelledby={labelId}
         aria-describedby={description ? descriptionId : undefined}
         className="switch"
+        disabled={disabled}
         onClick={() => onChange(!checked)}
       >
         <span className="switch__thumb" aria-hidden="true" />

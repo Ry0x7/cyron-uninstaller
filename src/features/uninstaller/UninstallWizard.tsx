@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { BulkSelection, RowCheckbox } from "../../components/BulkSelection";
 import { api, errorMessage, invalidateInstalledApps } from "../../lib/api";
 import { displayPath, formatBytes, formatCount } from "../../lib/format";
+import { useBulkSelection } from "../../lib/listView";
 import type {
   AppProcess,
   BrokenEntryPlan,
@@ -47,6 +49,7 @@ export function UninstallWizard({
 
   // Process manager state
   const [processes, setProcesses] = useState<AppProcess[]>([]);
+  const processSelection = useBulkSelection(processes.filter((process) => !process.isCritical), (process) => `${process.pid}:${process.creationTime}`);
   const [loadingProcesses, setLoadingProcesses] = useState(false);
   const [processError, setProcessError] = useState<string | null>(null);
   const [terminating, setTerminating] = useState(false);
@@ -172,6 +175,7 @@ export function UninstallWizard({
     try {
       const procs = await api.discoverAppProcesses(id);
       if (activeAppId.current === id) {
+        processSelection.clear();
         setProcesses(procs);
       }
     } catch (err) {
@@ -186,11 +190,11 @@ export function UninstallWizard({
   };
 
   const handleTerminateProcesses = async (force: boolean) => {
-    if (processes.length === 0 || terminating) return;
+    if (!processSelection.selected.length || terminating) return;
     setTerminating(true);
     setProcessError(null);
     try {
-      const pids = processes.map((p) => p.pid);
+      const pids = processSelection.selected.map((process) => process.pid);
       const results = await api.terminateAppProcesses(app.id, pids, force);
       const failed = results.filter((r) => !r.success);
       if (failed.length > 0) {
@@ -776,6 +780,7 @@ export function UninstallWizard({
                 <strong>{processes.length} active process(es) detected.</strong> Please terminate
                 them to prevent uninstallation failure or locked files.
               </Banner>
+              <BulkSelection label="Application processes" {...processSelection.controls} disabled={terminating} />
               <div
                 style={{
                   maxHeight: 220,
@@ -796,7 +801,10 @@ export function UninstallWizard({
                       fontSize: 12,
                     }}
                   >
-                    <div>
+                    <div className="row">
+                      {!proc.isCritical && <RowCheckbox label={`${proc.name} (${proc.pid})`}
+                        checked={processSelection.checked.has(`${proc.pid}:${proc.creationTime}`)}
+                        onToggle={() => processSelection.toggle(proc)} disabled={terminating} />}
                       <strong>{proc.name}</strong> (PID {proc.pid})
                       {proc.title && (
                         <span style={{ color: "var(--text-muted)", marginLeft: 6 }}>
@@ -831,9 +839,10 @@ export function UninstallWizard({
                     variant="danger"
                     icon={<IconStop size={14} />}
                     loading={terminating}
+                    disabled={!processSelection.selected.length}
                     onClick={() => handleTerminateProcesses(terminateForce)}
                   >
-                    Close Processes
+                    Close selected processes
                   </Button>
                 </div>
               </div>

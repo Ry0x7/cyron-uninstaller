@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
+import { BulkSelection, RowCheckbox } from "../../components/BulkSelection";
 import {
   IconChevronRight,
   IconCleaner,
@@ -28,6 +29,8 @@ import {
   cx,
 } from "../../components/ui";
 import { api, errorMessage } from "../../lib/api";
+import { toggleSelection } from "../../lib/cleanup";
+import { toggleShownRows } from "../../lib/listView";
 import {
   CATEGORY_COLOR,
   CATEGORY_LABEL,
@@ -102,6 +105,7 @@ type AnalyzerMode = (typeof MODES)[number]["value"];
 const TREE_WIDTH_MIN = 220;
 const TREE_WIDTH_MAX = 520;
 const TREE_WIDTH_DEFAULT = 300;
+const NO_ACTION_PATHS = new Set<string>();
 
 function clampTreeWidth(width: number): number {
   if (!Number.isFinite(width)) return TREE_WIDTH_DEFAULT;
@@ -214,6 +218,8 @@ export function Analyzer({
   const [railTab, setRailTab] = useState<RailTab>("selection");
   const [mode, setMode] = useState<AnalyzerMode>(initialMode === "details" ? "details" : (initialMode ?? "map"));
   const [filters, setFilters] = useState<AnalyzerFilters>(defaultFilters);
+  const [detailsFilter, setDetailsFilter] = useState("");
+  const [checkedPaths, setCheckedPaths] = useState({ scope: "", paths: NO_ACTION_PATHS });
   const [treeWidth, setTreeWidth] = useState(readTreeWidth);
   const [treeOpen, setTreeOpen] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -347,6 +353,15 @@ export function Analyzer({
   }, [activeRootKey, scannedRoots, combinedResult]);
 
   const current = stack.length > 0 ? stack[stack.length - 1] : result?.root ?? null;
+  const actionScope = JSON.stringify([
+    phase, activeRootKey, result?.jobId, mode,
+    mode === "details" ? [current?.path, detailsFilter] : [railTab, filters],
+  ]);
+  const actionPaths = checkedPaths.scope === actionScope ? checkedPaths.paths : NO_ACTION_PATHS;
+  const setActionPaths = (paths: Set<string>) => setCheckedPaths({ scope: actionScope, paths });
+  useEffect(() => {
+    setCheckedPaths((current) => current.scope === actionScope ? current : { scope: actionScope, paths: NO_ACTION_PATHS });
+  }, [actionScope]);
 
   // One pass builds both lookups. Parent links make "where is this node"
   // O(depth) instead of a full-tree search on every click.
@@ -373,6 +388,7 @@ export function Analyzer({
     () => (result ? result.largestFiles.filter((file) => matchesFile(file, filters)) : []),
     [result, filters],
   );
+  const shownLargest = visibleLargest.slice(0, 40);
   const visibleTypes = useMemo(() => {
     if (!result) return [];
     const extension = filters.extension.trim().replace(/^\./, "").toLocaleLowerCase();
@@ -860,7 +876,9 @@ export function Analyzer({
           </div>
         )}
 
-        <AnalyzerActions scope={activeRootKey} selected={selected} disabled={phase !== "result"}
+        <AnalyzerActions scope={actionScope} selected={mode === "map" && railTab !== "largest" ? selected : undefined}
+          paths={actionPaths} onSelectionChange={setActionPaths}
+          disabled={phase !== "result" || (mode !== "map" && mode !== "details")}
           onChanged={() => {
             const root = result?.root.path ? result.rootPath : lastPath;
             setSelected(null);
@@ -976,6 +994,10 @@ export function Analyzer({
               <DetailedListing
                 node={current}
                 selectedPath={selected?.path ?? ""}
+                filterText={detailsFilter}
+                onFilterChange={setDetailsFilter}
+                checked={actionPaths}
+                onCheckedChange={setActionPaths}
                 onSelect={setSelected}
                 onDrill={drill}
                 onReveal={reveal}
@@ -1025,6 +1047,8 @@ export function Analyzer({
                         selectedNode={selected}
                         currentPath={current.path}
                         filters={filters}
+                        checked={railTab === "largest" ? undefined : actionPaths}
+                        onCheckedChange={setActionPaths}
                         onSelect={selectTreeNode}
                         onDrill={drill}
                       />
@@ -1202,11 +1226,15 @@ export function Analyzer({
                             }
                           />
                         )}
-                        {visibleLargest.slice(0, 40).map((file) => (
+                        <BulkSelection label="Largest files" shown={shownLargest.length} count={actionPaths.size}
+                          onToggleAll={() => setActionPaths(toggleShownRows(shownLargest.map((file) => file.path), actionPaths))} />
+                        {shownLargest.map((file) => (
+                          <div className="row az-largest-row" key={file.path}>
+                          <RowCheckbox label={file.name} checked={actionPaths.has(file.path)}
+                            onToggle={() => setActionPaths(toggleSelection(actionPaths, file.path))} />
                           <button
                             type="button"
                             className="az-list__row"
-                            key={file.path}
                             onClick={() => selectFileParent(file.path)}
                             title={`${file.path} — ${formatBytes(file.size)}`}
                           >
@@ -1222,6 +1250,7 @@ export function Analyzer({
                             </span>
                             <span className="az-row__size">{formatBytes(file.size)}</span>
                           </button>
+                          </div>
                         ))}
                         {visibleLargest.length > 40 && (
                           <p className="az-list__foot">

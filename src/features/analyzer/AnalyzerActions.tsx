@@ -5,13 +5,21 @@ import { api, errorMessage, invalidateCaches } from "../../lib/api";
 import { displayPath, formatBytes, formatCount, formatDateTime, friendlyError, plural } from "../../lib/format";
 import type { AnalyzerAction, AnalyzerActionPreview, AnalyzerActionProgress, AnalyzerActionReport, ScanNode } from "../../lib/types";
 
-export function AnalyzerActions({ selected, onChanged, disabled = false, scope }: {
-  selected: ScanNode | null;
+// Matches the backend's per-plan target limit. A folder counts as one target.
+export const ANALYZER_PATH_LIMIT = 64;
+
+export function canSelectAnalyzerNode(node: ScanNode | null): node is ScanNode {
+  return Boolean(node?.path && node.kind !== "group" && !/^[a-z]:[\\/]?$/i.test(displayPath(node.path)));
+}
+
+export function AnalyzerActions({ selected, paths, onSelectionChange, onChanged, disabled = false, scope }: {
+  selected?: ScanNode | null;
+  paths: ReadonlySet<string>;
+  onSelectionChange: (paths: Set<string>) => void;
   onChanged: () => void;
   disabled?: boolean;
   scope: string;
 }) {
-  const [paths, setPaths] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
   const [operation, setOperation] = useState<AnalyzerAction>("recycle");
   const [preview, setPreview] = useState<AnalyzerActionPreview | null>(null);
@@ -25,10 +33,9 @@ export function AnalyzerActions({ selected, onChanged, disabled = false, scope }
   const planRef = useRef<string | null>(null);
   const generation = useRef(0);
 
-  // A rescan/root change invalidates both the selection basket and any pending review.
+  // A new view or scan invalidates any pending review.
   useEffect(() => {
     generation.current += 1;
-    setPaths([]);
     setPreview(null);
   }, [disabled, scope]);
 
@@ -42,7 +49,7 @@ export function AnalyzerActions({ selected, onChanged, disabled = false, scope }
   }, []);
 
   const review = async (operation: AnalyzerAction) => {
-    if (!paths.length || busy || running) return;
+    if (!paths.size || busy || running) return;
     const version = ++generation.current;
     setOperation(operation);
     setOpen(true);
@@ -52,7 +59,7 @@ export function AnalyzerActions({ selected, onChanged, disabled = false, scope }
     setError(null);
     setConfirmed(false);
     try {
-      const next = await api.prepareAnalyzerAction(paths, operation);
+      const next = await api.prepareAnalyzerAction([...paths], operation);
       if (version === generation.current) setPreview(next);
     } catch (err) {
       if (version === generation.current) setError(errorMessage(err));
@@ -73,7 +80,7 @@ export function AnalyzerActions({ selected, onChanged, disabled = false, scope }
       setRunning(false);
       setCancelling(false);
       setPreview(null);
-      setPaths([]);
+      onSelectionChange(new Set());
       planRef.current = null;
       invalidateCaches();
       onChanged();
@@ -89,16 +96,21 @@ export function AnalyzerActions({ selected, onChanged, disabled = false, scope }
 
   return <>
     <div className="az-actions" style={disabled ? { display: "none" } : undefined} role="region" aria-label="Selected filesystem items">
-      <Button size="sm" disabled={disabled || busy || running || !selected?.path || selected.kind === "group"}
-        onClick={() => selected?.path && setPaths((previous) => [...new Set([...previous, selected.path])])}>
+      {selected !== undefined && <Button size="sm"
+        disabled={disabled || busy || running || !canSelectAnalyzerNode(selected) || paths.has(selected.path) || paths.size >= ANALYZER_PATH_LIMIT}
+        onClick={() => canSelectAnalyzerNode(selected) && onSelectionChange(new Set([...paths, selected.path]))}>
         Add selected item
-      </Button>
-      <span>{formatCount(paths.length)} selected</span>
-      <Button size="sm" disabled={disabled || !paths.length || busy || running} onClick={() => void review("recycle")}>Move to Recycle Bin…</Button>
-      <Button size="sm" variant="danger" disabled={disabled || !paths.length || busy || running} onClick={() => void review("permanent")}>Permanently delete…</Button>
-      {paths.length > 0 && <Button size="sm" variant="ghost" disabled={busy || running} onClick={() => setPaths([])}>Clear selection</Button>}
-      <p className="small muted">Select an item in the listing or treemap, then add it. Folders include their contents.</p>
-      {paths.length > 0 && <details><summary>Review selected paths</summary><ul>{paths.map((path) => <li key={path}><span className="mono">{displayPath(path)}</span>{" "}<Button size="sm" variant="ghost" disabled={busy || running} aria-label={`Exclude ${displayPath(path)}`} onClick={() => setPaths((previous) => previous.filter((entry) => entry !== path))}>Exclude</Button></li>)}</ul></details>}
+      </Button>}
+      <span aria-live="polite">{formatCount(paths.size)} selected</span>
+      <Button size="sm" disabled={disabled || !paths.size || busy || running} onClick={() => void review("recycle")}>Move to Recycle Bin…</Button>
+      <Button size="sm" variant="danger" disabled={disabled || !paths.size || busy || running} onClick={() => void review("permanent")}>Permanently delete…</Button>
+      {paths.size > 0 && <Button size="sm" variant="ghost" disabled={busy || running} onClick={() => onSelectionChange(new Set())}>Clear selection</Button>}
+      <p className="small muted">{selected !== undefined && "Select an item in the treemap, then add it. "}Folders include their contents.</p>
+      {paths.size > 0 && <details><summary>Review selected paths</summary><ul>{[...paths].map((path) => <li key={path}><span className="mono">{displayPath(path)}</span>{" "}<Button size="sm" variant="ghost" disabled={busy || running} aria-label={`Exclude ${displayPath(path)}`} onClick={() => {
+        const next = new Set(paths);
+        next.delete(path);
+        onSelectionChange(next);
+      }}>Exclude</Button></li>)}</ul></details>}
     </div>
     <Drawer open={open} title={report ? "Filesystem results" : operation === "permanent" ? "Review permanent deletion" : "Review Recycle Bin move"}
       onClose={() => { if (!running) { generation.current += 1; setOpen(false); } }}

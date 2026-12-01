@@ -97,8 +97,8 @@ describe("Cyron desktop secondary journeys and visual matrix", () => {
     await waitText("Caches & leftovers");
 
     await nav("Performance");
+    await clickButton("Diagnose");
     await waitText("Why is my PC slow?", 60_000);
-    await waitText("Live sample", 60_000);
     await waitText("Processes", 60_000);
     await clickButton("Startup takes forever");
     await waitText("Separate what starts automatically from what Windows measured");
@@ -118,6 +118,7 @@ describe("Cyron desktop secondary journeys and visual matrix", () => {
 
   it("spike capture and kernel/driver evidence render from live data", async () => {
     await nav("Performance");
+    await clickButton("Diagnose");
     await waitText("Catch a short spike", 60_000);
     await waitText("Kernel, drivers & recent changes", 60_000);
     await noHorizontalOverflow("Performance diagnostics");
@@ -172,6 +173,7 @@ describe("Cyron desktop secondary journeys and visual matrix", () => {
 
   it("startup inventory shows real provenance for the disposable entry", async () => {
     await nav("Performance");
+    await clickButton("Startup");
     await waitText("Startup and scheduled tasks", 60_000);
     await waitText(fixture.startup.name, 60_000);
     const row = await browser.$(

@@ -158,9 +158,7 @@ struct RawRecord {
 
 pub fn is_elevated() -> bool {
     use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::Security::{
-        GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
-    };
+    use windows_sys::Win32::Security::TOKEN_QUERY;
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
     unsafe {
@@ -168,18 +166,31 @@ pub fn is_elevated() -> bool {
         if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
             return false;
         }
-        let mut elevation: TOKEN_ELEVATION = std::mem::zeroed();
-        let mut returned = 0u32;
-        let ok = GetTokenInformation(
+        let elevated = token_is_elevated(token).unwrap_or(false);
+        let _ = CloseHandle(token);
+        elevated
+    }
+}
+
+pub(crate) fn token_is_elevated(
+    token: windows_sys::Win32::Foundation::HANDLE,
+) -> std::io::Result<bool> {
+    use windows_sys::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION};
+    let mut elevation = TOKEN_ELEVATION::default();
+    let mut returned = 0;
+    let ok = unsafe {
+        GetTokenInformation(
             token,
             TokenElevation,
             &mut elevation as *mut _ as *mut std::ffi::c_void,
             std::mem::size_of::<TOKEN_ELEVATION>() as u32,
             &mut returned,
-        );
-        let _ = CloseHandle(token);
-        ok != 0 && elevation.TokenIsElevated != 0
+        )
+    };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error());
     }
+    Ok(elevation.TokenIsElevated != 0)
 }
 
 fn volume_root(root: &Path) -> Result<PathBuf, String> {

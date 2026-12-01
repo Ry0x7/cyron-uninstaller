@@ -379,3 +379,11 @@
     transition-duration: 1ms;
   }
 }
+.dup-group-select {
+  padding-inline-start: 10px;
+}
+
+.dup-group-select .dup-group__head {
+  min-width: 0;
+  flex: 1;
+}

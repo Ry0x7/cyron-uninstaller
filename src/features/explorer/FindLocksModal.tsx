@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
+import { BulkSelection, CopySelection, RowCheckbox } from "../../components/BulkSelection";
 import { api, errorMessage } from "../../lib/api";
 import { displayPath } from "../../lib/format";
+import { useBulkSelection } from "../../lib/listView";
 import type { LockingProcessInfo } from "../../lib/types";
 import { Badge, Banner, Button, Modal, Spinner } from "../../components/ui";
 import { IconRefresh, IconSearch, IconShield } from "../../components/Icons";
@@ -18,6 +20,8 @@ export function FindLocksModal({ open, targetPath, onClose }: FindLocksModalProp
   const [error, setError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [terminatingPid, setTerminatingPid] = useState<number | null>(null);
+  const keyFor = (process: LockingProcessInfo) => `${process.pid}:${process.creationTime}`;
+  const selection = useBulkSelection(processes, keyFor);
 
   const loadLocks = async (path: string) => {
     setLoading(true);
@@ -142,11 +146,17 @@ export function FindLocksModal({ open, targetPath, onClose }: FindLocksModalProp
             <Badge tone="danger">{lockedCount}</Badge>
           </div>
 
+          <BulkSelection label="Locking processes" {...selection.controls}>
+            <CopySelection label="Copy selected processes" values={selection.selected.map((process) =>
+              `${process.pid}\t${process.name}\t${process.path ?? ""}`)} />
+          </BulkSelection>
           <div className="exp-proc-list">
             {processes.map((process) => (
               <div className="exp-proc-item" key={process.pid}>
                 <div className="exp-proc-info">
                   <span className="exp-proc-title">
+                    <RowCheckbox label={`${process.name} (${process.pid})`} checked={selection.checked.has(keyFor(process))}
+                      onToggle={() => selection.toggle(process)} />
                     {process.name}
                     <span className="exp-proc-pid">PID {process.pid}</span>
                     {process.isCritical && (

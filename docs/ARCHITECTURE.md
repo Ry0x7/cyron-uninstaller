@@ -33,7 +33,7 @@ Native APIs used by the backend:
 - Win32 registry access through `winreg` for installed applications and leftover cleaning.
 - `MoveFileExW` without `MOVEFILE_REPLACE_EXISTING` for atomic no-overwrite restoration.
 - `CreateToolhelp32Snapshot`, `Process32FirstW`, `Process32NextW`, `QueryFullProcessImageNameW`, `OpenProcess`, `TerminateProcess`, `EnumWindows`, `PostMessageW(WM_CLOSE)` for process management.
-- `GetTokenInformation` for an elevation check (the app never requests elevation).
+- `GetTokenInformation` reads the current elevation state. Settings can explicitly request a restart through Windows UAC.
 
 ## Repository layout
 
@@ -152,6 +152,8 @@ All payloads use `#[serde(rename_all = "camelCase")]`; the TypeScript mirror is
 | `clear_history` | — | — | Removes only Cyron's history file. |
 | `get_cleanup_mode` | — | `bool` | `true` means read-only. |
 | `set_cleanup_mode` | `readOnly` | `bool` | Backend enforcement switch. |
+| `get_administrator_mode` | — | `bool` | Reads the current Windows process token. |
+| `restart_with_administrator_mode` | `elevated` | `bool` | Relaunches the current executable in the requested mode. Returns `false` for a cancelled or redundant request. Refused during active writes or tracing. |
 | `preview_cleanup` | `targetIds[]`, `exclusions[]?` | `CleanupPreview` | Ids only; protected targets refused; exclusions validated. |
 | `preview_remnant_cleanup` | `appId`, `planId`, `candidateIds[]`, `exclusions[]`, `driveLetters[]` | `CleanupPreview` | Consumes the residual scan review; app absence rechecked before execution. |
 | `start_cleanup` | `planId`, `targetIds[]` | `CleanupReport` | Single-use plan; read-only gated; journaled quarantine. |
@@ -573,6 +575,15 @@ The visual system is centralized in `src/styles/tokens.css`, shared primitives i
 `src/components/ui.tsx`, and the navigation and component rules in [DESIGN.md](DESIGN.md). Feature
 styles consume tokens instead of defining their own palette, radius or shadow scales.
 
+List views share three primitives. `src/lib/listView.ts` holds `sortRows` (stable, rows with no
+value sort last in either direction), `matchesQuery` and `useListPrefs(id, defaults, allowed)`, which
+remembers only sort, direction and filter under `cyron.view.<id>.v1`. A stored value that is no longer
+in `allowed` falls back to the default, and every storage call is wrapped in try/catch. Search text is
+never stored. `src/components/ListToolbar.tsx` is the search, filter, sort and count row, and
+`src/components/ContextMenu.tsx` (`useContextMenu`, `ContextMenu`, `pathEntries`, `menuGroups`) renders
+a viewport-clamped, keyboard-accessible menu in a portal. Menu actions call the same handlers as the row
+buttons, so every destructive path keeps its existing review plan; no menu adds a new IPC command.
+
 `SettingsProvider` reads `cyron.settings.v1`, writes changes back to localStorage, resolves
 `system` through `prefers-color-scheme`, and sets `data-theme` on `<html>`. Settings are:
 `theme`, `includeHidden`, `exclusions[]`, `projectRoots[]`, `readOnly`. Exclusions feed both
@@ -657,6 +668,7 @@ Windows Store, UWP, and modern packaged applications (MSIX) do not write standar
 | Theme, scan scope, exclusions | `localStorage["cyron.settings.v1"]` | Until cleared by the user/profile reset |
 | Sidebar collapsed | `localStorage["cyron.sidebar.collapsed"]` | Same |
 | Tree column width | `localStorage["cyron.analyzer.treeWidth"]` | Same |
+| List sort, direction and filter | `localStorage["cyron.view.<id>.v1"]` | Same; Reset on each list clears it |
 | Scan history | `<app_data_dir>/history.json` | Until cleared from Activity or the profile is removed |
 | Quarantine batches | `<app_data_dir>/quarantine/<run-id>/` | Until restored and retired or purged by the user |
 | Recovery journal | `<quarantine>/<run-id>/recovery_journal.jsonl` | Append-only per-move write-ahead log |
@@ -686,7 +698,7 @@ measurements and are not logged.
 - Scan depth, returned child counts, retained nodes, file nodes, largest-file output, extension stats and keys, errors, tracked file ids, the native directory buffer and the MFT record budget are all capped.
 - The WebView runs with a strict CSP (`default-src 'self'`, IPC allowed, no remote scripts) and only the dialog-open and dialog-ask capabilities are granted beyond Tauri core defaults. Native confirmations cannot be spoofed by renderer content.
 - No telemetry, analytics or background update polling is present. The only user-initiated network path is the signed updater checked from Settings → About. The renderer cannot supply an update URL, and the update private key is never bundled.
-- The app does not request elevation. Without it, MFT is unavailable, the walk reports unreadable folders, and locked cache files are skipped instead of forced.
+- Without administrator access, MFT is unavailable, the directory walk reports unreadable folders, and locked cache files are skipped. The user can request an elevated session from Settings → Safety.
 - Cleanup starts in read-only mode.
 
 ## Performance characteristics and limits
@@ -729,7 +741,7 @@ bounded but slower; neither is a WizTree comparison.
 
 Scanning remains strictly read-only. User-initiated Analyzer mutations are a narrow exception to the quarantine rule: `prepare_analyzer_action(paths, operation)` creates an opaque server-held ten-minute plan; `execute_analyzer_action(planId)` consumes it once and accepts no replacement paths or operation. `cancel_analyzer_action(planId)` stops between items. The UI collects paths from listing/treemap selection, reviews operation, counts and bytes, then shows per-item outcomes. Every execution attempt invalidates cached scans and selections and starts a fresh scan.
 
-Permanent deletion uses no-follow handles, Windows file identities and empty-only directory disposition. Recycling uses Windows IFileOperation, recycle-only/early-failure flags, no recursion and no connected-file expansion. It handles approved files individually and removes approved directories only when empty. Empty folder entries are not restored by Cyron; files are restored through Windows Recycle Bin. The Windows shell exposes a final pathname operation: parent handles and immediate identity checks reduce substitution risk but do not make it atomic against another process in the same user session. Cleaner/leftover removal retain quarantine and journal recovery.
+Permanent deletion uses no-follow handles, Windows file identities and empty-only directory disposition. Each approved ancestor is opened once, verified against the snapshot and kept open without `FILE_SHARE_DELETE` while neighbouring items are removed; only the part of the chain an item does not share is released and re-opened, and a directory is always released before its own removal. The exact leaf handle is the only identity check on the permanent path. Directory identity ignores size and last-write time because removing a directory's children changes both. `commands.rs` forwards progress to the webview at most every 100 ms, while the core still reports every item. Recycling uses Windows IFileOperation, recycle-only/early-failure flags, no recursion and no connected-file expansion. It handles approved files individually and removes approved directories only when empty. Empty folder entries are not restored by Cyron; files are restored through Windows Recycle Bin. The Windows shell exposes a final pathname operation: parent handles and immediate identity checks reduce substitution risk but do not make it atomic against another process in the same user session. Cleaner/leftover removal retain quarantine and journal recovery.
 
 `list_caches(driveLetters?)` validates mounted local drive letters and measures supported locations only on those drives. Unknown directories named Temp, Cache or node_modules are not made disposable. Recycle Bin contents are inventory-only. Non-system-drive npm and Steam candidates require recognized layout evidence, and preview resolves the evidence again. Removed applications come from persistent lifecycle history plus retained snapshots; an incomplete inventory prevents any missing app from being classified as removed. Remnant candidates whose only evidence is a name match are `caution` and unselected; exact install-location or exact registration identity is the only `safe` evidence. Explicitly named scans for applications removed before Cyron was installed are review-only and never prove ownership.
 

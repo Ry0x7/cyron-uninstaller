@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { BulkSelection, CopySelection, RowCheckbox } from "../../components/BulkSelection";
+import { useBulkSelection } from "../../lib/listView";
 import { api, errorMessage } from "../../lib/api";
 import { displayPath, formatBytes, formatCount } from "../../lib/format";
 import type { ForceDeletePlanPreview, ForceDeleteResult } from "../../lib/types";
@@ -101,6 +103,7 @@ export function ForceDeleteModal({
 
   const inspection = plan?.inspection;
   const lockedCount = plan?.lockingProcesses.length ?? 0;
+  const lockSelection = useBulkSelection(plan?.lockingProcesses ?? [], (process) => `${process.pid}:${process.creationTime}`);
 
   return (
     <Modal
@@ -289,11 +292,18 @@ export function ForceDeleteModal({
 
               {processMsg && <Banner tone="info">{processMsg}</Banner>}
 
+              <BulkSelection label="Locking processes" {...lockSelection.controls}>
+                <CopySelection label="Copy selected processes" values={lockSelection.selected.map((process) =>
+                  `${process.pid}\t${process.name}\t${process.path ?? ""}`)} />
+              </BulkSelection>
               <div className="exp-proc-list">
                 {plan?.lockingProcesses.map((process) => (
                   <div className="exp-proc-item" key={process.pid}>
                     <div className="exp-proc-info">
                       <span className="exp-proc-title">
+                        <RowCheckbox label={`${process.name} (${process.pid})`}
+                          checked={lockSelection.checked.has(`${process.pid}:${process.creationTime}`)}
+                          onToggle={() => lockSelection.toggle(process)} />
                         {process.name}
                         <span className="exp-proc-pid">PID {process.pid}</span>
                         {process.isCritical && (

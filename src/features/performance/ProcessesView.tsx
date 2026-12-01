@@ -1,13 +1,17 @@
 import { useMemo, useState } from "react";
 import { IconChevronDown, IconChevronUp, IconExternal, IconShield } from "../../components/Icons";
-import { Badge, EmptyState, IconButton, SearchField, Segmented, cx } from "../../components/ui";
+import { Badge, Button, EmptyState, IconButton, SearchField, Segmented, cx } from "../../components/ui";
+import { ContextMenu, copyText, menuGroups, pathEntries, useContextMenu } from "../../components/ContextMenu";
+import { BulkSelection, CopySelection, RowCheckbox } from "../../components/BulkSelection";
 import { api } from "../../lib/api";
 import { displayPath, formatBytes, formatCount } from "../../lib/format";
+import { useBulkSelection, useListPrefs } from "../../lib/listView";
 import type { LivePerformance, LiveProcess } from "../../lib/types";
 import { formatRate } from "./monitorModel";
 
 type SortKey = "name" | "cpu" | "memory" | "io" | "pid";
 type Grouping = "grouped" | "flat";
+const processKey = (process: LiveProcess) => `${process.pid}:${process.path ?? process.name}`;
 
 const COLUMNS: { key: SortKey; label: string; numeric: boolean }[] = [
   { key: "name", label: "Name", numeric: false },
@@ -16,6 +20,13 @@ const COLUMNS: { key: SortKey; label: string; numeric: boolean }[] = [
   { key: "memory", label: "Memory", numeric: true },
   { key: "io", label: "Disk I/O", numeric: true },
 ];
+
+// Sort and grouping are remembered; the search text is not.
+const LIST_DEFAULTS = { sort: "cpu", dir: "desc", filter: "grouped" } as const;
+const LIST_ALLOWED = {
+  sorts: COLUMNS.map((column) => column.key),
+  filters: ["grouped", "flat"],
+};
 
 function compare(left: LiveProcess, right: LiveProcess, key: SortKey): number {
   switch (key) {
@@ -51,12 +62,15 @@ interface ProcessesViewProps {
  */
 export function ProcessesView({ live, error }: ProcessesViewProps) {
   const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<{ key: SortKey; descending: boolean }>({
-    key: "cpu",
-    descending: true,
-  });
-  const [grouping, setGrouping] = useState<Grouping>("grouped");
+  const list = useListPrefs("processes", LIST_DEFAULTS, LIST_ALLOWED);
+  const sort = useMemo(
+    () => ({ key: list.prefs.sort as SortKey, descending: list.prefs.dir === "desc" }),
+    [list.prefs.sort, list.prefs.dir],
+  );
+  const grouping = list.prefs.filter as Grouping;
   const [selectedPid, setSelectedPid] = useState<number | null>(null);
+  // Read-only on purpose: no end-process action here, see the Performance invariant.
+  const rowMenu = useContextMenu<LiveProcess>();
 
   const processes = live?.processes ?? null;
   const totalMemory = live?.memory.totalBytes ?? 0;
@@ -89,6 +103,7 @@ export function ProcessesView({ live, error }: ProcessesViewProps) {
       { id: "windows", title: "Windows processes", rows: windows },
     ].filter((group) => group.rows.length > 0);
   }, [filtered, grouping]);
+  const selection = useBulkSelection(filtered, processKey);
 
   const totals = useMemo(() => {
     const list = processes ?? [];
@@ -99,12 +114,7 @@ export function ProcessesView({ live, error }: ProcessesViewProps) {
     };
   }, [processes, live]);
 
-  const toggleSort = (key: SortKey) =>
-    setSort((current) =>
-      current.key === key
-        ? { key, descending: !current.descending }
-        : { key, descending: key !== "name" && key !== "pid" },
-    );
+  const toggleSort = (key: SortKey) => list.setSort(key, key === "name" || key === "pid" ? "asc" : "desc");
 
   if (!processes) {
     return error ? (
@@ -137,17 +147,26 @@ export function ProcessesView({ live, error }: ProcessesViewProps) {
           size="sm"
           ariaLabel="Process grouping"
           value={grouping}
-          onChange={setGrouping}
+          onChange={list.setFilter}
           options={[
             { value: "grouped", label: "Grouped" },
             { value: "flat", label: "Flat list" },
           ]}
         />
+        {!list.isDefault && (
+          <Button size="sm" variant="ghost" onClick={list.reset}>
+            Reset view
+          </Button>
+        )}
         <span className="procs__count numeric">
           {formatCount(filtered.length)} of {formatCount(processes.length)} processes
         </span>
       </div>
 
+      <BulkSelection label="Processes" {...selection.controls}>
+        <CopySelection label="Copy selected processes" values={selection.selected.map((process) =>
+          `${process.pid}\t${process.name}\t${process.path ?? ""}`)} />
+      </BulkSelection>
       <div className="procs__table-wrap">
         <table className="procs__table">
           <caption className="sr-only">
@@ -208,9 +227,15 @@ export function ProcessesView({ live, error }: ProcessesViewProps) {
                     key={process.pid}
                     className={cx(selectedPid === process.pid && "is-selected")}
                     onClick={() => setSelectedPid(process.pid)}
+                    onContextMenu={(event) => {
+                      setSelectedPid(process.pid);
+                      rowMenu.open(event, process);
+                    }}
                   >
                     <td>
                       <span className="procs__name">
+                        <RowCheckbox label={`${process.name} (${process.pid})`} checked={selection.checked.has(processKey(process))}
+                          onToggle={() => selection.toggle(process)} />
                         <span className="procs__name-text" title={process.path ? displayPath(process.path) : process.name}>
                           {process.name}
                         </span>
@@ -260,6 +285,18 @@ export function ProcessesView({ live, error }: ProcessesViewProps) {
         Updated every second while this tab is open. Protected and other-user processes Windows will not
         open are left out. To end a program, use Applications or Hunter Mode, which verify the target first.
       </p>
+      {rowMenu.menu && (
+        <ContextMenu
+          x={rowMenu.menu.x}
+          y={rowMenu.menu.y}
+          label={rowMenu.menu.target.name}
+          onClose={rowMenu.close}
+          items={menuGroups(pathEntries(rowMenu.menu.target.path, "file path"), [
+            { label: "Copy process name", onSelect: () => copyText(rowMenu.menu!.target.name) },
+            { label: "Copy PID", onSelect: () => copyText(String(rowMenu.menu!.target.pid)) },
+          ])}
+        />
+      )}
     </div>
   );
 }

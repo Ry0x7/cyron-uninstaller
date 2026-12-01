@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
 import { browser } from "@wdio/globals";
 import {
   fixture,
@@ -20,6 +21,8 @@ import {
   enableCleaning,
   registryKeyExists,
   setWindow,
+  setInput,
+  noHorizontalOverflow,
 } from "./helpers.mjs";
 
 describe("Cyron desktop core journeys", () => {
@@ -50,7 +53,7 @@ describe("Cyron desktop core journeys", () => {
     await screenshot("03-storage-loading-light.png");
 
     await nav("Performance");
-    await waitText("Why is my PC slow?");
+    await waitText("Utilization");
     await screenshot("04-performance-loading-light.png");
 
     await nav("History & Recovery");
@@ -91,6 +94,63 @@ describe("Cyron desktop core journeys", () => {
     await waitText("2 applications selected");
     await clickButton("Clear");
     await waitText("Installed applications");
+  });
+
+  it("disk cleanup reviews and removes only checked files from the current filter", async () => {
+    const folder = fixture.analyzer.root;
+    const selected = ["bulk-plan-first.txt", "bulk-plan-second.txt"].map((name) => path.join(folder, name));
+    const untouched = path.join(folder, "leave-out.txt");
+    for (const file of [...selected, untouched]) fs.writeFileSync(file, "disposable desktop fixture\n");
+
+    await nav("Storage & Cleanup");
+    await clickButton("Disk space");
+    await setInput('input[aria-label="Folder path to scan"]', folder);
+    await clickElement(await browser.$('.az-path__form button[type="submit"]'));
+    await clickButton("Files");
+    const filter = 'input[aria-label="Filter files in this folder"]';
+    const selection = await browser.$('[aria-label="Files and folders"]');
+    await setInput(filter, "bulk-plan");
+    await clickWithin(selection, "Select all shown");
+    await browser.waitUntil(async () => (await selection.getText()).includes("2 selected"));
+    await setInput(filter, "leave-out");
+    assert.equal(await (await browser.$('//button[normalize-space()="Permanently delete…"]')).isEnabled(), false);
+    await setInput(filter, "bulk-plan");
+    await clickWithin(selection, "Select all shown");
+    await clickButton("Permanently delete…");
+    await waitText("Review permanent deletion");
+    const drawer = await browser.$('[role="dialog"]');
+    await browser.waitUntil(async () => (await drawer.getText()).includes("bulk-plan-second.txt"));
+    assert.match(await drawer.getText(), /bulk-plan-first\.txt/);
+    assert.doesNotMatch(await drawer.getText(), /leave-out\.txt/);
+    const execute = await drawer.$('.//button[normalize-space()="Permanently delete"]');
+    assert.equal(await execute.isEnabled(), false);
+    for (const file of selected) assert.equal(fs.existsSync(file), true);
+    await noHorizontalOverflow("Bulk file review");
+    await screenshot("bulk-analyzer-review.png");
+    await clickElement(await drawer.$('input[type="checkbox"]'));
+    await clickElement(execute);
+    await waitText("Filesystem results");
+    for (const file of selected) assert.equal(fs.existsSync(file), false);
+    assert.equal(fs.existsSync(untouched), true);
+    await clickWithin(drawer, "Close");
+  });
+
+  it("administrator mode reflects the Windows token and a cancelled restart keeps the session", async () => {
+    await nav("Settings");
+    await clickButton("Safety");
+    const toggle = await browser.$('//div[contains(@class,"toggle-row") and contains(.,"Administrator mode")]//button[@role="switch"]');
+    await browser.waitUntil(async () => toggle.isEnabled());
+    const elevated = await browser.execute(() => window.__TAURI_INTERNALS__.invoke("get_administrator_mode"));
+    assert.equal(await toggle.getAttribute("aria-checked"), String(elevated));
+    assert.equal(await browser.execute((value) => window.__TAURI_INTERNALS__.invoke(
+      "restart_with_administrator_mode", { elevated: value }), elevated), false);
+    await clickElement(toggle);
+    await waitText(elevated ? "Restart in standard mode?" : "Restart as administrator?");
+    await clickWithin(await browser.$('[role="dialog"]'), "Cancel");
+    await browser.waitUntil(async () => toggle.isEnabled());
+    assert.equal(await toggle.getAttribute("aria-checked"), String(elevated));
+    await noHorizontalOverflow("Windows privileges panel");
+    await screenshot("administrator-mode.png");
   });
 
   it("batch uninstall reports verified, remaining and cancelled outcomes", async () => {

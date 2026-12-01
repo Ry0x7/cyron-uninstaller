@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
@@ -34,7 +35,9 @@ import {
   IconSearch,
   IconStop,
 } from "../../components/Icons";
+import { ContextMenu, copyText, menuGroups, useContextMenu } from "../../components/ContextMenu";
 import { api, errorMessage } from "../../lib/api";
+import { useListPrefs } from "../../lib/listView";
 import {
   formatBytes,
   formatCount,
@@ -88,6 +91,13 @@ const COLUMNS: { field: SearchSortField; label: string; className: string }[] = 
   { field: "size", label: "Size", className: "search-page__col-size" },
   { field: "modified", label: "Modified", className: "search-page__col-date" },
 ];
+
+// Sort and type filter are remembered; the query text is not.
+const LIST_DEFAULTS = { sort: "name", dir: "asc", filter: "all" } as const;
+const LIST_ALLOWED = {
+  sorts: COLUMNS.map((column) => column.field),
+  filters: FILTERS.map((option) => option.value),
+};
 
 const EXAMPLES: { label: string; query: string }[] = [
   { label: "PDFs from this week", query: "ext:pdf dm:thisweek" },
@@ -195,11 +205,13 @@ export function Search() {
     matchPath: false,
     regex: false,
   });
-  const [filter, setFilter] = useState<SearchFilter>("all");
-  const [sort, setSort] = useState<{ field: SearchSortField; descending: boolean }>({
-    field: "name",
-    descending: false,
-  });
+  const list = useListPrefs("search", LIST_DEFAULTS, LIST_ALLOWED);
+  const filter = list.prefs.filter as SearchFilter;
+  const sort = useMemo(
+    () => ({ field: list.prefs.sort as SearchSortField, descending: list.prefs.dir === "desc" }),
+    [list.prefs.sort, list.prefs.dir],
+  );
+  const rowMenu = useContextMenu<SearchIndexItem>();
 
   const [page, setPage] = useState<SearchIndexPage | null>(null);
   const [searching, setSearching] = useState(false);
@@ -489,16 +501,12 @@ export function Search() {
   };
 
   const changeFilter = (next: SearchFilter) => {
-    setFilter(next);
+    list.setFilter(next);
     setSelected(null);
   };
 
   const changeSort = (field: SearchSortField) => {
-    setSort((current) =>
-      current.field === field
-        ? { field, descending: !current.descending }
-        : { field, descending: false },
-    );
+    list.setSort(field, "asc");
     setSelected(null);
   };
 
@@ -607,6 +615,25 @@ export function Search() {
       }
     }
   };
+
+  const rowMenuItems = (item: SearchIndexItem) =>
+    menuGroups(
+      [
+        {
+          label: checked.has(item.fullPath) ? "Deselect" : "Select",
+          onSelect: () => toggleRowChecked(item, !checked.has(item.fullPath)),
+        },
+      ],
+      [
+        { label: "Reveal in File Explorer", onSelect: () => void reveal(item) },
+        { label: "Copy full path", onSelect: () => void copyPath(item) },
+        { label: "Copy name", onSelect: () => copyText(item.name) },
+        { label: "Copy folder path", onSelect: () => copyText(item.parentPath) },
+        checkedCount > 1 && checked.has(item.fullPath)
+          ? { label: `Copy ${checkedCount} selected paths`, onSelect: () => void copySelectedPaths() }
+          : null,
+      ],
+    );
 
   const exportResults = async (format: SearchExportFormat, useSelection = false) => {
     if (!submitted || !page || exportingRef.current) return;
@@ -1165,6 +1192,10 @@ export function Search() {
                             aria-current={isSelected ? "true" : undefined}
                             onClick={(event) => selectRow(event, item)}
                             onDoubleClick={() => void reveal(item)}
+                            onContextMenu={(event) => {
+                              setSelected(item.fullPath);
+                              rowMenu.open(event, item);
+                            }}
                           >
                             <td className="search-page__col-check">
                               <input
@@ -1292,6 +1323,15 @@ export function Search() {
           </>
         )}
       </div>
+      {rowMenu.menu && (
+        <ContextMenu
+          x={rowMenu.menu.x}
+          y={rowMenu.menu.y}
+          label={rowMenu.menu.target.name}
+          items={rowMenuItems(rowMenu.menu.target)}
+          onClose={rowMenu.close}
+        />
+      )}
     </div>
   );
 }

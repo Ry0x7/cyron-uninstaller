@@ -326,10 +326,19 @@ pub async fn execute_analyzer_action(
     state: State<'_, AppState>,
     plan_id: String,
 ) -> Result<crate::analyzer_actions::AnalyzerActionReport, String> {
+    let _write = state.session_writes.begin()?;
     let actions = state.analyzer_actions.clone();
     run_blocking("Analyzer action", move || {
+        // The core reports every item; a 150k-item run must not send each one to the webview.
+        let last_emit = std::cell::Cell::new(None::<std::time::Instant>);
         crate::analyzer_actions::execute_analyzer_action(&actions, &plan_id, |progress| {
-            let _ = app.emit("cyron-analyzer-action-progress", progress);
+            let due = last_emit.get().map_or(true, |at| {
+                at.elapsed() >= std::time::Duration::from_millis(100)
+            });
+            if due || progress.completed >= progress.total {
+                last_emit.set(Some(std::time::Instant::now()));
+                let _ = app.emit("cyron-analyzer-action-progress", progress);
+            }
         })
     })
     .await?
@@ -348,6 +357,7 @@ pub async fn start_scan(
     path: String,
     options: scan::ScanOptions,
 ) -> Result<ScanResult, String> {
+    let _write = state.session_writes.begin()?;
     let job_id = validate_job_id(&job_id)?;
     let root = validate_directory(&path)?;
 
@@ -457,6 +467,7 @@ pub async fn start_duplicate_scan(
     path: String,
     options: duplicates::DuplicateOptions,
 ) -> Result<duplicates::DuplicateReport, String> {
+    let _write = state.session_writes.begin()?;
     let job_id = validate_job_id(&job_id)?;
     let root = validate_directory(&path)?;
 
@@ -533,7 +544,8 @@ pub fn get_history(app: tauri::AppHandle) -> Vec<history::HistoryEntry> {
 }
 
 #[tauri::command]
-pub fn clear_history(app: tauri::AppHandle) -> Result<(), String> {
+pub fn clear_history(state: State<'_, AppState>, app: tauri::AppHandle) -> Result<(), String> {
+    let _write = state.session_writes.begin()?;
     history::clear(&app)
 }
 
@@ -750,6 +762,37 @@ pub fn get_cleanup_mode(state: State<'_, AppState>) -> bool {
 }
 
 #[tauri::command]
+pub fn get_administrator_mode() -> bool {
+    crate::mft::is_elevated()
+}
+
+#[tauri::command]
+pub fn restart_with_administrator_mode(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    elevated: bool,
+) -> Result<bool, String> {
+    if elevated == crate::mft::is_elevated() {
+        return Ok(false);
+    }
+    let restarting = state.session_writes.restart()?;
+    if state.performance_trace.lock().map_err(|_| "Performance trace state is unavailable.")?.is_some() {
+        return Err("Stop the performance trace before restarting Cyron.".into());
+    }
+    let owner = window.hwnd().map_err(|error| error.to_string())?;
+    let Some(lock) = crate::privileges::launch(elevated, owner.0 as _)
+        .map_err(|error| format!("Cyron could not restart: {error}"))? else {
+            return Ok(false);
+        };
+    // Keep the restart lock and mutation guard alive until the window thread exits.
+    std::mem::forget(lock);
+    std::mem::forget(restarting);
+    app.exit(0);
+    Ok(true)
+}
+
+#[tauri::command]
 pub fn set_cleanup_mode(state: State<'_, AppState>, read_only: bool) -> bool {
     state.read_only.store(read_only, Ordering::Relaxed);
     read_only
@@ -877,6 +920,7 @@ pub async fn start_cleanup(
     plan_id: String,
     target_ids: Vec<String>,
 ) -> Result<cleanup::CleanupReport, String> {
+    let _write = state.session_writes.begin()?;
     let plan_id = validate_job_id(&plan_id)?;
     let target_ids = validate_target_ids(target_ids)?;
     ensure_cleanup_enabled(state.read_only.load(Ordering::Relaxed))?;
@@ -945,9 +989,11 @@ pub fn list_quarantine(app: tauri::AppHandle) -> Vec<cleanup::QuarantineBatch> {
 
 #[tauri::command]
 pub async fn restore_quarantine(
+    state: State<'_, AppState>,
     app: tauri::AppHandle,
     run_id: String,
 ) -> Result<cleanup::RestoreReport, String> {
+    let _write = state.session_writes.begin()?;
     let run_id = validate_cleanup_record_id(&run_id)?;
     let root = cleanup_quarantine_root(&app)?;
     let data_dir = app_data_dir(&app)?;
@@ -983,9 +1029,11 @@ pub async fn restore_quarantine(
 
 #[tauri::command]
 pub async fn purge_quarantine(
+    state: State<'_, AppState>,
     app: tauri::AppHandle,
     run_id: String,
 ) -> Result<cleanup::PurgeReport, String> {
+    let _write = state.session_writes.begin()?;
     let run_id = validate_cleanup_record_id(&run_id)?;
     let root = cleanup_quarantine_root(&app)?;
     let data_dir = app_data_dir(&app)?;
@@ -1087,6 +1135,7 @@ pub async fn terminate_app_processes(
     pids: Vec<u32>,
     force: bool,
 ) -> Result<Vec<process::ProcessTerminateResult>, String> {
+    let _write = state.session_writes.begin()?;
     if pids.is_empty() {
         return Ok(Vec::new());
     }
@@ -1172,6 +1221,7 @@ pub async fn execute_uninstall(
     plan_id: String,
     timeout_secs: Option<u64>,
 ) -> Result<uninstall::UninstallExecutionResult, String> {
+    let _write = state.session_writes.begin()?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -1303,6 +1353,7 @@ pub async fn execute_store_uninstall(
     state: State<'_, AppState>,
     plan_id: String,
 ) -> Result<store::StoreUninstallResult, String> {
+    let _write = state.session_writes.begin()?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -1697,6 +1748,7 @@ pub async fn execute_broken_inventory_cleanup(
     plan_id: String,
     confirmed_key_path: String,
 ) -> Result<leftovers::LeftoverCleanReport, String> {
+    let _write = state.session_writes.begin()?;
     ensure_cleanup_enabled(state.read_only.load(Ordering::Relaxed))?;
     let quarantine_root = cleanup_quarantine_root(&app)?;
 
@@ -1846,6 +1898,7 @@ pub async fn execute_forced_removal_cleanup(
     plan_id: String,
     confirmed_key_path: String,
 ) -> Result<leftovers::LeftoverCleanReport, String> {
+    let _write = state.session_writes.begin()?;
     ensure_cleanup_enabled(state.read_only.load(Ordering::Relaxed))?;
     let quarantine_root = cleanup_quarantine_root(&app)?;
 
@@ -1918,6 +1971,7 @@ pub async fn restore_registry_backup(
     run_id: String,
     overwrite_conflict: Option<bool>,
 ) -> Result<leftovers::RegistryRestoreReport, String> {
+    let _write = state.session_writes.begin()?;
     ensure_cleanup_enabled(state.read_only.load(Ordering::Relaxed))?;
     let run_id = validate_cleanup_record_id(&run_id)?;
     let root = cleanup_quarantine_root(&app)?;
@@ -1996,6 +2050,7 @@ pub async fn clean_app_leftovers(
     plan_id: String,
     candidate_ids: Vec<String>,
 ) -> Result<leftovers::LeftoverCleanReport, String> {
+    let _write = state.session_writes.begin()?;
     ensure_cleanup_enabled(state.read_only.load(Ordering::Relaxed))?;
     let quarantine_root = cleanup_quarantine_root(&app)?;
 
@@ -2061,9 +2116,11 @@ pub fn list_performance_baselines(app: tauri::AppHandle) -> Vec<perf::Performanc
 /// presented as a before/after result.
 #[tauri::command]
 pub async fn record_performance_baseline(
+    state: State<'_, AppState>,
     app: tauri::AppHandle,
     label: String,
 ) -> Result<perf::PerformanceBaseline, String> {
+    let _write = state.session_writes.begin()?;
     let snapshot = run_blocking("Performance baseline", || perf::capture_snapshot(true)).await?;
     perf::record_baseline(&app, &label, &snapshot)
 }
@@ -2073,6 +2130,7 @@ pub async fn start_performance_trace(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<perf::TraceStatus, String> {
+    let _write = state.session_writes.begin()?;
     if state
         .performance_trace
         .lock()
@@ -2104,6 +2162,7 @@ pub async fn start_performance_trace(
 pub async fn stop_performance_trace(
     state: State<'_, AppState>,
 ) -> Result<perf::TraceStatus, String> {
+    let _write = state.session_writes.begin()?;
     let session = state
         .performance_trace
         .lock()
@@ -2226,6 +2285,7 @@ pub async fn execute_batch_uninstall(
     state: State<'_, AppState>,
     plan_id: String,
 ) -> Result<BatchUninstallReport, String> {
+    let _write = state.session_writes.begin()?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -2519,12 +2579,14 @@ pub fn get_explorer_integration_status(
 }
 
 #[tauri::command]
-pub fn set_explorer_integration(standard: bool, advanced: bool) -> Result<(), String> {
+pub fn set_explorer_integration(state: State<'_, AppState>, standard: bool, advanced: bool) -> Result<(), String> {
+    let _write = state.session_writes.begin()?;
     explorer::register_explorer_integration(standard, advanced)
 }
 
 #[tauri::command]
-pub fn repair_explorer_integration() -> Result<(), String> {
+pub fn repair_explorer_integration(state: State<'_, AppState>) -> Result<(), String> {
+    let _write = state.session_writes.begin()?;
     let status = explorer::get_integration_status();
     explorer::register_explorer_integration(
         status.standard_actions_registered || !status.is_registered,
@@ -2585,6 +2647,7 @@ pub async fn execute_force_delete_plan(
     plan_id: String,
     mode: String,
 ) -> Result<explorer::ForceDeleteResult, String> {
+    let _write = state.session_writes.begin()?;
     if mode != "quarantine" && mode != "permanent" {
         return Err(format!(
             "Unknown force delete mode '{mode}'. Use quarantine or permanent."
@@ -2671,6 +2734,7 @@ pub async fn terminate_force_delete_locking_process(
     pid: u32,
     force: bool,
 ) -> Result<process::ProcessTerminateResult, String> {
+    let _write = state.session_writes.begin()?;
     let target_proc = {
         let plans = state
             .force_delete_plans
@@ -2740,6 +2804,7 @@ pub async fn execute_kill_process_plan(
     pids: Vec<u32>,
     force: bool,
 ) -> Result<Vec<process::ProcessTerminateResult>, String> {
+    let _write = state.session_writes.begin()?;
     let plan = {
         let mut plans = state
             .kill_process_plans
@@ -2914,9 +2979,11 @@ pub fn list_startup_items() -> Vec<crate::system::StartupItem> {
 
 #[tauri::command]
 pub fn set_startup_item_enabled(
+    state: State<'_, AppState>,
     id: String,
     enabled: bool,
 ) -> Result<crate::system::StartupItem, String> {
+    let _write = state.session_writes.begin()?;
     crate::system::set_startup_item_enabled(id.trim(), enabled)
 }
 
@@ -2956,6 +3023,7 @@ pub async fn execute_dead_startup_removal(
     plan_id: String,
     confirmed_location: String,
 ) -> Result<crate::health::DeadStartupRemovalReport, String> {
+    let _write = state.session_writes.begin()?;
     ensure_cleanup_enabled(state.read_only.load(Ordering::Relaxed))?;
     let quarantine_root = cleanup_quarantine_root(&app)?;
 
@@ -3050,6 +3118,7 @@ pub async fn export_search_results(
     destination: String,
     selected: Option<Vec<String>>,
 ) -> Result<searchindex::SearchExportReport, String> {
+    let _write = state.session_writes.begin()?;
     let search = Arc::clone(&state.search_index);
     run_blocking("Search export", move || {
         search.export(&options, &format, &destination, selected.as_deref())

@@ -1569,6 +1569,27 @@ button {
   gap: 8px;
 }
 
+.bulk-selection {
+  flex-wrap: wrap;
+  margin-block: 8px;
+}
+
+.bulk-row-check {
+  flex: none;
+  accent-color: var(--accent);
+  margin: 0;
+}
+
+.switch:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.recovery-result {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 .stack {
   display: flex;
   flex-direction: column;

@@ -8,11 +8,31 @@ import {
   ProgressBar,
   Stat,
 } from "../../components/ui";
+import { ContextMenu, copyText, menuGroups, pathEntries, useContextMenu } from "../../components/ContextMenu";
+import { BulkSelection, CopySelection, RowCheckbox } from "../../components/BulkSelection";
 import { IconAlert, IconExternal, IconFolder, IconInfo } from "../../components/Icons";
+import { ListToolbar } from "../../components/ListToolbar";
 import { api, errorMessage } from "../../lib/api";
 import { formatBytes, formatCount, formatPercent } from "../../lib/format";
+import { sortRows, useBulkSelection, useListPrefs } from "../../lib/listView";
 import type { ScanResult, StorageCategory } from "../../lib/types";
 import "./storage.css";
+
+const CATEGORY_SORTS = [
+  { value: "size", label: "Size" },
+  { value: "files", label: "Files" },
+  { value: "name", label: "Name" },
+];
+const CATEGORY_FILTERS = [
+  { value: "all", label: "All" },
+  { value: "known", label: "Known rule" },
+  { value: "inferred", label: "Inferred" },
+];
+const CATEGORY_DEFAULTS = { sort: "size", dir: "desc", filter: "all" } as const;
+const CATEGORY_ALLOWED = {
+  sorts: CATEGORY_SORTS.map((option) => option.value),
+  filters: CATEGORY_FILTERS.map((option) => option.value),
+};
 
 const CATEGORY_ORDER = [
   "applications",
@@ -78,11 +98,34 @@ function share(bytes: number, total: number): number {
 
 export function StoragePanel({ result }: { result: ScanResult }) {
   const [revealError, setRevealError] = useState<string | null>(null);
+  const list = useListPrefs("storage-categories", CATEGORY_DEFAULTS, CATEGORY_ALLOWED);
+  const categoryMenu = useContextMenu<StorageCategory>();
+  const insightMenu = useContextMenu<NonNullable<ScanResult["insights"]>[number]>();
 
   const categories = useMemo(() => orderedCategories(result.categories ?? []), [result.categories]);
   const total = result.totalSize;
   const categoriesWithData = categories.filter((category) => category.bytes > 0 || category.fileCount > 0);
+  // The composition bar above always shows every category; only the list below is sorted and filtered.
+  const shownCategories = sortRows(
+    categoriesWithData.filter(
+      (category) => list.prefs.filter === "all" || (list.prefs.filter === "known") === category.known,
+    ),
+    list.prefs.sort === "name"
+      ? (category) => category.label
+      : list.prefs.sort === "files"
+        ? (category) => category.fileCount
+        : (category) => category.bytes,
+    list.prefs.dir,
+  );
+  const categorySummary = (category: StorageCategory) =>
+    `${category.label}: ${formatBytes(category.bytes)} (${formatPercent(share(category.bytes, total))}), ${formatCount(
+      category.fileCount,
+    )} files`;
   const insights = (result.insights ?? []).filter((insight) => insight.bytes > 0 || insight.fileCount > 0);
+  const categorySelection = useBulkSelection(shownCategories, (category) => category.key);
+  const insightSelection = useBulkSelection(insights, (insight) => insight.key);
+  const insightSummary = (insight: (typeof insights)[number]) =>
+    `${insight.title}: ${formatBytes(insight.bytes)}, ${formatCount(insight.fileCount)} files${insight.samplePath ? ` — ${insight.samplePath}` : ""}`;
   const ages = result.ageBuckets ?? [];
   const ageTotal = ages.reduce((sum, bucket) => sum + bucket.bytes, 0);
   const partial = result.cancelled || result.errors.length > 0;
@@ -181,13 +224,38 @@ export function StoragePanel({ result }: { result: ScanResult }) {
               ))}
             </div>
 
+            <ListToolbar
+              sorts={CATEGORY_SORTS}
+              sort={list.prefs.sort}
+              dir={list.prefs.dir}
+              onSort={(value) => list.setSort(value, value === "name" ? "asc" : "desc")}
+              onToggleDir={list.toggleDir}
+              filters={CATEGORY_FILTERS}
+              filter={list.prefs.filter}
+              onFilter={list.setFilter}
+              filterLabel="Filter categories"
+              shown={shownCategories.length}
+              total={categoriesWithData.length}
+              onReset={list.isDefault ? undefined : list.reset}
+            />
+            <BulkSelection label="Storage categories" {...categorySelection.controls}>
+              <CopySelection label="Copy selected categories" values={categorySelection.selected.map(categorySummary)} />
+            </BulkSelection>
             <ul className="sto-category-list">
-              {categoriesWithData.map((category) => {
+              {shownCategories.map((category) => {
                 const ratio = share(category.bytes, total);
                 return (
-                  <li className="sto-category" key={category.key}>
+                  <li
+                    className="sto-category"
+                    key={category.key}
+                    onContextMenu={(event) => categoryMenu.open(event, category)}
+                  >
                     <div className="sto-category__head">
-                      <span className={`sto-swatch sto-fill--${categoryClass(category.key)}`} aria-hidden="true" />
+                      <span className="row">
+                        <RowCheckbox label={category.label} checked={categorySelection.checked.has(category.key)}
+                          onToggle={() => categorySelection.toggle(category)} />
+                        <span className={`sto-swatch sto-fill--${categoryClass(category.key)}`} aria-hidden="true" />
+                      </span>
                       <span className="sto-category__name">{category.label}</span>
                       <Badge tone={category.known ? "accent" : "neutral"}>
                         {category.known ? "Known rule" : "Inferred"}
@@ -261,11 +329,19 @@ export function StoragePanel({ result }: { result: ScanResult }) {
             scanned files are unimportant or safe to remove.
           </p>
         ) : (
+          <>
+          <BulkSelection label="Storage observations" {...insightSelection.controls}>
+            <CopySelection label="Copy selected observations" values={insightSelection.selected.map(insightSummary)} />
+          </BulkSelection>
           <ul className="sto-insights">
             {insights.map((insight) => (
-              <li className="sto-insight" key={insight.key}>
+              <li className="sto-insight" key={insight.key} onContextMenu={(event) => insightMenu.open(event, insight)}>
                 <div className="sto-insight__head">
-                  <Eyebrow>{insight.title}</Eyebrow>
+                  <span className="row">
+                    <RowCheckbox label={insight.title} checked={insightSelection.checked.has(insight.key)}
+                      onToggle={() => insightSelection.toggle(insight)} />
+                    <Eyebrow>{insight.title}</Eyebrow>
+                  </span>
                   <span className="sto-insight__size">{formatBytes(insight.bytes)}</span>
                   <span className="sto-insight__count">{formatCount(insight.fileCount)} files</span>
                 </div>
@@ -289,6 +365,7 @@ export function StoragePanel({ result }: { result: ScanResult }) {
               </li>
             ))}
           </ul>
+          </>
         )}
       </Panel>
 
@@ -323,6 +400,33 @@ export function StoragePanel({ result }: { result: ScanResult }) {
           </p>
         )}
       </Panel>
+
+      {categoryMenu.menu && (
+        <ContextMenu
+          x={categoryMenu.menu.x}
+          y={categoryMenu.menu.y}
+          label={categoryMenu.menu.target.label}
+          onClose={categoryMenu.close}
+          items={[
+            { label: "Copy summary", onSelect: () => copyText(categorySummary(categoryMenu.menu!.target)) },
+            { label: "Copy size", onSelect: () => copyText(formatBytes(categoryMenu.menu!.target.bytes)) },
+          ]}
+        />
+      )}
+      {insightMenu.menu && (
+        <ContextMenu
+          x={insightMenu.menu.x}
+          y={insightMenu.menu.y}
+          label={insightMenu.menu.target.title}
+          onClose={insightMenu.close}
+          items={menuGroups(pathEntries(insightMenu.menu.target.samplePath, "sample path"), [
+            {
+              label: "Copy summary",
+              onSelect: () => copyText(insightSummary(insightMenu.menu!.target)),
+            },
+          ])}
+        />
+      )}
     </div>
   );
 }

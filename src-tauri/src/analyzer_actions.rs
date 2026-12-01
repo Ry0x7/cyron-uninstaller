@@ -105,6 +105,19 @@ struct TargetPlan {
     bytes: u64,
 }
 
+/// Approved identity for every item and ancestor of a target, built once per target.
+/// Looking ancestors up here instead of scanning `items` keeps a large run linear.
+type IdentityIndex<'a> = HashMap<&'a Path, &'a Identity>;
+
+fn identity_index(target: &TargetPlan) -> IdentityIndex<'_> {
+    target
+        .ancestors
+        .iter()
+        .chain(target.items.iter())
+        .map(|item| (item.path.as_path(), &item.identity))
+        .collect()
+}
+
 #[derive(Debug, Clone)]
 struct StoredPlan {
     id: String,
@@ -303,6 +316,7 @@ fn execute_plan(
         }
     }
     for target in &plan.targets {
+        let known = identity_index(target);
         // Files first, then deepest directories; each directory removal is empty-only.
         let mut ordered = target.items.clone();
         ordered.sort_by(|a, b| {
@@ -320,6 +334,7 @@ fn execute_plan(
                     }
                 })
         });
+        let mut held = HeldAncestors::default();
         for item in ordered {
             if cancel.load(Ordering::Relaxed) {
                 cancelled = true;
@@ -332,15 +347,13 @@ fn execute_plan(
                 total,
                 current_path: item.path.to_string_lossy().into_owned(),
             });
-            let result = match verify_item(&item) {
-                Err(e) => Err(e),
-                Ok(()) => match plan.operation {
-                    AnalyzerAction::Permanent => permanent_remove(target, &item),
-                    AnalyzerAction::Recycle if item.identity.directory => {
-                        permanent_remove(target, &item)
-                    }
-                    AnalyzerAction::Recycle => recycle_one(target, &item),
-                },
+            // permanent_remove verifies the exact handle it deletes; recycle_one rechecks itself.
+            let result = match plan.operation {
+                AnalyzerAction::Permanent => permanent_remove(&known, &mut held, &item),
+                AnalyzerAction::Recycle if item.identity.directory => {
+                    permanent_remove(&known, &mut held, &item)
+                }
+                AnalyzerAction::Recycle => recycle_one(&known, &item),
             };
             match result {
                 Ok(()) => {
@@ -495,17 +508,34 @@ fn verify_item(item: &SnapshotItem) -> Result<(), String> {
     reject_reparse_ancestors(&item.path)?;
     let meta =
         fs::symlink_metadata(&item.path).map_err(|e| format!("Could not recheck target: {e}"))?;
-    if is_reparse(&meta)
-        || !identity_matches(&identity_path(&item.path, &meta)?, &item.identity, true)
-    {
+    if is_reparse(&meta) || !identity_matches(&identity_path(&item.path, &meta)?, &item.identity) {
         return Err("target was replaced or changed after preview".into());
     }
     Ok(())
 }
 
-fn permanent_remove(target: &TargetPlan, item: &SnapshotItem) -> Result<(), String> {
+struct Held(windows_sys::Win32::Foundation::HANDLE);
+impl Drop for Held {
+    fn drop(&mut self) {
+        unsafe {
+            windows_sys::Win32::Foundation::CloseHandle(self.0);
+        }
+    }
+}
+
+/// Approved ancestor directories held open without FILE_SHARE_DELETE, so none can be
+/// renamed or replaced while a run deletes inside it. Neighbouring items share most of
+/// their chain, so only the part that changed is re-opened and re-verified.
+#[derive(Default)]
+struct HeldAncestors(Vec<(PathBuf, Held)>);
+
+fn permanent_remove(
+    known: &IdentityIndex<'_>,
+    held: &mut HeldAncestors,
+    item: &SnapshotItem,
+) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, SetFileInformationByHandle, FILE_FLAG_BACKUP_SEMANTICS,
         FILE_FLAG_OPEN_REPARSE_POINT, OPEN_EXISTING,
@@ -517,14 +547,6 @@ fn permanent_remove(target: &TargetPlan, item: &SnapshotItem) -> Result<(), Stri
     #[repr(C)]
     struct Disposition {
         delete_file: i32,
-    }
-    struct Held(HANDLE);
-    impl Drop for Held {
-        fn drop(&mut self) {
-            unsafe {
-                CloseHandle(self.0);
-            }
-        }
     }
     fn open(path: &Path, access: u32, directory: bool) -> Result<Held, String> {
         let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
@@ -557,14 +579,20 @@ fn permanent_remove(target: &TargetPlan, item: &SnapshotItem) -> Result<(), Stri
     }
     fn same(handle: HANDLE, expected: &Identity) -> Result<bool, String> {
         let actual = handle_identity(handle)?;
-        Ok(identity_matches(&actual, expected, false))
+        Ok(identity_matches(&actual, expected))
     }
-    // Holding each approved ancestor without FILE_SHARE_DELETE prevents it from
-    // being renamed while the exact leaf handle is marked for deletion.
-    let mut held = Vec::new();
     let mut ancestors = item.path.ancestors().skip(1).collect::<Vec<_>>();
     ancestors.reverse();
-    for ancestor in ancestors {
+    // Release whatever this item does not share. This always drops the item itself
+    // (it is never its own ancestor), so a directory is not held open when it is removed.
+    let keep = held
+        .0
+        .iter()
+        .zip(&ancestors)
+        .take_while(|((held_path, _), ancestor)| held_path == *ancestor)
+        .count();
+    held.0.truncate(keep);
+    for ancestor in &ancestors[keep..] {
         if let Ok(meta) = fs::symlink_metadata(ancestor) {
             if is_reparse(&meta) {
                 return Err("A reparse point appeared in the target path.".into());
@@ -572,22 +600,11 @@ fn permanent_remove(target: &TargetPlan, item: &SnapshotItem) -> Result<(), Stri
             let handle = open(ancestor, FILE_READ_ATTRIBUTES, true)?;
             let actual = handle_identity(handle.0)?;
             // Ancestors outside the approved tree were snapshotted when the plan was made.
-            let expected = target
-                .items
-                .iter()
-                .find(|candidate| candidate.path == ancestor)
-                .map(|candidate| &candidate.identity)
-                .or_else(|| {
-                    target
-                        .ancestors
-                        .iter()
-                        .find(|candidate| candidate.path == ancestor)
-                        .map(|candidate| &candidate.identity)
-                });
-            if expected.is_some_and(|expected| !identity_matches(&actual, expected, false)) {
+            let expected = known.get(ancestor).copied();
+            if expected.is_some_and(|expected| !identity_matches(&actual, expected)) {
                 return Err("A target ancestor was replaced after preview.".into());
             }
-            held.push(handle);
+            held.0.push((ancestor.to_path_buf(), handle));
         } else {
             return Err("A target ancestor disappeared after preview.".into());
         }
@@ -615,8 +632,6 @@ fn permanent_remove(target: &TargetPlan, item: &SnapshotItem) -> Result<(), Stri
             std::io::Error::last_os_error()
         ));
     }
-    drop(handle);
-    drop(held);
     Ok(())
 }
 
@@ -680,22 +695,22 @@ fn identity_path(path: &Path, meta: &fs::Metadata) -> Result<Identity, String> {
     identity
 }
 
-fn recycle_one(target: &TargetPlan, item: &SnapshotItem) -> Result<(), String> {
+fn recycle_one(known: &IdentityIndex<'_>, item: &SnapshotItem) -> Result<(), String> {
     if item.identity.directory {
-        return permanent_remove(target, item);
+        return permanent_remove(known, &mut HeldAncestors::default(), item);
     }
     // Shell delete is per-file, with recursion and connected-item expansion disabled.
     // The final pathname call has a narrow rename race that Windows exposes no
     // atomic handle-to-Recycle-Bin operation to close; identity is rechecked directly before it.
     verify_item(item)?;
-    with_locked_ancestors(target, item, || {
+    with_locked_ancestors(known, item, || {
         verify_item(item)?;
         recycle_shell(item)
     })
 }
 
 fn with_locked_ancestors<T>(
-    target: &TargetPlan,
+    known: &IdentityIndex<'_>,
     item: &SnapshotItem,
     action: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
@@ -723,18 +738,9 @@ fn with_locked_ancestors<T>(
         if is_reparse(&meta) {
             return Err("A reparse point appeared in the target path.".into());
         }
-        let expected = target
-            .items
-            .iter()
-            .find(|i| i.path == path)
-            .map(|i| &i.identity)
-            .or_else(|| {
-                target
-                    .ancestors
-                    .iter()
-                    .find(|i| i.path == path)
-                    .map(|i| &i.identity)
-            })
+        let expected = known
+            .get(path)
+            .copied()
             .ok_or("Target ancestor was not in the reviewed snapshot.")?;
         let mut w: Vec<u16> = path.as_os_str().encode_wide().collect();
         w.push(0);
@@ -757,7 +763,7 @@ fn with_locked_ancestors<T>(
             ));
         }
         let h = Held(h);
-        if !identity_matches(&handle_identity(h.0)?, expected, false) {
+        if !identity_matches(&handle_identity(h.0)?, expected) {
             return Err("Target ancestor changed after preview.".into());
         }
         held.push(h);
@@ -945,13 +951,13 @@ fn path_key(path: &Path) -> String {
         .trim_end_matches('\\')
         .to_ascii_lowercase()
 }
-fn identity_matches(actual: &Identity, expected: &Identity, strict_directory: bool) -> bool {
+/// Directories skip size and last-write time: removing their own children updates both.
+fn identity_matches(actual: &Identity, expected: &Identity) -> bool {
     actual.volume == expected.volume
         && actual.index == expected.index
         && actual.attrs == expected.attrs
         && actual.directory == expected.directory
-        && (actual.directory && !strict_directory
-            || actual.len == expected.len && actual.modified == expected.modified)
+        && (actual.directory || actual.len == expected.len && actual.modified == expected.modified)
         && actual.created == expected.created
 }
 fn guard_analyzer_path(path: &Path) -> Result<(), String> {
@@ -1137,10 +1143,37 @@ mod tests {
             identity: identity_path(&path, &meta).unwrap(),
         };
         fs::write(&path, b"changed").unwrap();
-        assert!(recycle_one(&plan.targets[0], &item).is_err());
+        assert!(recycle_one(&identity_index(&plan.targets[0]), &item).is_err());
         assert!(
             path.exists(),
             "a rejected recycle does not fall back to permanent deletion"
         );
+    }
+    #[test]
+    fn permanent_delete_removes_nested_files_and_their_directories() {
+        let f = Fixture::new();
+        let root = f.0.join("tree");
+        for dir in ["a", r"a\b", "c"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        for file in ["x", r"a\y", r"a\b\z", r"a\b\w", r"c\v"] {
+            fs::write(root.join(file), b"data").unwrap();
+        }
+        let state = AnalyzerActionState::default();
+        let p = prepare_analyzer_action(
+            &state,
+            vec![root.to_string_lossy().into_owned()],
+            AnalyzerAction::Permanent,
+        )
+        .unwrap();
+        let report = execute_analyzer_action(&state, &p.plan_id, |_| {}).unwrap();
+        // Removing a directory's children changes its own last-write time; that must not
+        // make the now-empty directory look "replaced".
+        assert!(
+            report.items.iter().all(|i| i.status == "completed"),
+            "{report:?}"
+        );
+        assert_eq!((report.completed_files, report.completed_dirs), (5, 4));
+        assert!(!root.exists());
     }
 }
