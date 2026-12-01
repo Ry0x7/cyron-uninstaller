@@ -135,7 +135,7 @@ Keep documentation accurate and honest:
 4. **GitHub Merge Configuration**: Rebase merges (`allow_rebase_merge: false`) are permanently disabled in GitHub repository settings. Pull requests are integrated exclusively using **Create a merge commit** (`--no-ff`) or **Squash and merge**.
 
 ### Local Enforcement:
-- The repository installs a local `pre-rebase` hook via `npm install` (`npm run prepare` / `scripts/setup-git-hooks.ps1`) that automatically intercepts and blocks `git rebase` commands.
+- The repository ships a local `pre-rebase` hook installer (`npm run setup:hooks` / `scripts/setup-git-hooks.ps1`) that intercepts and blocks `git rebase` commands. Run it once after cloning; `npm install` does not run it automatically.
 - Local git pull behavior is set to merge (`git config pull.rebase false`).
 - To integrate updates from `main` into your feature branch, use `git merge main` (never `git rebase main`).
 
