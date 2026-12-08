@@ -131,6 +131,8 @@ History & Recovery has two tabs. **Activity** lists past scans and cleanup outco
 - **Purge Batch**: Permanently deletes files inside the batch folder and removes the quarantine record once confirmed. This is the only way a quarantine batch is permanently removed.
 - **Clear history**: Removes the local operation records only; it does not touch files on disk or empty the quarantine.
 
+Cleanups that an AI agent runs through Cyron's local MCP interface (`cyron.exe --mcp`) appear here too. You confirm each one in the agent's app by typing a one-time code that Cyron shows you there. See [MCP.md](MCP.md) for setup.
+
 ---
 
 ## 7. Settings & Safety Controls
@@ -187,10 +189,12 @@ Open **Performance** and use the startup section to manage programs configured t
 
 ## 10. Performance Diagnostics
 
-Open **Performance** in the sidebar. It has four tabs:
+Open **Performance** in the sidebar. It has five tabs:
 
 - **Monitor**: a Task Manager-style view. Pick CPU, Memory, a disk, a network adapter or a GPU on the left to see 60 seconds of history, live figures and hardware details. The CPU view can switch to one chart per logical processor. Hover a chart to read an exact value.
-- **Processes**: every running process grouped into Apps, Background processes and Windows processes, with live CPU, memory and disk columns. Click a column to sort, search by name, or switch to a flat list. Each row can open the program's file location; Cyron never ends or changes processes.
+- **Processes**: every running process grouped into Apps, Background processes and Windows processes, with live CPU, memory and disk columns. Click a column to sort, search by name, or switch to a flat list. Each row can open the program's file location.
+  **End task** asks for a fresh confirmation and shows the exact program and PID; protected Windows processes and Cyron are refused. The confirmation offers a graceful close first and an optional **Force if it does not close** choice. The approval expires after two minutes and works once, so a reuse of the same PID later cannot be terminated by an old approval. If the close is refused, the approval expires, the process exits, or the PID changes, the confirmation ends in a clear result: it says what happened and offers only a next step that can actually run, such as preparing a fresh approval or closing.
+- **Hardware**: a CPU-Z-style read-only sheet: processor name, vendor, family/model/stepping, cores, caches and instruction sets; mainboard and BIOS; every SMBIOS memory module with slot, type, size, speed, manufacturer and part number. **Current clock** lists the current frequency of every logical processor, calculated by Windows from the rated frequency and `% Processor Performance`; the source and capture time sit next to the values. **Sensors** lists only temperatures this PC actually exposes — an ACPI thermal zone, an already-running LibreHardwareMonitor/OpenHardwareMonitor service, or a drive that reports its own temperature. Cyron never installs a sensor driver, so a CPU die temperature or per-core clock the firmware/counters do not publish is shown as unavailable rather than estimated.
 - **Startup** and **Diagnose**: the startup list and the diagnostics described below. These take a fuller sample every ten seconds while visible.
 
 Monitor and Processes update once a second while visible. **Pause** stops automatic updates; **Refresh** takes a new diagnostic sample immediately.

@@ -1328,6 +1328,117 @@ export interface LiveHardware {
   gpuNames: string[];
 }
 
+export interface CpuIdentity {
+  name: string;
+  vendor: string;
+  family: number;
+  model: number;
+  stepping: number;
+  baseSpeedMhz: number | null;
+  maxSpeedMhz: number | null;
+  sockets: number;
+  cores: number;
+  logicalProcessors: number;
+  l1CacheBytes: number;
+  l2CacheBytes: number;
+  l3CacheBytes: number;
+  instructions: string[];
+  virtualization: boolean;
+  hypervisorPresent: boolean;
+}
+
+export interface MainboardIdentity {
+  manufacturer: string | null;
+  product: string | null;
+  version: string | null;
+  biosVendor: string | null;
+  biosVersion: string | null;
+  biosDate: string | null;
+}
+
+export interface MemoryModule {
+  slot: string;
+  kind: string;
+  sizeBytes: number;
+  speedMts: number | null;
+  configuredSpeedMts: number | null;
+  manufacturer: string | null;
+  partNumber: string | null;
+}
+
+export interface MemoryInventory {
+  totalBytes: number | null;
+  modules: MemoryModule[];
+  slotsTotal: number;
+}
+
+export interface HardwareProfile {
+  capturedAt: number;
+  cpu: CpuIdentity;
+  mainboard: MainboardIdentity;
+  memory: MemoryInventory;
+  notes: string[];
+}
+
+export interface ThermalSensor {
+  id: string;
+  label: string;
+  kind: "cpu" | "storage" | "other";
+  celsius: number | null;
+  source: string;
+  available: boolean;
+  detail: string | null;
+}
+
+export interface CoreClock {
+  index: number;
+  currentMhz: number | null;
+}
+
+export interface CoreClocks {
+  /** The Windows counter source, named even when it did not answer. */
+  source: string;
+  /** True when at least one logical processor returned a plausible clock. */
+  available: boolean;
+  cores: CoreClock[];
+  note: string | null;
+}
+
+export interface ThermalSnapshot {
+  capturedAt: number;
+  sensors: ThermalSensor[];
+  notes: string[];
+  clocks: CoreClocks;
+}
+
+export interface EndTaskPlanPreview {
+  planId: string;
+  pid: number;
+  name: string;
+  path: string | null;
+  hasWindow: boolean;
+  expiresAt: number;
+}
+
+export type EndTaskOutcome =
+  | "closed"
+  | "forced"
+  | "stillRunning"
+  | "expired"
+  | "processGone"
+  | "identityChanged"
+  | "refused"
+  | "failed";
+
+export interface EndTaskReport {
+  pid: number;
+  name: string;
+  success: boolean;
+  graceful: boolean;
+  error: string | null;
+  outcome: EndTaskOutcome;
+}
+
 export interface LivePerformance {
   capturedAt: number;
   intervalMs: number;

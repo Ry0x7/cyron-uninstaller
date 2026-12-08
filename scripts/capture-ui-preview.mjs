@@ -117,6 +117,25 @@ const SHOTS = [
     ],
   },
   {
+    name: "performance-hardware",
+    height: 1000,
+    steps: [
+      ["nav", "Performance"],
+      ["tab", "Hardware"],
+      ["live", 2],
+    ],
+  },
+  {
+    name: "performance-end-task",
+    steps: [
+      ["nav", "Performance"],
+      ["live", 4],
+      ["tab", "Processes"],
+      ["live", 2],
+      ["button", "End task"],
+    ],
+  },
+  {
     name: "recovery",
     steps: [
       ["nav", "History & Recovery"],

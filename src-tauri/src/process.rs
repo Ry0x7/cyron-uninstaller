@@ -32,6 +32,72 @@ pub struct ProcessTerminateResult {
     pub error: Option<String>,
 }
 
+/// Why an End task approval stopped. The UI needs more than `success: false`:
+/// a consumed approval cannot be retried, a missing process has nothing left to
+/// close, and a process that ignored `WM_CLOSE` can be retried with force.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EndTaskOutcome {
+    Closed,
+    Forced,
+    StillRunning,
+    Expired,
+    ProcessGone,
+    IdentityChanged,
+    Refused,
+    Failed,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EndTaskReport {
+    pub pid: u32,
+    pub name: String,
+    pub success: bool,
+    pub graceful: bool,
+    pub error: Option<String>,
+    pub outcome: EndTaskOutcome,
+}
+
+impl EndTaskReport {
+    /// The server had already discarded this approval before it could run.
+    pub fn expired_approval() -> Self {
+        Self {
+            pid: 0,
+            name: String::new(),
+            success: false,
+            graceful: false,
+            error: Some(
+                "The End task approval expired or was already used. Prepare a new approval."
+                    .into(),
+            ),
+            outcome: EndTaskOutcome::Expired,
+        }
+    }
+
+    fn refusal(plan: &EndTaskPlan, outcome: EndTaskOutcome, message: impl Into<String>) -> Self {
+        Self {
+            pid: plan.pid,
+            name: plan.name.clone(),
+            success: false,
+            graceful: false,
+            error: Some(message.into()),
+            outcome,
+        }
+    }
+
+    fn from_termination(result: ProcessTerminateResult, outcome: EndTaskOutcome) -> Self {
+        Self {
+            pid: result.pid,
+            name: result.name,
+            success: result.success,
+            graceful: result.graceful,
+            error: result.error,
+            outcome,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct StoredProcessSnapshot {
     pub app_id: String,
@@ -907,6 +973,208 @@ pub fn find_window_title(pid: u32) -> Option<String> {
     finder.title
 }
 
+/* ------------------------------------------------------------- end task */
+
+/// How long a prepared End task approval stays valid. Short enough that the
+/// process table cannot drift far, long enough to read the confirmation.
+pub const END_TASK_PLAN_TTL_SECS: u64 = 120;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EndTaskPlanPreview {
+    pub plan_id: String,
+    pub pid: u32,
+    pub name: String,
+    pub path: Option<String>,
+    pub has_window: bool,
+    pub expires_at: u64,
+}
+
+/// Server-held approval for ending one process. The PID alone is never enough:
+/// the plan binds the process creation time and executable path captured now.
+#[derive(Debug, Clone)]
+pub struct EndTaskPlan {
+    pub plan_id: String,
+    pub pid: u32,
+    pub name: String,
+    pub path: String,
+    pub creation_time: u64,
+    pub expires_at: u64,
+}
+
+impl EndTaskPlan {
+    pub fn preview(&self) -> EndTaskPlanPreview {
+        EndTaskPlanPreview {
+            plan_id: self.plan_id.clone(),
+            pid: self.pid,
+            name: self.name.clone(),
+            path: Some(self.path.clone()),
+            has_window: find_window_title(self.pid).is_some(),
+            expires_at: self.expires_at,
+        }
+    }
+}
+
+fn end_task_plan_id(pid: u32) -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(1);
+    let count = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    format!("end-task-{nanos}-{pid}-{count}")
+}
+
+/// Builds a single-use End task approval. Refuses Windows critical processes,
+/// Cyron itself, processes without a verifiable image path, and processes whose
+/// creation time cannot be read (the identity would not be provable later).
+pub fn prepare_end_task_plan(pid: u32) -> Result<EndTaskPlan, String> {
+    if pid == 0 || pid == std::process::id() {
+        return Err("Cyron cannot end itself or a Windows system process.".into());
+    }
+    let (name, path) = query_process_info(pid);
+    let Some(path) = path else {
+        return Err(
+            "Cyron cannot verify this process's executable path, so it will not offer to end it."
+                .into(),
+        );
+    };
+    if is_critical_process(pid, &name, Some(&path)) {
+        return Err("Windows protects this process; Cyron will not end it.".into());
+    }
+    if path.to_ascii_lowercase().contains("\\cyron.exe") {
+        return Err("Cyron cannot end its own process.".into());
+    }
+    let creation_time = get_process_creation_time(pid)
+        .filter(|time| *time != 0)
+        .ok_or("Cyron could not verify when this process started. Re-scan and try again.")?;
+
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    Ok(EndTaskPlan {
+        plan_id: end_task_plan_id(pid),
+        pid,
+        name,
+        path,
+        creation_time,
+        expires_at: now + END_TASK_PLAN_TTL_SECS,
+    })
+}
+
+/// Executes a previously prepared approval. The plan is consumed by the caller;
+/// this refuses an expired plan, a changed image path and anything the Windows
+/// protection rules now reject. A graceful `WM_CLOSE` is tried first, and force
+/// termination only when the confirmation asked for it. The returned outcome is
+/// what the dialog uses to explain the result; a failed execution is terminal
+/// because the approval cannot be used twice.
+pub fn execute_end_task_plan(plan: &EndTaskPlan, force: bool) -> EndTaskReport {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    if now > plan.expires_at {
+        return EndTaskReport::refusal(
+            plan,
+            EndTaskOutcome::Expired,
+            "The End task approval expired. Prepare a new approval.",
+        );
+    }
+    if plan.pid == 0 || plan.pid == std::process::id() {
+        return EndTaskReport::refusal(
+            plan,
+            EndTaskOutcome::Refused,
+            "Cyron refuses to end itself or a Windows system process.",
+        );
+    }
+
+    // Check liveness and identity before opening a termination handle. A process
+    // that exited on its own has nothing left to close, and a reused PID must
+    // never be treated as the approved target.
+    let (current_name, current_path) = query_process_info(plan.pid);
+    if !is_process_running(plan.pid) {
+        return EndTaskReport::refusal(
+            plan,
+            EndTaskOutcome::ProcessGone,
+            "The process exited before the approval was used. Nothing was ended.",
+        );
+    }
+    match current_path.as_deref() {
+        Some(path) if path.eq_ignore_ascii_case(&plan.path) => {}
+        Some(_) => {
+            return EndTaskReport::refusal(
+                plan,
+                EndTaskOutcome::IdentityChanged,
+                "The executable behind this PID changed after approval. Nothing was ended.",
+            )
+        }
+        None => {
+            return EndTaskReport::refusal(
+                plan,
+                EndTaskOutcome::IdentityChanged,
+                "Cyron could not re-read this process's executable path. Nothing was ended.",
+            )
+        }
+    }
+    if is_critical_process(plan.pid, &current_name, current_path.as_deref()) {
+        return EndTaskReport::refusal(
+            plan,
+            EndTaskOutcome::Refused,
+            "Windows protects this process; Cyron will not end it.",
+        );
+    }
+
+    let result = terminate_single_process(plan.pid, plan.creation_time, force);
+    if result.success {
+        let outcome = if result.graceful {
+            EndTaskOutcome::Closed
+        } else {
+            EndTaskOutcome::Forced
+        };
+        return EndTaskReport::from_termination(result, outcome);
+    }
+
+    let (outcome, message) = classify_end_task_failure(
+        result.error.as_deref(),
+        is_process_running(plan.pid),
+    );
+    EndTaskReport {
+        pid: result.pid,
+        name: result.name,
+        success: false,
+        graceful: false,
+        error: Some(message),
+        outcome,
+    }
+}
+
+/// Maps a termination failure onto the one outcome the dialog can act on. The
+/// order matters: a process that is gone is reported as gone even if the last
+/// error was about a refused handle.
+fn classify_end_task_failure(error: Option<&str>, still_running: bool) -> (EndTaskOutcome, String) {
+    if !still_running {
+        return (
+            EndTaskOutcome::ProcessGone,
+            "The process is no longer running. Cyron cannot tell whether it exited on its own or during this attempt.".into(),
+        );
+    }
+    let message = error.unwrap_or("The process was not ended. Nothing else was changed.");
+    if message.contains("creation time mismatch") {
+        (
+            EndTaskOutcome::IdentityChanged,
+            "The PID now belongs to a different process. Nothing was ended.".into(),
+        )
+    } else if message.contains("critical") {
+        (EndTaskOutcome::Refused, message.into())
+    } else if message.contains("did not exit after graceful") {
+        (EndTaskOutcome::StillRunning, message.into())
+    } else {
+        (EndTaskOutcome::Failed, message.into())
+    }
+}
+
 pub(crate) fn normalize_key(path: &Path) -> String {
     path.to_string_lossy()
         .replace('/', "\\")
@@ -947,6 +1215,126 @@ mod tests {
     fn verified_handle_rejects_a_wrong_creation_time() {
         let error = VerifiedProcess::open(std::process::id(), 1).expect_err("wrong time");
         assert!(error.contains("creation time mismatch"), "{error}");
+    }
+
+    #[test]
+    fn end_task_refuses_protected_self_and_unverifiable_processes() {
+        assert!(prepare_end_task_plan(0).is_err());
+        assert!(prepare_end_task_plan(4).is_err());
+        assert!(prepare_end_task_plan(std::process::id()).is_err());
+        assert!(prepare_end_task_plan(99_999_999).is_err());
+    }
+
+    #[test]
+    fn end_task_expired_plan_never_terminates() {
+        let plan = EndTaskPlan {
+            plan_id: "end-task-fixture".into(),
+            pid: 99_999_999,
+            name: "fixture".into(),
+            path: "C:\\fixture.exe".into(),
+            creation_time: 1,
+            expires_at: 1,
+        };
+        let result = execute_end_task_plan(&plan, true);
+        assert!(!result.success);
+        assert!(!result.graceful);
+        assert_eq!(result.outcome, EndTaskOutcome::Expired);
+        assert!(result.error.unwrap_or_default().contains("expired"));
+    }
+
+    #[test]
+    fn end_task_reports_a_process_that_exited_before_execution() {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let plan = EndTaskPlan {
+            plan_id: "end-task-fixture".into(),
+            pid: 99_999_999,
+            name: "fixture".into(),
+            path: "C:\\fixture.exe".into(),
+            creation_time: 1,
+            expires_at: now + 60,
+        };
+        let result = execute_end_task_plan(&plan, true);
+        assert!(!result.success);
+        assert_eq!(result.outcome, EndTaskOutcome::ProcessGone);
+        assert!(result.error.unwrap_or_default().contains("exited"));
+    }
+
+    #[test]
+    fn end_task_rejects_a_changed_image_path_without_touching_the_process() {
+        use std::os::windows::process::CommandExt;
+        use std::process::{Command, Stdio};
+
+        // A short-lived, harmless process gives us a real PID and creation time.
+        // The plan names a different executable, so the identity check must stop
+        // before any termination handle is opened.
+        let mut child = Command::new("ping.exe")
+            .args(["-n", "20", "127.0.0.1"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .spawn()
+            .expect("spawn fixture process");
+        let pid = child.id();
+        let creation_time = get_process_creation_time(pid).expect("fixture creation time");
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let plan = EndTaskPlan {
+            plan_id: "end-task-fixture".into(),
+            pid,
+            name: "fixture".into(),
+            path: "C:\\fixture.exe".into(),
+            creation_time,
+            expires_at: now + 60,
+        };
+        let result = execute_end_task_plan(&plan, true);
+        let _ = child.kill();
+        let _ = child.wait();
+
+        assert!(!result.success);
+        assert_eq!(result.outcome, EndTaskOutcome::IdentityChanged);
+        assert!(result.error.unwrap_or_default().contains("changed"));
+    }
+
+    #[test]
+    fn end_task_failure_outcomes_name_what_happened() {
+        assert_eq!(
+            classify_end_task_failure(
+                Some("Process did not exit after graceful close attempt. Force termination required."),
+                true
+            )
+            .0,
+            EndTaskOutcome::StillRunning
+        );
+        assert_eq!(
+            classify_end_task_failure(
+                Some("Process creation time mismatch (process identity recycled). Aborted."),
+                true
+            )
+            .0,
+            EndTaskOutcome::IdentityChanged
+        );
+        assert_eq!(
+            classify_end_task_failure(
+                Some("Refusing to terminate a Windows critical system process."),
+                true
+            )
+            .0,
+            EndTaskOutcome::Refused
+        );
+        assert_eq!(
+            classify_end_task_failure(Some("TerminateProcess failed for 42: access denied"), true).0,
+            EndTaskOutcome::Failed
+        );
+        assert_eq!(
+            classify_end_task_failure(Some("anything"), false).0,
+            EndTaskOutcome::ProcessGone
+        );
     }
 
     #[test]

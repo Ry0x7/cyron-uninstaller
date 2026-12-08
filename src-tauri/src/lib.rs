@@ -8,11 +8,13 @@ pub mod commands;
 pub mod duplicates;
 pub mod explorer;
 pub mod fs;
+pub mod hardware;
 pub mod health;
 pub mod history;
 pub mod hunter;
 pub mod index;
 pub mod leftovers;
+pub mod mcp;
 pub mod mft;
 pub mod perf;
 pub mod perf_live;
@@ -47,6 +49,8 @@ pub struct AppState {
     pub store_uninstall_plans: Arc<Mutex<HashMap<String, store::StoredStoreUninstallPlan>>>,
     pub batch_uninstall_jobs: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     pub process_snapshots: Arc<Mutex<HashMap<String, process::StoredProcessSnapshot>>>,
+    /// Single-use, expiring End task approvals from the Performance table.
+    pub end_task_plans: Arc<Mutex<HashMap<String, process::EndTaskPlan>>>,
     pub hunter_snapshots: Arc<Mutex<HashMap<String, process::StoredProcessSnapshot>>>,
     pub leftover_plans: Arc<Mutex<HashMap<String, leftovers::StoredLeftoverPlan>>>,
     pub broken_entry_plans: Arc<Mutex<HashMap<String, leftovers::StoredBrokenEntryPlan>>>,
@@ -126,6 +130,7 @@ impl Default for AppState {
             store_uninstall_plans: Arc::default(),
             batch_uninstall_jobs: Arc::default(),
             process_snapshots: Arc::default(),
+            end_task_plans: Arc::default(),
             hunter_snapshots: Arc::default(),
             leftover_plans: Arc::default(),
             broken_entry_plans: Arc::default(),
@@ -279,6 +284,8 @@ pub fn run() {
             commands::execute_dead_startup_removal,
             commands::capture_performance_snapshot,
             commands::sample_live_performance,
+            commands::read_hardware_profile,
+            commands::read_thermal_sensors,
             commands::list_performance_baselines,
             commands::record_performance_baseline,
             commands::start_performance_trace,
@@ -289,6 +296,8 @@ pub fn run() {
             commands::terminate_force_delete_locking_process,
             commands::prepare_kill_process_plan,
             commands::execute_kill_process_plan,
+            commands::prepare_end_task,
+            commands::execute_end_task,
             commands::find_locking_processes,
             commands::search_index_status,
             commands::build_search_index,

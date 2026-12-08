@@ -1,4 +1,4 @@
-import type { LivePerformance } from "../../lib/types";
+import type { LivePerformance, ThermalSensor, ThermalSnapshot } from "../../lib/types";
 import { formatBytes } from "../../lib/format";
 
 /** Seconds of history kept per series; the monitor polls about once a second. */
@@ -141,6 +141,22 @@ export function networkTitle(kind: string): string {
   if (kind === "wifi") return "Wi-Fi";
   if (kind === "ethernet") return "Ethernet";
   return "Network";
+}
+
+/** The first sensor that actually reports a CPU temperature, or null when none does. */
+export function cpuTemperature(
+  thermal: ThermalSnapshot | null | undefined,
+): ThermalSensor | null {
+  if (!thermal) return null;
+  return (
+    thermal.sensors.find(
+      (sensor) =>
+        sensor.kind === "cpu" &&
+        sensor.available &&
+        sensor.celsius !== null &&
+        Number.isFinite(sensor.celsius),
+    ) ?? null
+  );
 }
 
 /** The sidebar entries, in Task Manager's order: CPU, Memory, disks, networks, GPUs. */

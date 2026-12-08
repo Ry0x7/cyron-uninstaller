@@ -54,15 +54,18 @@ import type {
 import { SpikeCapture } from "./SpikeCapture";
 import { ResourceMonitor } from "./ResourceMonitor";
 import { ProcessesView } from "./ProcessesView";
+import { HardwareView } from "./HardwareView";
 import { recordSample, type HistoryStore } from "./monitorModel";
+import { useThermalSensors } from "./useThermalSensors";
 import "./performance.css";
 import "./monitor.css";
 
-type PerfTab = "monitor" | "processes" | "startup" | "diagnose";
+type PerfTab = "monitor" | "processes" | "hardware" | "startup" | "diagnose";
 
 const PERF_TABS: { value: PerfTab; label: string }[] = [
   { value: "monitor", label: "Monitor" },
   { value: "processes", label: "Processes" },
+  { value: "hardware", label: "Hardware" },
   { value: "startup", label: "Startup" },
   { value: "diagnose", label: "Diagnose" },
 ];
@@ -238,6 +241,11 @@ export function Performance({ onNavigate }: { onNavigate: (view: ViewId) => void
   const historyRef = useRef<HistoryStore>(new Map());
   const liveInFlight = useRef(false);
   const usesLive = tab === "monitor" || tab === "processes";
+  const usesThermal = tab === "monitor" || tab === "hardware";
+  const thermal = useThermalSensors(usesThermal, rootRef);
+  // Only Startup and Diagnose read the heavy evidence snapshot; Hardware has
+  // its own inventory and Monitor/Processes use the one-second live sample.
+  const usesSnapshot = tab === "startup" || tab === "diagnose";
 
   const [status, setStatus] = useState<SnapshotStatus>("loading");
   const [refreshing, setRefreshing] = useState(false);
@@ -302,10 +310,10 @@ export function Performance({ onNavigate }: { onNavigate: (view: ViewId) => void
   // The full evidence snapshot is heavy (startup inventory, event log), so it
   // is taken only when a tab that shows it is first opened.
   useEffect(() => {
-    if (usesLive || snapshotRef.current) return;
+    if (!usesSnapshot || snapshotRef.current) return;
     void refresh(false);
     void loadBaselines();
-  }, [usesLive, refresh, loadBaselines]);
+  }, [usesSnapshot, refresh, loadBaselines]);
 
   // The live monitor polls once a second while Monitor or Processes is on
   // screen, the window is visible and the user has not paused it.
@@ -339,7 +347,7 @@ export function Performance({ onNavigate }: { onNavigate: (view: ViewId) => void
 
   const [live, setLive] = useState(true);
   useEffect(() => {
-    if (!live || usesLive) return;
+    if (!live || !usesSnapshot) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState !== "visible") return;
       const slot = rootRef.current?.closest(".view-slot") as HTMLElement | null;
@@ -348,7 +356,7 @@ export function Performance({ onNavigate }: { onNavigate: (view: ViewId) => void
       void refresh(true);
     }, 10_000);
     return () => window.clearInterval(timer);
-  }, [live, usesLive, refresh]);
+  }, [live, usesSnapshot, refresh]);
 
   const trace = traceOverride ?? snapshot?.trace ?? null;
   const guides = useMemo(() => GUIDES, []);
@@ -528,7 +536,7 @@ export function Performance({ onNavigate }: { onNavigate: (view: ViewId) => void
               {liveSample.system.processCount} processes · {liveSample.system.threadCount} threads ·{" "}
               {liveSample.hardware.logicalProcessors} logical processors
             </span>
-          ) : !usesLive && snapshot ? (
+          ) : usesSnapshot && snapshot ? (
             <span className="perf-sample">
               {snapshot.sampleMs} ms sample · {snapshot.processCount} processes ·{" "}
               {snapshot.elevated ? "Administrator" : "Standard account"}
@@ -547,7 +555,7 @@ export function Performance({ onNavigate }: { onNavigate: (view: ViewId) => void
               <span className={cx("perf-live-dot", livePaused && "perf-live-dot--paused")} aria-hidden="true" />
               {livePaused ? "Paused" : "Live"}
             </button>
-          ) : (
+          ) : usesSnapshot ? (
             <>
               <button
                 type="button"
@@ -569,7 +577,7 @@ export function Performance({ onNavigate }: { onNavigate: (view: ViewId) => void
                 Refresh
               </Button>
             </>
-          )
+          ) : undefined
         }
       />
 
@@ -582,11 +590,17 @@ export function Performance({ onNavigate }: { onNavigate: (view: ViewId) => void
         />
 
         {tab === "monitor" && (
-          <ResourceMonitor live={liveSample} history={historyRef.current} error={liveError} />
+          <ResourceMonitor
+            live={liveSample}
+            history={historyRef.current}
+            error={liveError}
+            thermal={thermal}
+          />
         )}
         {tab === "processes" && <ProcessesView live={liveSample} error={liveError} />}
+        {tab === "hardware" && <HardwareView thermal={thermal} />}
 
-        {!usesLive && error && (
+        {usesSnapshot && error && (
           <Banner
             tone="danger"
             actions={
@@ -598,7 +612,7 @@ export function Performance({ onNavigate }: { onNavigate: (view: ViewId) => void
             {error}
           </Banner>
         )}
-        {!usesLive && notice && (
+        {usesSnapshot && notice && (
           <Banner
             tone="safe"
             actions={
@@ -611,7 +625,7 @@ export function Performance({ onNavigate }: { onNavigate: (view: ViewId) => void
           </Banner>
         )}
 
-        {!usesLive && status === "loading" && !snapshot && (
+        {usesSnapshot && status === "loading" && !snapshot && (
           <Panel title="Measuring this PC" subtitle="One read-only sample; nothing is changed.">
             <div className="perf-loading" aria-live="polite">
               <span className="spinner" aria-hidden="true" />
@@ -1389,7 +1403,7 @@ export function Performance({ onNavigate }: { onNavigate: (view: ViewId) => void
           </>
         )}
 
-        {!usesLive && status === "error" && !snapshot && (
+        {usesSnapshot && status === "error" && !snapshot && (
           <Panel title="Performance measurement unavailable">
             <EmptyState
               icon={IconAlert}

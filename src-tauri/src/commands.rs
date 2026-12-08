@@ -1,7 +1,7 @@
 use crate::scan::{self, ScanProgress, ScanResult};
 use crate::{
-    app_history, apps, caches, cleanup, devscan, duplicates, explorer, history, leftovers, mft,
-    perf, perf_live, process, searchindex, store, uninstall, volumes, AppState,
+    app_history, apps, caches, cleanup, devscan, duplicates, explorer, hardware, history,
+    leftovers, mft, perf, perf_live, process, searchindex, store, uninstall, volumes, AppState,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -674,7 +674,7 @@ fn cleanup_status(report: &cleanup::CleanupReport) -> &'static str {
     }
 }
 
-fn cleanup_log_entry(report: &cleanup::CleanupReport, at: u64) -> cleanup::CleanupLogEntry {
+pub(crate) fn cleanup_log_entry(report: &cleanup::CleanupReport, at: u64) -> cleanup::CleanupLogEntry {
     let targets: Vec<String> = report
         .items
         .iter()
@@ -712,7 +712,7 @@ fn cleanup_log_entry(report: &cleanup::CleanupReport, at: u64) -> cleanup::Clean
     }
 }
 
-fn failed_cleanup_log(
+pub(crate) fn failed_cleanup_log(
     run_id: &str,
     targets: Vec<String>,
     message: &str,
@@ -2106,6 +2106,22 @@ pub async fn sample_live_performance(
     .await
 }
 
+/// Static hardware identity for the CPU-Z-style panel: CPU, mainboard, BIOS
+/// and SMBIOS memory modules. Read-only; the module caches the inventory.
+#[tauri::command]
+pub async fn read_hardware_profile() -> Result<hardware::HardwareProfile, String> {
+    run_blocking("Hardware profile", hardware::read_profile).await
+}
+
+/// Best-effort temperatures from ACPI thermal zones, an already-running
+/// LibreHardwareMonitor/OpenHardwareMonitor service and storage IOCTL, plus
+/// current per-core clocks from Windows' Processor Information counters. Every
+/// reading names its source; missing sensors and clocks stay missing.
+#[tauri::command]
+pub async fn read_thermal_sensors() -> Result<hardware::ThermalSnapshot, String> {
+    run_blocking("Thermal sensors", hardware::read_thermal).await
+}
+
 #[tauri::command]
 pub fn list_performance_baselines(app: tauri::AppHandle) -> Vec<perf::PerformanceBaseline> {
     perf::list_baselines(&app)
@@ -2520,7 +2536,7 @@ fn scan_history_entry(
     }
 }
 
-fn human_bytes(bytes: u64) -> String {
+pub(crate) fn human_bytes(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut value = bytes as f64;
     let mut unit = 0;
@@ -2862,6 +2878,92 @@ pub async fn execute_kill_process_plan(
     }
 
     Ok(results)
+}
+
+/// Builds a single-use, expiring approval for ending one process from the
+/// Performance table. Refuses protected processes before the UI can confirm.
+#[tauri::command]
+pub async fn prepare_end_task(
+    state: State<'_, AppState>,
+    pid: u32,
+) -> Result<process::EndTaskPlanPreview, String> {
+    let plan = run_blocking("End task preparation", move || {
+        process::prepare_end_task_plan(pid)
+    })
+    .await??;
+    let preview = plan.preview();
+
+    let mut plans = state
+        .end_task_plans
+        .lock()
+        .map_err(|_| "State lock error")?;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    plans.retain(|_, stored| stored.expires_at > now);
+    plans.insert(plan.plan_id.clone(), plan);
+    Ok(preview)
+}
+
+/// Consumes an End task approval. The plan is removed before any work, so a
+/// second invocation can never terminate twice. Creation time and image path
+/// are re-verified inside `process`, and the report names the outcome so the
+/// dialog can offer a truthful next step instead of a dead retry.
+#[tauri::command]
+pub async fn execute_end_task(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    plan_id: String,
+    force: bool,
+) -> Result<process::EndTaskReport, String> {
+    let _write = state.session_writes.begin()?;
+    let plan = {
+        let mut plans = state
+            .end_task_plans
+            .lock()
+            .map_err(|_| "State lock error")?;
+        plans.remove(&plan_id)
+    };
+    let Some(plan) = plan else {
+        return Ok(process::EndTaskReport::expired_approval());
+    };
+
+    let result = run_blocking("End task", move || {
+        process::execute_end_task_plan(&plan, force)
+    })
+    .await?;
+
+    if result.success {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        history::push_history(
+            &app,
+            history::HistoryEntry {
+                id: format!("hist-et-{now}"),
+                kind: "process-end".into(),
+                title: format!("Ended task: {}", result.name),
+                detail: format!(
+                    "{} (PID {}) {} from the Performance process table",
+                    result.name,
+                    result.pid,
+                    if result.graceful {
+                        "closed normally"
+                    } else {
+                        "was terminated"
+                    }
+                ),
+                at: now,
+                bytes: 0,
+                items: 1,
+                status: "completed".into(),
+            },
+        );
+    }
+
+    Ok(result)
 }
 
 #[tauri::command]

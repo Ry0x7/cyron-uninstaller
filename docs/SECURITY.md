@@ -49,6 +49,13 @@ Child processes are strictly controlled:
   Tauri app-data directory. Restoration and purge take a `run-id` validated against
   `[A-Za-z0-9_-]`, and purge deletes only files recorded in that batch's manifest whose canonical
   path is still inside the batch folder.
+- **Local MCP client (`cyron.exe --mcp`):** the agent is untrusted. It may scan and prepare plans,
+  but it holds only `planId` and `planDigest`, while the plan itself stays in the server process.
+  `execute_cleanup_plan` consumes the plan once, checks its expiry and SHA-256 digest, then asks
+  the person through an MCP elicitation that shows the exact plan and a one-time code. The code
+  never appears in a tool result. A client without `elicitation` cannot execute. Paths pass
+  `guard_path`, and links and Cyron's own data folder are refused. The guarantee depends on the
+  client showing the elicitation to the person, not to the model; [MCP.md](MCP.md) documents this limit.
 - **Tauri webview/plugins:** the dialog plugin can request a folder selection. It does not grant
   delete or registry-write operations. Keep capabilities minimal and review new plugins before
   adding them.
@@ -114,9 +121,22 @@ Child processes are strictly controlled:
   it never writes those values. It never clears standby memory, disables services, deletes Prefetch,
   changes the page file, disables Defender or updates, writes performance registry values, or applies
   driver/power tweaks.
-- The only modification on the Performance page is `set_startup_item_enabled`, which uses the
-  existing Windows `StartupApproved` path after a native confirmation. It refuses protected entries
-  and machine-wide entries when Cyron is not elevated; it never deletes the Run registration.
+- `hardware.rs` reads CPUID, the `HARDWARE\DESCRIPTION\System\BIOS` registry key, raw SMBIOS memory
+  records, temperature properties and Windows `Processor Information` performance counters for
+  per-core clocks with read-only APIs. It installs no driver, requests no elevation, writes no
+  registry value and starts no service. WMI calls are bounded to three seconds; an absent ACPI thermal
+  zone, hardware-monitor namespace, storage temperature or processor clock counter is reported as
+  unavailable, never replaced with an estimate. Fan speed and voltage are not measured.
+- The only startup modification on the Performance page is `set_startup_item_enabled`, which uses
+  the existing Windows `StartupApproved` path after a native confirmation. It refuses protected
+  entries and machine-wide entries when Cyron is not elevated; it never deletes the Run registration.
+- **End task** is review-first. `prepare_end_task` refuses Windows critical processes, system
+  directories, Cyron itself and any process whose executable path or creation time cannot be read;
+  it then stores a server-held, single-use 120-second approval bound to that path and creation time.
+  `execute_end_task` consumes the approval before doing any work, re-verifies both values, attempts a
+  graceful `WM_CLOSE`, and reaches `TerminateProcess` only when the confirmation explicitly chose
+  force. A recycled PID or a changed image path ends nothing. The live sampler itself still never
+  terminates, suspends or reprioritises anything.
 - WPR tracing is opt-in and requires an administrator session. Cyron launches only
   `%SystemRoot%\System32\wpr.exe` with the fixed `-start GeneralProfile` / `-stop <known path>
   -skipPdbGen` arguments and `CREATE_NO_WINDOW`. There is no shell, no caller-supplied executable and

@@ -1808,6 +1808,13 @@ pub fn is_reparse(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// Read-only size of one path, measured by the same walk the planner uses:
+/// `(bytes, files, partial)`. Links are never followed.
+pub fn measure_path(path: &Path) -> (u64, u64, bool) {
+    let walk = walk_target(path, MAX_FILES_PER_TARGET, 0, None, &[]);
+    (walk.bytes, walk.file_count, walk.truncated || !walk.errors.is_empty())
+}
+
 fn has_reparse_attribute(attributes: u32) -> bool {
     attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
 }
@@ -1861,7 +1868,7 @@ fn protected_paths() -> Vec<String> {
         .collect()
 }
 
-fn is_within(child: &Path, parent: &Path) -> bool {
+pub(crate) fn is_within(child: &Path, parent: &Path) -> bool {
     is_within_key(&normalize_key(child), &normalize_key(parent))
 }
 
@@ -1870,7 +1877,7 @@ fn is_within_key(child: &str, parent: &str) -> bool {
 }
 
 /// Lowercase, separator-normalized, prefix-free comparison key.
-fn normalize_key(path: &Path) -> String {
+pub(crate) fn normalize_key(path: &Path) -> String {
     let raw = path.to_string_lossy();
     let stripped = raw
         .strip_prefix("\\\\?\\")

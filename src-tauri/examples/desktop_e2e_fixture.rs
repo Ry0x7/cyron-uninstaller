@@ -26,6 +26,7 @@ fn main() {
     let result = match mode {
         "setup" => setup(&args),
         "teardown" => teardown(&args),
+        "process-window" => process_window(),
         "--uninstall-key" => uninstall(&args, true, false),
         "--uninstall-keep" => uninstall(&args, false, false),
         "--uninstall-cancel" => uninstall(&args, false, true),
@@ -39,6 +40,95 @@ fn main() {
         eprintln!("desktop_e2e_fixture: {error}");
         exit(2);
     }
+}
+
+/// A disposable visible process for the real End task desktop journey. It lets
+/// WM_CLOSE destroy its window, so the journey proves the graceful close path.
+/// This function is never part of Cyron.
+fn process_window() -> Result<(), String> {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, PostQuitMessage,
+        RegisterClassW, ShowWindow, TranslateMessage, MSG, SW_SHOW, WM_DESTROY, WNDCLASSW,
+        WS_OVERLAPPEDWINDOW,
+    };
+
+    fn wide(value: &str) -> Vec<u16> {
+        use std::os::windows::ffi::OsStrExt;
+        std::ffi::OsStr::new(value)
+            .encode_wide()
+            .chain(Some(0))
+            .collect()
+    }
+
+    unsafe extern "system" fn window_proc(
+        window: HWND,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        if message == WM_DESTROY {
+            PostQuitMessage(0);
+            return 0;
+        }
+        DefWindowProcW(window, message, wparam, lparam)
+    }
+
+    let instance = unsafe { GetModuleHandleW(std::ptr::null()) };
+    if instance.is_null() {
+        return Err("GetModuleHandleW failed".into());
+    }
+    let class_name = wide("CyronDesktopEndTaskFixtureWindow");
+    let title = wide("Cyron Desktop End Task Fixture");
+    let window_class = WNDCLASSW {
+        style: 0,
+        lpfnWndProc: Some(window_proc),
+        cbClsExtra: 0,
+        cbWndExtra: 0,
+        hInstance: instance,
+        hIcon: std::ptr::null_mut(),
+        hCursor: std::ptr::null_mut(),
+        hbrBackground: std::ptr::null_mut(),
+        lpszMenuName: std::ptr::null(),
+        lpszClassName: class_name.as_ptr(),
+    };
+    if unsafe { RegisterClassW(&window_class) } == 0 {
+        return Err("RegisterClassW failed".into());
+    }
+    let window = unsafe {
+        CreateWindowExW(
+            0,
+            class_name.as_ptr(),
+            title.as_ptr(),
+            WS_OVERLAPPEDWINDOW,
+            140,
+            140,
+            420,
+            220,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            instance,
+            std::ptr::null(),
+        )
+    };
+    if window.is_null() {
+        return Err("CreateWindowExW failed".into());
+    }
+    unsafe { ShowWindow(window, SW_SHOW) };
+
+    let mut message: MSG = unsafe { std::mem::zeroed() };
+    loop {
+        let result = unsafe { GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) };
+        if result <= 0 {
+            break;
+        }
+        unsafe {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+    Ok(())
 }
 
 fn arg<'a>(args: &'a [String], name: &str) -> Option<&'a str> {

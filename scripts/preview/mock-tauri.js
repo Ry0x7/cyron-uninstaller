@@ -10,6 +10,42 @@
   const MiB = 1024 ** 2;
   const now = Math.floor(Date.now() / 1000);
   const DAY = 86400;
+  const thermalMode = () =>
+    window.__CYRON_THERMAL_MODE__ ||
+    new URLSearchParams(window.location.search).get("thermal") ||
+    "available";
+  const clockMode = () =>
+    window.__CYRON_CLOCK_MODE__ ||
+    new URLSearchParams(window.location.search).get("clocks") ||
+    "available";
+  const clockSource = "Windows Processor Information counters";
+  const mockClocks = () => {
+    if (clockMode() === "none") {
+      return {
+        source: clockSource,
+        available: false,
+        cores: [],
+        note: "Windows returned no plausible current clock; no frequency is shown.",
+      };
+    }
+    const base = [4210, 4240, 4185, 4265, 4225, 4270, 4195, 4230];
+    const cores = Array.from({ length: CORES }, (_, index) => ({
+      index,
+      currentMhz:
+        index === 3 && clockMode() === "partial"
+          ? null
+          : base[index % base.length] + (index >= 8 ? 10 : 0),
+    }));
+    return {
+      source: clockSource,
+      available: true,
+      cores,
+      note:
+        clockMode() === "partial"
+          ? "15 of 16 logical processors reported a current clock; the rest are left blank."
+          : null,
+    };
+  };
 
   // Deterministic noise so captures are stable between runs.
   let seed = 7;
@@ -731,6 +767,170 @@
     },
     sample_live_performance: (args) =>
       sample(Boolean(args && args.includeProcesses)),
+    read_hardware_profile: () => ({
+      capturedAt: Date.now(),
+      cpu: {
+        name: "AMD Ryzen 7 7800X3D 8-Core Processor",
+        vendor: "AuthenticAMD",
+        family: 25,
+        model: 97,
+        stepping: 2,
+        baseSpeedMhz: 4200,
+        maxSpeedMhz: 5000,
+        sockets: 1,
+        cores: 8,
+        logicalProcessors: CORES,
+        l1CacheBytes: 512 * 1024,
+        l2CacheBytes: 8 * MiB,
+        l3CacheBytes: 96 * MiB,
+        instructions: [
+          "SSE",
+          "SSE2",
+          "SSE3",
+          "SSSE3",
+          "SSE4.1",
+          "SSE4.2",
+          "AVX",
+          "AVX2",
+          "FMA3",
+          "AES",
+          "BMI1",
+          "BMI2",
+          "SHA",
+        ],
+        virtualization: true,
+        hypervisorPresent: false,
+      },
+      mainboard: {
+        manufacturer: "ASUSTeK COMPUTER INC.",
+        product: "ROG STRIX B650E-F GAMING WIFI",
+        version: "Rev 1.xx",
+        biosVendor: "American Megatrends Inc.",
+        biosVersion: "2611",
+        biosDate: "03/14/2026",
+      },
+      memory: {
+        totalBytes: 32 * GiB,
+        slotsTotal: 4,
+        modules: [
+          {
+            slot: "DIMM_A2",
+            kind: "DDR5",
+            sizeBytes: 16 * GiB,
+            speedMts: 6000,
+            configuredSpeedMts: 6000,
+            manufacturer: "G.Skill",
+            partNumber: "F5-6000J3038F16GX2-TZ5N",
+          },
+          {
+            slot: "DIMM_B2",
+            kind: "DDR5",
+            sizeBytes: 16 * GiB,
+            speedMts: 6000,
+            configuredSpeedMts: 6000,
+            manufacturer: "G.Skill",
+            partNumber: "F5-6000J3038F16GX2-TZ5N",
+          },
+        ],
+      },
+      notes: [],
+    }),
+    read_thermal_sensors: async () => {
+      const mode = thermalMode();
+      if (mode === "failed") {
+        throw new Error(
+          "The temperature read did not complete. Windows Management Instrumentation returned an error; no reading is available.",
+        );
+      }
+      if (mode === "none") {
+        return {
+          capturedAt: Date.now(),
+          sensors: [],
+          notes: [
+            "No temperature source answered. Windows exposes no supported user-mode CPU die sensor and Cyron does not install a kernel driver.",
+          ],
+          clocks: mockClocks(),
+        };
+      }
+      if (mode === "denied") {
+        return {
+          capturedAt: Date.now(),
+          sensors: [],
+          notes: [
+            "ACPI thermal zones: Access is denied. (0x80070005)",
+            "LibreHardwareMonitor: Access is denied. (0x80041003)",
+            "No temperature source answered. Cyron shows the access failure instead of an estimate.",
+          ],
+          clocks: mockClocks(),
+        };
+      }
+      if (mode === "slow") {
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+      }
+      return {
+      capturedAt: Date.now(),
+      sensors: [
+        {
+          id: "lhm:0",
+          label: "CPU Package",
+          kind: "cpu",
+          celsius: 54.6,
+          source: "LibreHardwareMonitor",
+          available: true,
+          detail:
+            "Read from the running LibreHardwareMonitor sensor service; Cyron installed nothing.",
+        },
+        {
+          id: "lhm:1",
+          label: "CPU Core Max",
+          kind: "cpu",
+          celsius: 58.1,
+          source: "LibreHardwareMonitor",
+          available: true,
+          detail:
+            "Read from the running LibreHardwareMonitor sensor service; Cyron installed nothing.",
+        },
+        {
+          id: "storage:0:0",
+          label: "Physical drive 0",
+          kind: "storage",
+          celsius: 41.2,
+          source: "Storage IOCTL",
+          available: true,
+          detail:
+            "Reported by the drive's own SMART temperature property; no driver required.",
+        },
+      ],
+      notes: [],
+      clocks: mockClocks(),
+      };
+    },
+    prepare_end_task: (args) => {
+      const rows = sample(true).processes || [];
+      const target = rows.find((row) => row.pid === args.pid) || rows[0];
+      const planId = "end-task-preview";
+      endTaskTargets.set(planId, target);
+      return {
+        planId,
+        pid: target.pid,
+        name: target.name,
+        path: target.path,
+        hasWindow: target.hasWindow,
+        expiresAt: Math.floor(Date.now() / 1000) + 120,
+      };
+    },
+    execute_end_task: (args) => {
+      const target = endTaskTargets.get(args.planId);
+      endTaskTargets.delete(args.planId);
+      return {
+        pid: target ? target.pid : 0,
+        name: target ? target.name : "Process",
+        success: true,
+        graceful: true,
+        error: null,
+        outcome: "closed",
+      };
+    },
     search_index_status: () => searchStatus,
     query_search_index: (args) => {
       const q = (args.options.query || "").toLowerCase();
@@ -758,6 +958,8 @@
     }),
     list_performance_baselines: () => [],
   };
+
+  const endTaskTargets = new Map();
 
   let callbackId = 1;
   window.__CYRON_PREVIEW__ = true;

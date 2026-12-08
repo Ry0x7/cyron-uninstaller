@@ -63,6 +63,10 @@ import type {
   LivePerformance,
   PerformanceSnapshot,
   PerformanceTraceStatus,
+  EndTaskPlanPreview,
+  EndTaskReport,
+  HardwareProfile,
+  ThermalSnapshot,
 } from "./types";
 
 export function isDesktop(): boolean {
@@ -251,6 +255,11 @@ export const api = {
     call<PerformanceSnapshot>("capture_performance_snapshot", { forceStartup }),
   sampleLivePerformance: (includeProcesses = false) =>
     call<LivePerformance>("sample_live_performance", { includeProcesses }),
+  readHardwareProfile: () => call<HardwareProfile>("read_hardware_profile"),
+  readThermalSensors: () => call<ThermalSnapshot>("read_thermal_sensors"),
+  prepareEndTask: (pid: number) => call<EndTaskPlanPreview>("prepare_end_task", { pid }),
+  executeEndTask: (planId: string, force: boolean) =>
+    call<EndTaskReport>("execute_end_task", { planId, force }),
   listPerformanceBaselines: () => call<PerformanceBaseline[]>("list_performance_baselines"),
   recordPerformanceBaseline: (label: string) =>
     call<PerformanceBaseline>("record_performance_baseline", { label }),

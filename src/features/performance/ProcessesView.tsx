@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { IconChevronDown, IconChevronUp, IconExternal, IconShield } from "../../components/Icons";
+import { IconChevronDown, IconChevronUp, IconExternal, IconLock, IconShield, IconStop } from "../../components/Icons";
 import { Badge, Button, EmptyState, IconButton, SearchField, Segmented, cx } from "../../components/ui";
 import { ContextMenu, copyText, menuGroups, pathEntries, useContextMenu } from "../../components/ContextMenu";
 import { BulkSelection, CopySelection, RowCheckbox } from "../../components/BulkSelection";
@@ -8,6 +8,8 @@ import { displayPath, formatBytes, formatCount } from "../../lib/format";
 import { useBulkSelection, useListPrefs } from "../../lib/listView";
 import type { LivePerformance, LiveProcess } from "../../lib/types";
 import { formatRate } from "./monitorModel";
+import { EndTaskDialog, EndTaskNotice } from "./EndTaskDialog";
+import { isProtectedProcess, useEndTask } from "./endTaskController";
 
 type SortKey = "name" | "cpu" | "memory" | "io" | "pid";
 type Grouping = "grouped" | "flat";
@@ -56,9 +58,9 @@ interface ProcessesViewProps {
 
 /**
  * A live process table: grouped into apps, background processes and Windows
- * processes, sortable on every column, with heat-tinted figures. Read-only:
- * ending a process stays in Applications and Hunter Mode, which verify the
- * target before anything is terminated.
+ * processes, sortable on every column, with heat-tinted figures. Ending a
+ * process goes through a server-held, single-use approval that re-verifies the
+ * PID's creation time and image path; protected processes never offer it.
  */
 export function ProcessesView({ live, error }: ProcessesViewProps) {
   const [query, setQuery] = useState("");
@@ -69,10 +71,9 @@ export function ProcessesView({ live, error }: ProcessesViewProps) {
   );
   const grouping = list.prefs.filter as Grouping;
   const [selectedPid, setSelectedPid] = useState<number | null>(null);
-  // Read-only on purpose: no end-process action here, see the Performance invariant.
   const rowMenu = useContextMenu<LiveProcess>();
-
   const processes = live?.processes ?? null;
+  const endTask = useEndTask(processes);
   const totalMemory = live?.memory.totalBytes ?? 0;
 
   const filtered = useMemo(() => {
@@ -163,6 +164,8 @@ export function ProcessesView({ live, error }: ProcessesViewProps) {
         </span>
       </div>
 
+      <EndTaskNotice result={endTask.result} onDismiss={endTask.dismissResult} />
+
       <BulkSelection label="Processes" {...selection.controls}>
         <CopySelection label="Copy selected processes" values={selection.selected.map((process) =>
           `${process.pid}\t${process.name}\t${process.path ?? ""}`)} />
@@ -171,7 +174,7 @@ export function ProcessesView({ live, error }: ProcessesViewProps) {
         <table className="procs__table">
           <caption className="sr-only">
             Live processes. CPU is a share of all logical processors over the last second; memory is
-            the working set.
+            the working set. End task asks for a fresh approval before anything is terminated.
           </caption>
           <colgroup>
             <col />
@@ -222,6 +225,7 @@ export function ProcessesView({ live, error }: ProcessesViewProps) {
                 const cpuHeat = heat(process.cpuPercent, 25);
                 const memoryHeat = heat(process.workingSetBytes, totalMemory * 0.15);
                 const ioHeat = heat(process.ioBytesPerSec, 20 * 1024 * 1024);
+                const protectedRow = isProtectedProcess(process);
                 return (
                   <tr
                     key={process.pid}
@@ -258,18 +262,46 @@ export function ProcessesView({ live, error }: ProcessesViewProps) {
                       {process.ioBytesPerSec >= 1024 ? formatRate(process.ioBytesPerSec) : "0 KB/s"}
                     </td>
                     <td className="procs__col-act">
-                      {process.path && (
-                        <IconButton
-                          label={`Open file location of ${process.name}`}
-                          className="procs__reveal"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            void api.revealPath(process.path as string).catch(() => undefined);
-                          }}
-                        >
-                          <IconExternal size={13} />
-                        </IconButton>
-                      )}
+                      <span className="procs__row-actions">
+                        {process.path && (
+                          <IconButton
+                            label={`Open file location of ${process.name}`}
+                            className="procs__reveal"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void api.revealPath(process.path as string).catch(() => undefined);
+                            }}
+                          >
+                            <IconExternal size={13} />
+                          </IconButton>
+                        )}
+                        {protectedRow ? (
+                          <span
+                            className="procs__locked"
+                            title={
+                              process.isCyron
+                                ? "Cyron does not end its own process"
+                                : "Windows protects this process; Cyron will not end it"
+                            }
+                          >
+                            <IconLock size={12} />
+                            <span className="sr-only">Protected from End task</span>
+                          </span>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="procs__end"
+                            loading={endTask.preparingPid === process.pid}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              endTask.begin(process);
+                            }}
+                          >
+                            End task
+                          </Button>
+                        )}
+                      </span>
                     </td>
                   </tr>
                 );
@@ -282,8 +314,9 @@ export function ProcessesView({ live, error }: ProcessesViewProps) {
         )}
       </div>
       <p className="perf-note">
-        Updated every second while this tab is open. Protected and other-user processes Windows will not
-        open are left out. To end a program, use Applications or Hunter Mode, which verify the target first.
+        Updated every second while this tab is open. End task first asks the program to close and
+        only forces it when you choose that in the confirmation; Windows-protected processes never
+        offer it. Approvals expire after two minutes and can be used once.
       </p>
       {rowMenu.menu && (
         <ContextMenu
@@ -294,9 +327,18 @@ export function ProcessesView({ live, error }: ProcessesViewProps) {
           items={menuGroups(pathEntries(rowMenu.menu.target.path, "file path"), [
             { label: "Copy process name", onSelect: () => copyText(rowMenu.menu!.target.name) },
             { label: "Copy PID", onSelect: () => copyText(String(rowMenu.menu!.target.pid)) },
+            {
+              label: "End task…",
+              icon: <IconStop size={14} />,
+              danger: true,
+              disabled: isProtectedProcess(rowMenu.menu.target),
+              onSelect: () => endTask.begin(rowMenu.menu!.target),
+            },
           ])}
         />
       )}
+
+      <EndTaskDialog dialog={endTask.dialog} />
     </div>
   );
 }

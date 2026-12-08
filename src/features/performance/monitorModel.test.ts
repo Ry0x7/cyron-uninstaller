@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   HISTORY_LENGTH,
+  cpuTemperature,
   formatBits,
   formatUptime,
   niceCeiling,
@@ -9,7 +10,14 @@ import {
   seriesKeys,
   type HistoryStore,
 } from "./monitorModel";
-import type { LivePerformance } from "../../lib/types";
+import type { CoreClocks, LivePerformance, ThermalSensor } from "../../lib/types";
+
+const noClocks: CoreClocks = {
+  source: "Windows Processor Information counters",
+  available: false,
+  cores: [],
+  note: "No processor clock source answered.",
+};
 
 function sample(overrides: Partial<LivePerformance> = {}): LivePerformance {
   return {
@@ -80,5 +88,50 @@ describe("monitor model", () => {
     expect(niceCeiling(0.3, 1)).toBe(1);
     expect(niceCeiling(130)).toBe(200);
     expect(niceCeiling(4200)).toBe(5000);
+  });
+});
+
+function sensor(overrides: Partial<ThermalSensor>): ThermalSensor {
+  return {
+    id: "cpu",
+    label: "CPU Package",
+    kind: "cpu",
+    celsius: 54.6,
+    source: "LibreHardwareMonitor",
+    available: true,
+    detail: null,
+    ...overrides,
+  };
+}
+
+describe("cpu temperature", () => {
+  it("reports the first CPU sensor that actually has a reading", () => {
+    const picked = cpuTemperature({
+      capturedAt: 0,
+      notes: [],
+      clocks: noClocks,
+      sensors: [
+        sensor({ id: "empty", celsius: null }),
+        sensor({ id: "drive", kind: "storage", label: "Physical drive 0" }),
+        sensor({ id: "unavailable", available: false }),
+        sensor({ id: "package", celsius: 61.25 }),
+        sensor({ id: "second", celsius: 70 }),
+      ],
+    });
+    expect(picked?.id).toBe("package");
+    expect(picked?.celsius).toBe(61.25);
+  });
+
+  it("never invents a temperature without a readable source", () => {
+    expect(cpuTemperature(null)).toBeNull();
+    expect(cpuTemperature({ capturedAt: 0, notes: [], clocks: noClocks, sensors: [] })).toBeNull();
+    expect(
+      cpuTemperature({
+        capturedAt: 0,
+        notes: ["No supported user-mode sensor answered."],
+        clocks: noClocks,
+        sensors: [sensor({ available: false, celsius: null })],
+      }),
+    ).toBeNull();
   });
 });

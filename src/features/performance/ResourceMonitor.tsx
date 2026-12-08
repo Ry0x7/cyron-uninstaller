@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { cx, Segmented, Skeleton } from "../../components/ui";
+import { cx, Segmented, Skeleton, Spinner } from "../../components/ui";
 import { formatBytes, formatCount } from "../../lib/format";
 import type { LiveDisk, LiveGpu, LiveNetwork, LivePerformance, LiveProcess } from "../../lib/types";
 import { LiveChart } from "./LiveChart";
 import {
+  cpuTemperature as pickCpuTemperature,
   diskTitle,
   formatBits,
   formatPercentValue,
@@ -17,11 +18,13 @@ import {
   type HistoryStore,
   type ResourceEntry,
 } from "./monitorModel";
+import { thermalTimeLabel, type ThermalReadout } from "./useThermalSensors";
 
 interface ResourceMonitorProps {
   live: LivePerformance | null;
   history: HistoryStore;
   error: string | null;
+  thermal: ThermalReadout;
 }
 
 function series(history: HistoryStore, key: string): number[] {
@@ -39,7 +42,7 @@ function seriesMax(values: number[][], floor: number): number {
  * the left, one large 60-second chart and its figures on the right, and the
  * processes behind the load right next to the numbers.
  */
-export function ResourceMonitor({ live, history, error }: ResourceMonitorProps) {
+export function ResourceMonitor({ live, history, error, thermal }: ResourceMonitorProps) {
   const [selectedId, setSelectedId] = useState("cpu");
   const entries = useMemo(() => (live ? resourceEntries(live) : []), [live]);
   const railRef = useRef<HTMLDivElement>(null);
@@ -119,7 +122,9 @@ export function ResourceMonitor({ live, history, error }: ResourceMonitorProps) 
         ))}
       </div>
       <div className="monitor__detail" role="tabpanel" aria-label={selected?.title}>
-        {selected?.kind === "cpu" && <CpuDetail live={live} history={history} />}
+        {selected?.kind === "cpu" && (
+          <CpuDetail live={live} history={history} thermal={thermal} />
+        )}
         {selected?.kind === "memory" && <MemoryDetail live={live} history={history} />}
         {selected?.kind === "disk" && (
           <DiskDetail
@@ -203,11 +208,22 @@ function DetailHeader({ title, hardware }: { title: string; hardware?: string | 
   );
 }
 
-function Figure({ label, value, hint }: { label: string; value: ReactNode; hint?: string }) {
+function Figure({
+  label,
+  value,
+  hint,
+  detail,
+}: {
+  label: string;
+  value: ReactNode;
+  hint?: string;
+  detail?: ReactNode;
+}) {
   return (
     <div className="monitor-fig" title={hint}>
       <span className="monitor-fig__label">{label}</span>
       <span className="monitor-fig__value numeric">{value}</span>
+      {detail && <span className="monitor-fig__detail">{detail}</span>}
     </div>
   );
 }
@@ -273,10 +289,67 @@ const ioMetric = (process: LiveProcess) => process.ioBytesPerSec;
 
 /* ---------------------------------------------------------------- details */
 
-function CpuDetail({ live, history }: { live: LivePerformance; history: HistoryStore }) {
+function CpuDetail({
+  live,
+  history,
+  thermal,
+}: {
+  live: LivePerformance;
+  history: HistoryStore;
+  thermal: ThermalReadout;
+}) {
   const [view, setView] = useState<"overall" | "cores">("overall");
   const hardware = live.hardware;
+  const cpuSensor = pickCpuTemperature(thermal.snapshot);
   const cores = live.cpu.perCorePercent;
+  const clocks = thermal.snapshot?.clocks;
+  const clockByCore = new Map<number, number | null>();
+  for (const core of clocks?.cores ?? []) clockByCore.set(core.index, core.currentMhz);
+  const clocksAvailable = Boolean(clocks?.available);
+  const reading = thermal.status === "idle" || thermal.status === "reading";
+  const captured = thermal.snapshot ? thermalTimeLabel(thermal.snapshot.capturedAt) : null;
+  const pending = reading && !thermal.snapshot;
+  const failed = thermal.status === "failed";
+  const temperatureValue = failed ? (
+    "—"
+  ) : pending ? (
+    <span className="monitor-fig__reading">
+      <Spinner size={12} /> Reading…
+    </span>
+  ) : cpuSensor ? (
+    `${cpuSensor.celsius?.toFixed(1)} °C`
+  ) : (
+    "—"
+  );
+  const temperatureHint = failed
+    ? `The latest temperature read failed: ${(thermal.error ?? "unknown error").replace(/\.$/, "")}. Use Retry to read every source again.`
+    : cpuSensor
+      ? `${cpuSensor.label} · ${cpuSensor.source}${captured ? ` · ${captured}` : ""}${reading ? " · Refreshing…" : ""}`
+      : pending
+        ? "Reading ACPI thermal zones, sensor services and drive temperatures. This can take a few seconds."
+        : captured
+          ? `No CPU temperature sensor is exposed. Last checked ${captured}. The Hardware tab lists every source Cyron checked.`
+          : "No CPU temperature sensor is exposed on this PC. The Hardware tab lists every source Cyron checked.";
+  const temperatureDetail = failed ? (
+    <span className="monitor-fig__error">
+      Read failed{captured ? ` · last reading ${captured}` : ""}.{" "}
+      <button type="button" className="monitor-fig__action" onClick={() => void thermal.read()}>
+        Retry
+      </button>
+    </span>
+  ) : cpuSensor ? (
+    <>
+      {cpuSensor.source}
+      {captured ? ` · ${captured}` : ""}
+      {reading ? " · Refreshing…" : ""}
+    </>
+  ) : pending ? (
+    "This can take a few seconds."
+  ) : captured ? (
+    <>No CPU sensor exposed · {captured}</>
+  ) : (
+    "No CPU sensor exposed"
+  );
   return (
     <>
       <DetailHeader title="CPU" hardware={hardware.cpuName} />
@@ -329,15 +402,35 @@ function CpuDetail({ live, history }: { live: LivePerformance; history: HistoryS
               />
               <span className="monitor-cores__label numeric">
                 {index} · {formatPercentValue(value)}
+                {clocksAvailable ? ` · ${formatSpeed(clockByCore.get(index))}` : ""}
               </span>
             </div>
           ))}
         </div>
       )}
+      {view === "cores" && cores.length > 0 && (
+        <p className="monitor-clocks-note">
+          {clocksAvailable
+            ? `Current clock · ${clocks?.source}${captured ? ` · ${captured}` : ""}${reading ? " · refreshing…" : ""}${failed ? " · latest read failed" : ""}${clocks?.note ? ` · ${clocks.note}` : ""}`
+            : clocks
+              ? `Current clock unavailable · ${clocks.note ?? "Windows returned no current clock; no frequency is shown."}`
+              : pending
+                ? "Reading current clock from Windows Processor Information counters…"
+                : failed
+                  ? `Current clock unavailable · ${thermal.error ?? "The latest processor clock read failed."}`
+                  : "Current clock unavailable."}
+        </p>
+      )}
       <div className="monitor-body">
         <div className="monitor-figures">
           <Figure label="Utilization" value={formatPercentValue(live.cpu.utilizationPercent)} />
           <Figure label="Speed" value={formatSpeed(live.cpu.speedMhz)} />
+          <Figure
+            label="Temperature"
+            value={temperatureValue}
+            hint={temperatureHint}
+            detail={temperatureDetail}
+          />
           <Figure label="Processes" value={formatCount(live.system.processCount)} />
           <Figure label="Threads" value={formatCount(live.system.threadCount)} />
           <Figure label="Handles" value={formatCount(live.system.handleCount)} />

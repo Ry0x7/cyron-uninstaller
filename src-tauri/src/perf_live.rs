@@ -16,7 +16,7 @@ use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::c_void;
 use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use winreg::enums::HKEY_LOCAL_MACHINE;
 use winreg::RegKey;
 
@@ -211,13 +211,7 @@ impl LiveQuery {
         if unsafe { PdhOpenQueryW(std::ptr::null(), 0, &mut query) } != 0 {
             return None;
         }
-        let add = |path: &str| -> Option<Counter> {
-            use windows_sys::Win32::System::Performance::PdhAddEnglishCounterW;
-            let wide = perf::wide(path);
-            let mut handle: *mut c_void = std::ptr::null_mut();
-            let status = unsafe { PdhAddEnglishCounterW(query, wide.as_ptr(), 0, &mut handle) };
-            (status == 0).then_some(Counter { handle })
-        };
+        let add = |path: &str| -> Option<Counter> { add_counter(query, path) };
         let cpu_total = add(r"\Processor Information(_Total)\% Processor Utility")
             .or_else(|| add(r"\Processor(_Total)\% Processor Time"));
         let cpu_cores = add(r"\Processor Information(*)\% Processor Utility")
@@ -250,6 +244,14 @@ impl LiveQuery {
         use windows_sys::Win32::System::Performance::PdhCollectQueryData;
         unsafe { PdhCollectQueryData(self.query) == 0 }
     }
+}
+
+fn add_counter(query: *mut c_void, path: &str) -> Option<Counter> {
+    use windows_sys::Win32::System::Performance::PdhAddEnglishCounterW;
+    let wide = perf::wide(path);
+    let mut handle: *mut c_void = std::ptr::null_mut();
+    let status = unsafe { PdhAddEnglishCounterW(query, wide.as_ptr(), 0, &mut handle) };
+    (status == 0).then_some(Counter { handle })
 }
 
 fn read_single(counter: Option<&Counter>, format: u32) -> Option<f64> {
@@ -348,24 +350,105 @@ unsafe fn wide_ptr_to_string(pointer: *mut u16) -> Option<String> {
 
 /* ------------------------------------------------------------ pure helpers */
 
+/// Parses a "group,index" processor instance name. `_Total` rows are dropped.
+fn processor_key(name: &str) -> Option<(u32, u32)> {
+    if name.contains("_Total") {
+        return None;
+    }
+    let mut parts = name.split(',');
+    let first = parts.next()?.trim().parse::<u32>().ok()?;
+    Some(match parts.next() {
+        Some(second) => (first, second.trim().parse::<u32>().ok()?),
+        None => (0, first),
+    })
+}
+
 /// Orders "group,index" processor instances ("0,0", "0,1", "1,0") numerically
 /// and drops the `_Total` rows.
 pub(crate) fn per_core_values(rows: &[(String, f64)]) -> Vec<f64> {
     let mut cores: Vec<((u32, u32), f64)> = rows
         .iter()
-        .filter(|(name, _)| !name.contains("_Total"))
-        .filter_map(|(name, value)| {
-            let mut parts = name.split(',');
-            let first = parts.next()?.trim().parse::<u32>().ok()?;
-            let key = match parts.next() {
-                Some(second) => (first, second.trim().parse::<u32>().ok()?),
-                None => (0, first),
-            };
-            Some((key, value.clamp(0.0, 100.0)))
-        })
+        .filter_map(|(name, value)| Some((processor_key(name)?, value.clamp(0.0, 100.0))))
         .collect();
     cores.sort_by_key(|(key, _)| *key);
     cores.into_iter().map(|(_, value)| value).collect()
+}
+
+/// Current clock per logical processor from Windows' own Processor Information
+/// counters. A one-shot PDH query; it changes nothing and keeps no state.
+///
+/// `CallNtPowerInformation(ProcessorInformation)` is not used as a fallback:
+/// on this AMD firmware it returned the rated frequency for every core, which
+/// would be a plausible-looking but non-current number.
+///
+/// `Processor Frequency` is the rated frequency and `% Processor Performance`
+/// is the current ratio, so their product is the same effective-clock figure
+/// Task Manager derives for the package, but per processor instance. Firmware
+/// may still round it; a value outside a plausible range is omitted.
+pub(crate) fn read_processor_clocks() -> Result<Vec<(u32, u32)>, String> {
+    use windows_sys::Win32::System::Performance::{PdhCollectQueryData, PdhOpenQueryW};
+
+    struct Query(*mut c_void);
+    impl Drop for Query {
+        fn drop(&mut self) {
+            unsafe { windows_sys::Win32::System::Performance::PdhCloseQuery(self.0) };
+        }
+    }
+
+    let mut handle: *mut c_void = std::ptr::null_mut();
+    if unsafe { PdhOpenQueryW(std::ptr::null(), 0, &mut handle) } != 0 {
+        return Err("PDH could not open a processor query".into());
+    }
+    let query = Query(handle);
+    let performance = add_counter(
+        query.0,
+        r"\Processor Information(*)\% Processor Performance",
+    )
+    .ok_or("the Processor Information % Processor Performance counter is unavailable")?;
+    let frequency = add_counter(query.0, r"\Processor Information(*)\Processor Frequency")
+        .ok_or("the Processor Information Processor Frequency counter is unavailable")?;
+
+    if unsafe { PdhCollectQueryData(query.0) } != 0 {
+        return Err("PDH could not read the processor counters".into());
+    }
+    // Percentage counters compare two collections; a short interval keeps the
+    // thermal read responsive while still measuring this moment.
+    std::thread::sleep(Duration::from_millis(150));
+    if unsafe { PdhCollectQueryData(query.0) } != 0 {
+        return Err("PDH could not read the processor counters".into());
+    }
+
+    let ratios: HashMap<(u32, u32), f64> =
+        processor_readings(&read_array(&Some(performance), PDH_FMT_NOCAP100))
+            .into_iter()
+            .collect();
+    let rated: HashMap<(u32, u32), f64> = processor_readings(&read_array(&Some(frequency), 0))
+        .into_iter()
+        .collect();
+
+    let mut clocks: Vec<(u32, u32)> = ratios
+        .into_iter()
+        .filter_map(|(key, ratio)| {
+            let base = rated.get(&key)?;
+            let mhz = base * ratio / 100.0;
+            if !mhz.is_finite() || !(100.0..=20_000.0).contains(&mhz) {
+                return None;
+            }
+            let flat = key.0.saturating_mul(64).saturating_add(key.1);
+            Some((flat, mhz.round() as u32))
+        })
+        .collect();
+    clocks.sort_by_key(|(index, _)| *index);
+    if clocks.is_empty() {
+        return Err("Windows returned no plausible current clock".into());
+    }
+    Ok(clocks)
+}
+
+fn processor_readings(rows: &[(String, f64)]) -> Vec<((u32, u32), f64)> {
+    rows.iter()
+        .filter_map(|(name, value)| Some((processor_key(name)?, *value)))
+        .collect()
 }
 
 /// Splits a PhysicalDisk instance like "0 C: D:" into (index, ["C:", "D:"]).
@@ -486,7 +569,7 @@ fn friendly_engine(name: &str) -> String {
 /* ---------------------------------------------------------- static details */
 
 #[allow(non_upper_case_globals)]
-fn read_hardware() -> LiveStatic {
+pub(crate) fn read_hardware() -> LiveStatic {
     use windows_sys::Win32::System::SystemInformation::{
         GetLogicalProcessorInformation, GetPhysicallyInstalledSystemMemory, RelationCache,
         RelationProcessorCore, RelationProcessorPackage, SYSTEM_LOGICAL_PROCESSOR_INFORMATION,
