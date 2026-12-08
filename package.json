@@ -64,6 +64,9 @@
     "get-uri": "^8.0.2",
     "minimatch@>=7.0.0 <11.0.1": "^11.0.9",
     "readdir-glob": "^4.0.0",
+    "mocha": {
+      "glob": "^14.0.6"
+    },
     "@wdio/config": {
       "glob": "^14.0.6"
     },
