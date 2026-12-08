@@ -1037,7 +1037,7 @@ mod wmi {
                         .iter()
                         .map(|pointer| {
                             (!pointer.is_null())
-                                .then(|| windows::core::Type::from_abi(*pointer).ok())
+                                .then(|| windows::core::imp::from_abi(*pointer).ok())
                                 .flatten()
                         })
                         .collect();
@@ -1078,7 +1078,7 @@ mod wmi {
     #[allow(unsafe_op_in_unsafe_fn)]
     fn classify(variant: &windows::Win32::System::Variant::VARIANT) -> Value {
         if let Ok(text) = windows::core::BSTR::try_from(variant) {
-            return Value::Text(text.to_string());
+            return Value::Text(text.display().to_string());
         }
         if let Ok(number) = f64::try_from(variant) {
             return Value::Number(number);
