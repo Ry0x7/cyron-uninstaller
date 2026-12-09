@@ -58,7 +58,7 @@ Actions:
 4. Cyron sends an `elicitation/create` request to the client. The request lists the exact items, actions, sizes, exclusions and the start of the plan digest, and includes a one-time six-character code. The person types the code to approve.
 5. Cyron executes only if the person accepts and the typed code matches. Otherwise nothing moves.
 
-Every file moves into `%APPDATA%\dev.cyron.uninstaller\quarantine\<run-id>\` and stays there for 7 days. The run is recorded in `cleanup-log.json`, and the person can restore or purge the batch from Cyron's **Recovery** page.
+Every file moves into `%APPDATA%\dev.cyron.uninstaller\quarantine\<run-id>\` and stays there until the person restores or deletes the batch. The run is recorded in `cleanup-log.json`, and the batch can be restored or permanently deleted from Cyron's **Recovery** page.
 
 ## What binds approval to the plan
 

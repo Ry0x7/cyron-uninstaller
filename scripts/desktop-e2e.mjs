@@ -12,9 +12,17 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const isolated = process.env.CYRON_E2E_ISOLATED === "1";
 const appName = isolated ? "cyron-e2e" : "cyron";
 const results = path.join(root, "test-results", "desktop");
+// A focused run is a partial suite; keep its receipt with the other local
+// results instead of replacing the tracked desktop evidence with a one-test
+// record. Full-suite runs still write docs/evidence/phase7 by default.
+const focused =
+  Boolean(process.env.CYRON_E2E_GREP) ||
+  process.argv.slice(2).some((argument) => argument.startsWith("--spec"));
 const evidence = process.env.CYRON_E2E_EVIDENCE_DIR
   ? path.resolve(root, process.env.CYRON_E2E_EVIDENCE_DIR)
-  : path.join(root, "docs", "evidence", "phase7");
+  : focused
+    ? path.join(results, "focused")
+    : path.join(root, "docs", "evidence", "phase7");
 const fixture = path.join(root, "src-tauri", "target", "debug", "examples", "desktop_e2e_fixture.exe");
 const statePath = path.join(results, "fixture.json");
 const workspace = path.join(os.tmpdir(), `cyron-desktop-e2e-${process.pid}-${Date.now()}`);

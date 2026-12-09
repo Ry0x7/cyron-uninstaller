@@ -31,6 +31,7 @@ import {
   IconRefresh,
 } from "../../components/Icons";
 import { ContextMenu, menuGroups, pathEntries, useContextMenu } from "../../components/ContextMenu";
+import { ConfirmWarning } from "../../components/ConfirmWarning";
 import { api, errorMessage, invalidateCaches } from "../../lib/api";
 import {
   CLEANUP_GROUPS,
@@ -51,6 +52,7 @@ import {
   relativeTime,
   truncateMiddle,
 } from "../../lib/format";
+import { cleanupBannerBody, cleanupPreviewNote } from "./cleanupCopy";
 import { RISK_DESCRIPTION, RISK_LABEL, RISK_ORDER, riskRank } from "../../lib/risk";
 import { sortRows, useListPrefs, type SortDir, type SortValue } from "../../lib/listView";
 import { useSettings } from "../../lib/settings";
@@ -577,10 +579,8 @@ export function Cleaner({
             ) : undefined
           }
         >
-          <strong>{readOnly === true ? "Read-only mode is on." : "Files move to quarantine, not deletion."}</strong>{" "}
-          {readOnly === true
-            ? "Cyron measures and previews only until you enable cleaning. Every run still needs an explicit confirmation."
-            : "Each confirmed cleanup moves the selected files into Cyron's quarantine for seven days. Purging a batch is permanent; protected data is never offered."}
+          <strong>{readOnly === true ? "Read-only mode is on." : "Cleanup is reversible by default."}</strong>{" "}
+          {cleanupBannerBody(readOnly === true)}
         </Banner>
 
         {tab === "cleanup" && error && (
@@ -1174,8 +1174,8 @@ export function Cleaner({
           <div className="cl-preview">
             <Banner tone="safe">
               <strong>{formatBytes(preview.bytes)}</strong> in{" "}
-              <strong>{plural(preview.fileCount, "file")}</strong> will move to quarantine. Files can
-              be restored from History & Recovery; purging a batch is permanent.
+              <strong>{plural(preview.fileCount, "file")}</strong> will move to quarantine.{" "}
+              {cleanupPreviewNote()}
             </Banner>
 
             {(readOnly === true || preview.readOnly) && (
@@ -1219,7 +1219,7 @@ export function Cleaner({
                 { label: "Group", value: preview.targets.map((target) => groupLabel(groupForCategory(target.category))).filter((value, index, all) => all.indexOf(value) === index).join(", ") || "—" },
                 { label: "Files", value: formatCount(preview.fileCount) },
                 { label: "Measured size", value: formatBytes(preview.bytes) },
-                { label: "Preview expires", value: formatDateTime(preview.expiresAt) },
+                { label: "Review valid until", value: formatDateTime(preview.expiresAt) },
               ]}
             />
 
@@ -1305,21 +1305,23 @@ export function Cleaner({
               </Banner>
             )}
 
-            <label className="cl-confirm">
-              <input
-                type="checkbox"
-                checked={confirmed}
-                onChange={(event) => setConfirmed(event.target.checked)}
-                disabled={running}
-              />
-              <span>
-                Move <strong>{plural(preview.fileCount, "file")}</strong> (
-                <strong>{formatBytes(preview.bytes)}</strong>) from{" "}
-                {plural(preview.targets.length, "location")} into Cyron's quarantine. I understand
-                this changes those caches, they may be re-downloaded or rebuilt, and purging the
-                quarantine later is permanent.
-              </span>
-            </label>
+            <ConfirmWarning shape="alert" label="Review before cleanup">
+              <label className="cl-confirm">
+                <input
+                  type="checkbox"
+                  checked={confirmed}
+                  onChange={(event) => setConfirmed(event.target.checked)}
+                  disabled={running}
+                />
+                <span>
+                  Move <strong>{plural(preview.fileCount, "file")}</strong> (
+                  <strong>{formatBytes(preview.bytes)}</strong>) from{" "}
+                  {plural(preview.targets.length, "location")} into Cyron's quarantine. I understand
+                  this changes those caches, they may be re-downloaded or rebuilt, and deleting the
+                  quarantine batch later is permanent.
+                </span>
+              </label>
+            </ConfirmWarning>
           </div>
         ) : null}
       </Drawer>
@@ -1365,8 +1367,8 @@ function CleanupResult({
         <Stat label="Skipped" value={formatCount(report.skipped)} meta="Locked, changed or excluded" />
         <Stat label="Failed" value={formatCount(report.failed)} meta={report.failed > 0 ? "See reasons below" : "None"} />
         <Stat
-          label="Recoverable until"
-          value={report.purgeAt ? formatDateTime(report.purgeAt) : "—"}
+          label="Kept until"
+          value="You delete it"
           meta={report.quarantineDir ? truncateMiddle(report.quarantineDir, 34) : "No quarantine batch"}
         />
       </div>

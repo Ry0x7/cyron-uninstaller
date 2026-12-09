@@ -129,7 +129,7 @@ impl<T: Transport> Server<T> {
             "protocolVersion": version,
             "capabilities": { "tools": {} },
             "serverInfo": { "name": "cyron", "version": env!("CARGO_PKG_VERSION") },
-            "instructions": "Cyron cleans files only through a reviewed plan. 1) scan_folder (read-only). 2) prepare_cleanup_plan with the exact paths; show the user every path, action, size and exclusion it returns. 3) Only after the user approves that exact selection, call execute_cleanup_plan with planId and planDigest. Cyron then asks the user directly to confirm with a one-time code; you cannot approve on their behalf. Files move to Cyron's quarantine for 7 days and can be restored from Cyron > Recovery."
+            "instructions": "Cyron cleans files only through a reviewed plan. 1) scan_folder (read-only). 2) prepare_cleanup_plan with the exact paths; show the user every path, action, size and exclusion it returns. 3) Only after the user approves that exact selection, call execute_cleanup_plan with planId and planDigest. Cyron then asks the user directly to confirm with a one-time code; you cannot approve on their behalf. Files move to Cyron's quarantine and stay there until restored or deleted from Cyron > Recovery."
         })
     }
 
@@ -181,7 +181,7 @@ impl<T: Transport> Server<T> {
                 risk: "caution".into(),
                 category: "agent".into(),
                 note: action_text(is_dir).into(),
-                impact: "Files move to Cyron quarantine for 7 days and can be restored from Recovery.".into(),
+                impact: "Files move to Cyron quarantine and stay there until restored or deleted from Recovery.".into(),
                 path,
             });
         }
@@ -497,7 +497,7 @@ fn confirmation_message(view: &Value, code: &str) -> String {
         text.push_str(&format!("\nKept (excluded): {}\n", exclusions.join("; ")));
     }
     text.push_str(&format!(
-        "\nTotal: {} files, {}. Files go to Cyron quarantine for 7 days (restore from Recovery).\nPlan {} · digest {}\n\nTo approve, type this code: {code}",
+        "\nTotal: {} files, {}. Files go to Cyron quarantine and stay there until restored or deleted from Recovery.\nPlan {} · digest {}\n\nTo approve, type this code: {code}",
         view["totalFiles"],
         view["totalSize"].as_str().unwrap_or(""),
         view["planId"].as_str().unwrap_or(""),

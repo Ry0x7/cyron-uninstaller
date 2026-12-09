@@ -7,16 +7,157 @@ import {
   nav,
   clickButton,
   searchApplications,
+  waitRow,
   screenshot,
   noHorizontalOverflow,
   setWindow,
   setTheme,
 } from "./helpers.mjs";
 
+const LONG_ACTION_LABEL =
+  "Remove listing from this computer and every leftover file it ever wrote";
+
+async function actionLayout(name) {
+  return browser.execute((appName) => {
+    const row = [...document.querySelectorAll("tr[aria-label]")].find(
+      (candidate) => candidate.getAttribute("aria-label") === `View details for ${appName}`,
+    );
+    if (!row) return null;
+    const cell = row.querySelector(".un-action-cell");
+    const button = row.querySelector(".un-action-button");
+    const label = row.querySelector(".un-action-label");
+    const wrap = button?.closest(".table-wrap");
+    if (!cell || !button || !label || !wrap) return null;
+
+    const cellRect = cell.getBoundingClientRect();
+    const buttonRect = button.getBoundingClientRect();
+    return {
+      label: label.textContent,
+      cell: { left: cellRect.left, right: cellRect.right, width: cellRect.width },
+      button: {
+        left: buttonRect.left,
+        right: buttonRect.right,
+        width: buttonRect.width,
+        height: buttonRect.height,
+      },
+      inside:
+        buttonRect.left >= cellRect.left - 0.5 &&
+        buttonRect.right <= cellRect.right + 0.5 &&
+        buttonRect.top >= cellRect.top - 0.5 &&
+        buttonRect.bottom <= cellRect.bottom + 0.5,
+      contentFits:
+        button.scrollWidth <= button.clientWidth + 1 &&
+        button.scrollHeight <= button.clientHeight + 1,
+      table: { clientWidth: wrap.clientWidth, scrollWidth: wrap.scrollWidth },
+      document: {
+        innerWidth: window.innerWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+      },
+    };
+  }, name);
+}
+
+async function waitActionInside(name) {
+  await browser.waitUntil(
+    async () => {
+      const layout = await actionLayout(name);
+      return Boolean(
+        layout &&
+          layout.inside &&
+          layout.contentFits &&
+          layout.table.scrollWidth <= layout.table.clientWidth + 1 &&
+          layout.document.scrollWidth <= layout.document.innerWidth + 1,
+      );
+    },
+    { timeout: 5_000, timeoutMsg: `action button stayed outside its cell for ${name}` },
+  );
+}
+
+function assertActionInside(layout, context) {
+  assert.ok(layout, `${context}: the application row disappeared`);
+  assert.ok(
+    layout.inside,
+    `${context}: button ${layout.button.left.toFixed(1)}..${layout.button.right.toFixed(1)} escaped cell ${layout.cell.left.toFixed(1)}..${layout.cell.right.toFixed(1)}`,
+  );
+  assert.ok(
+    layout.contentFits,
+    `${context}: the label is clipped inside the button (scroll ${layout.button.width}x${layout.button.height})`,
+  );
+  assert.ok(
+    layout.table.scrollWidth <= layout.table.clientWidth + 1,
+    `${context}: table scrolls horizontally (${layout.table.scrollWidth} > ${layout.table.clientWidth})`,
+  );
+  assert.ok(
+    layout.document.scrollWidth <= layout.document.innerWidth + 1,
+    `${context}: document scrolls horizontally (${layout.document.scrollWidth} > ${layout.document.innerWidth})`,
+  );
+}
+
 describe("Cyron desktop secondary journeys and visual matrix", () => {
   afterEach(async () => {
     await browser.keys("Escape").catch(() => {});
     await browser.pause(150);
+  });
+
+  it("action column keeps its widest label inside the cell at wide and narrow widths", async () => {
+    const name = fixture.apps.broken.name;
+    const wide = await setWindow(1440, 860);
+    await nav("Applications");
+    await waitText("Installed applications");
+    await searchApplications(name);
+    await waitRow(name, 60_000);
+
+    const original = await browser.execute((appName) => {
+      const row = [...document.querySelectorAll("tr[aria-label]")].find(
+        (candidate) => candidate.getAttribute("aria-label") === `View details for ${appName}`,
+      );
+      return row?.querySelector(".un-action-label")?.textContent ?? null;
+    }, name);
+    assert.ok(original, "the real action label was not readable");
+
+    try {
+      await waitActionInside(name);
+      let layout = await actionLayout(name);
+      assert.equal(layout.label, original);
+      assertActionInside(layout, `real label at ${wide[0]}px`);
+
+      await browser.execute(
+        (appName, label) => {
+          const row = [...document.querySelectorAll("tr[aria-label]")].find(
+            (candidate) => candidate.getAttribute("aria-label") === `View details for ${appName}`,
+          );
+          const span = row?.querySelector(".un-action-label");
+          if (span) span.textContent = label;
+        },
+        name,
+        LONG_ACTION_LABEL,
+      );
+      await waitActionInside(name);
+      layout = await actionLayout(name);
+      assert.equal(layout.label, LONG_ACTION_LABEL);
+      assertActionInside(layout, `long label at ${wide[0]}px`);
+      await noHorizontalOverflow("Applications with a long action label at the wide window");
+
+      const narrow = await setWindow(1000, 860);
+      assert.ok(narrow[0] < wide[0], "the narrow window did not become narrower");
+      await waitActionInside(name);
+      layout = await actionLayout(name);
+      assert.equal(layout.label, LONG_ACTION_LABEL);
+      assertActionInside(layout, `long label at ${narrow[0]}px`);
+      await noHorizontalOverflow("Applications with a long action label at the minimum window");
+    } finally {
+      await browser.execute(
+        (appName, label) => {
+          const row = [...document.querySelectorAll("tr[aria-label]")].find(
+            (candidate) => candidate.getAttribute("aria-label") === `View details for ${appName}`,
+          );
+          const span = row?.querySelector(".un-action-label");
+          if (span) span.textContent = label;
+        },
+        name,
+        original,
+      ).catch(() => {});
+    }
   });
 
   it("light and dark destinations fit the minimum and a large window", async function () {

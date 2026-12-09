@@ -907,7 +907,7 @@ export function Settings({ initialTab = "appearance" }: { initialTab?: SettingsT
                     checked={!settings.readOnly}
                     onChange={(enabled) => setReadOnly(!enabled)}
                     label="Cleaning enabled"
-                    description="Off by default. Cyron previews each cleanup and asks you to confirm. Eligible files move to a 7-day quarantine you can restore."
+                    description="Off by default. Cyron previews each cleanup and asks you to confirm. Eligible files move to a quarantine you can restore from History & Recovery."
                   />
 
                   <hr className="hairline" />

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import {
   formatBytes,
@@ -15,6 +15,7 @@ import type { HistoryEntry, ViewId } from "../../lib/types";
 import { ContextMenu, copyText, menuGroups, pathEntries, useContextMenu } from "../../components/ContextMenu";
 import { BulkSelection, CopySelection, RowCheckbox } from "../../components/BulkSelection";
 import { ListToolbar } from "../../components/ListToolbar";
+import { ConfirmWarning } from "../../components/ConfirmWarning";
 import {
   Badge,
   Banner,
@@ -33,14 +34,8 @@ import {
   IconRefresh,
   IconTrash,
 } from "../../components/Icons";
+import { ACTIVITY_TOTALS_NOTE, PARTIAL_HINT, describeEntry, kindLabel } from "./activityCopy";
 import "./activity.css";
-
-const KIND_LABEL: Record<string, string> = {
-  scan: "Disk scan",
-  cleanup: "Cleanup",
-  "cache-scan": "Cache scan",
-  "app-scan": "Application scan",
-};
 
 const KIND_TONE: Record<string, BadgeTone> = {
   scan: "neutral",
@@ -51,31 +46,6 @@ const KIND_ICON: Record<string, typeof IconActivity> = {
   scan: IconActivity,
   cleanup: IconCleaner,
 };
-
-function kindLabel(kind: string): string {
-  return KIND_LABEL[kind] ?? "Operation";
-}
-
-/**
- * Older entries may carry an empty detail. Cleanup runs still explain
- * themselves, and a failed or cancelled run never claims files were moved.
- */
-function describeEntry(entry: HistoryEntry): string {
-  if (entry.detail) return entry.detail;
-  if (entry.kind === "cleanup") {
-    if (entry.status === "completed") {
-      return `${plural(entry.items, "file")} moved to quarantine · ${formatBytes(entry.bytes)} · restorable for 7 days`;
-    }
-    if (entry.status === "cancelled") {
-      return `Stopped early. Files moved before the stop stay in quarantine for 7 days`;
-    }
-    if (entry.status === "partial") {
-      return `Stopped before every file was handled. Files that moved stay in quarantine for 7 days`;
-    }
-    return "No files were moved. Cyron reported the failure instead of retrying blindly";
-  }
-  return kindLabel(entry.kind);
-}
 
 const STATUS_TONE: Record<HistoryEntry["status"], BadgeTone> = {
   completed: "safe",
@@ -126,6 +96,7 @@ export function Activity({
   const [query, setQuery] = useState("");
   const list = useListPrefs("activity", LIST_DEFAULTS, LIST_ALLOWED);
   const rowMenu = useContextMenu<HistoryEntry>();
+  const clearTrigger = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (history.data) setLastEntries(history.data);
@@ -134,14 +105,14 @@ export function Activity({
   // The shell keeps views mounted while hidden. Refresh when the desktop window
   // regains focus so scans recorded in another view are visible on return. A
   // single focus change fires both events; the timestamp guard keeps it to one read.
+  // A successful clear removes the trigger the confirmation would normally
+  // return to. If the refreshed history is empty, keep keyboard focus on the
+  // page control instead of leaving it on the document body.
   useEffect(() => {
-    if (!confirmingClear || clearing) return;
-    const cancelOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setConfirmingClear(false);
-    };
-    window.addEventListener("keydown", cancelOnEscape);
-    return () => window.removeEventListener("keydown", cancelOnEscape);
-  }, [confirmingClear, clearing]);
+    if (!cleared || history.status !== "ready" || (history.data?.length ?? 0) > 0) return;
+    if (document.activeElement !== document.body) return;
+    document.querySelector<HTMLElement>(".sidebar__brand")?.focus();
+  }, [cleared, history.status, history.data]);
 
   useEffect(() => {
     let lastRefresh = 0;
@@ -312,14 +283,14 @@ export function Activity({
             meta={entries.length === 0 ? "Nothing yet" : "Newest first"}
           />
           <Stat
-            label="Data processed"
+            label="Data involved"
             value={loading ? <Skeleton width={72} height={24} /> : formatBytes(totals.bytes)}
-            meta="Scanned plus quarantined bytes"
+            meta="Scanned and moved, added together"
           />
           <Stat
-            label="Items counted"
+            label="Files and folders"
             value={loading ? <Skeleton width={60} height={24} /> : formatCount(totals.items)}
-            meta="Files either way"
+            meta="Counted across every run"
           />
           <Stat
             label="Last operation"
@@ -327,6 +298,7 @@ export function Activity({
             meta={lastScan ? formatDateTime(lastScan.at) : "Nothing recorded"}
           />
         </Panel>
+        <p className="act-summary-note">{ACTIVITY_TOTALS_NOTE}</p>
 
         <Panel
           title="Operation history"
@@ -335,28 +307,37 @@ export function Activity({
           actions={
             entries.length > 0 &&
             (confirmingClear ? (
-              <div className="act-confirm">
-                <span className="act-confirm__text">Delete all entries?</span>
-                <Button
-                  variant="danger"
-                  size="sm"
-                  loading={clearing}
-                  disabled={clearing}
-                  onClick={handleClear}
-                >
-                  Clear all
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={clearing}
-                  onClick={() => setConfirmingClear(false)}
-                >
-                  Cancel
-                </Button>
-              </div>
+              <ConfirmWarning
+                shape="dialog"
+                label="Confirm clearing history"
+                busy={clearing}
+                returnFocus={clearTrigger}
+                onDismiss={() => setConfirmingClear(false)}
+              >
+                <div className="act-confirm">
+                  <span className="act-confirm__text">Delete all entries? Files and quarantine stay.</span>
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    loading={clearing}
+                    disabled={clearing}
+                    onClick={handleClear}
+                  >
+                    Clear all
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={clearing}
+                    onClick={() => setConfirmingClear(false)}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </ConfirmWarning>
             ) : (
               <Button
+                ref={clearTrigger}
                 variant="ghost"
                 size="sm"
                 icon={<IconTrash size={14} />}
@@ -399,6 +380,7 @@ export function Activity({
             />
           ) : (
             <>
+            <p className="act-hint">{PARTIAL_HINT}</p>
             <div className="act-toolbar">
             <ListToolbar
               query={query}

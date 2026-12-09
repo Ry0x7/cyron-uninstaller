@@ -7,6 +7,7 @@ import {
   Panel,
   Skeleton,
 } from "../../components/ui";
+import { ConfirmWarning } from "../../components/ConfirmWarning";
 import { ContextMenu, copyText, menuGroups, pathEntries, useContextMenu } from "../../components/ContextMenu";
 import { BulkSelection, CopySelection, RowCheckbox } from "../../components/BulkSelection";
 import { IconCheck, IconRefresh, IconUndo } from "../../components/Icons";
@@ -15,12 +16,13 @@ import { matchesQuery, sortRows, useBulkSelection, useListPrefs, type SortValue 
 import { api, errorMessage } from "../../lib/api";
 import {
   formatBytes,
-  formatCount,
+  formatDate,
   formatDateTime,
   operationTitle,
   plural,
 } from "../../lib/format";
 import type { CleanupLogEntry, QuarantineBatch } from "../../lib/types";
+import { batchReviewLabel, batchSummary, pendingBatchLabel } from "./recoveryCopy";
 
 // "merge" is the second step of a restore whose registry key already exists.
 type Pending = { kind: "restore" | "merge" | "purge"; batches: QuarantineBatch[] };
@@ -34,7 +36,7 @@ const BATCH_SORTS = [
   { value: "created", label: "Created" },
   { value: "bytes", label: "Size" },
   { value: "files", label: "File count" },
-  { value: "expires", label: "Expires" },
+  { value: "expires", label: "Review date" },
 ];
 const BATCH_FILTERS = [
   { value: "all", label: "All" },
@@ -207,15 +209,13 @@ export function Recovery() {
   const logSelection = useBulkSelection(shownLog, (entry) => entry.id);
   const pendingFiles = pending?.batches.reduce((files, batch) => files + batch.fileCount, 0) ?? 0;
   const pendingRegistry = pending?.batches.some((batch) => batch.hasRegistryBackup);
-  const pendingLabel = (pending?.batches.length ?? 0) > 1
-    ? `${pending!.batches.length} selected batches`
-    : "this batch";
+  const pendingLabel = pending ? pendingBatchLabel(pending.batches) : "this batch";
 
   return (
     <div className="recovery">
       <Panel
         title="Quarantine"
-        subtitle="Files moved out of caches stay here until you restore or purge them. Restoring never overwrites an existing file."
+        subtitle="Files moved out of caches stay here until you restore or delete them. Nothing is removed automatically, and restoring never overwrites an existing file."
         actions={
           <Button size="sm" icon={<IconRefresh size={14} />} onClick={() => void load()}>
             Refresh
@@ -230,52 +230,69 @@ export function Recovery() {
         )}
 
         {pending && (
-          <Banner
-            tone={pending.kind === "purge" ? "danger" : "caution"}
-            actions={
-              <>
-                <Button size="sm" variant="ghost" onClick={() => setPending(null)} disabled={busy !== null}>
-                  Cancel
-                </Button>
-                <Button
-                  size="sm"
-                  variant={pending.kind === "purge" ? "danger" : "primary"}
-                  loading={busy !== null}
-                  onClick={() => void confirm()}
-                >
-                  {pending.kind === "purge"
-                    ? "Delete permanently"
-                    : pending.kind === "merge"
-                      ? "Merge values"
-                      : "Restore"}
-                </Button>
-              </>
+          <ConfirmWarning
+            shape="dialog"
+            label={
+              pending.kind === "purge"
+                ? "Confirm permanent deletion"
+                : pending.kind === "merge"
+                  ? "Confirm registry merge"
+                  : "Confirm restore"
             }
+            busy={busy !== null}
+            onDismiss={() => setPending(null)}
           >
-            {pending.kind === "merge" ? (
-              <>
-                <strong>This registry key already exists.</strong> Write the backed-up values into
-                it? Values with the same name are replaced; nothing else in the key is removed.
-              </>
-            ) : pending.kind === "purge" ? (
-              <>
-                <strong>Permanently delete {pendingLabel}?</strong>{" "}
-                {plural(pendingFiles, "file")} ({formatBytes(batchTotal(pending.batches))}){pendingRegistry ? " and the registry backups" : ""} will be unrecoverable.
-              </>
-            ) : (
-              <>
-                <strong>Restore {pendingLabel}?</strong> {plural(pendingFiles, "file")} will go
-                back to the original path. Existing files are never overwritten
-                {pendingRegistry
-                  ? ". Registry backups with an existing key require a separate confirmation."
-                  : "."}
-              </>
-            )}
-            {pending.batches.length > 1 && <details>
-              <summary>Review selected batch folders</summary>
-              <ul>{pending.batches.map((batch) => <li key={batch.runId}>{batch.dir}</li>)}</ul>
-            </details>}
-          </Banner>
+            <Banner
+              tone={pending.kind === "purge" ? "danger" : "caution"}
+              actions={
+                <>
+                  <Button size="sm" variant="ghost" onClick={() => setPending(null)} disabled={busy !== null}>
+                    Cancel
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={pending.kind === "purge" ? "danger" : "primary"}
+                    loading={busy !== null}
+                    onClick={() => void confirm()}
+                  >
+                    {pending.kind === "purge"
+                      ? "Delete permanently"
+                      : pending.kind === "merge"
+                        ? "Merge values"
+                        : "Restore"}
+                  </Button>
+                </>
+              }
+            >
+              {pending.kind === "merge" ? (
+                <>
+                  <strong>This registry key already exists.</strong> Write the backed-up values into
+                  it? Values with the same name are replaced; nothing else in the key is removed.
+                </>
+              ) : pending.kind === "purge" ? (
+                <>
+                  <strong>Permanently delete {pendingLabel}?</strong>{" "}
+                  {plural(pendingFiles, "file")} ({formatBytes(batchTotal(pending.batches))}){pendingRegistry ? " and the registry backups" : ""} will be unrecoverable.
+                </>
+              ) : (
+                <>
+                  <strong>Restore {pendingLabel}?</strong> {plural(pendingFiles, "file")} will go
+                  back to the original path. Existing files are never overwritten
+                  {pendingRegistry
+                    ? ". Registry backups with an existing key require a separate confirmation."
+                    : "."}
+                </>
+              )}
+              {pending.batches.length > 1 && <details>
+                <summary>Review selected batches</summary>
+                <ul>{pending.batches.map((batch) => (
+                  <li key={batch.runId}>
+                    {formatDate(batch.createdAt)} · {plural(batch.fileCount, "file")} · {formatBytes(batch.bytes)} · {batch.dir}
+                  </li>
+                ))}</ul>
+              </details>}
+            </Banner>
+          </ConfirmWarning>
         )}
 
         {loading ? (
@@ -293,7 +310,7 @@ export function Recovery() {
             compact
             icon={IconCheck}
             title="Nothing is waiting in quarantine"
-            description="Confirmed cache cleanups appear here with their recoverable files, size and expiry."
+            description="Confirmed cache cleanups appear here with their recoverable files, size and date."
           />
         ) : (
           <>
@@ -303,6 +320,9 @@ export function Recovery() {
               </span>
               <span>{formatBytes(batchTotal(batches))} in quarantine</span>
             </div>
+            <p className="small muted">
+              Nothing here is deleted automatically. The 7-day date is a reminder to review, not an expiry.
+            </p>
             <ListToolbar
               sorts={BATCH_SORTS}
               sort={batchList.prefs.sort}
@@ -322,7 +342,7 @@ export function Recovery() {
               <Button size="sm" disabled={busy !== null || !batchSelection.selected.length}
                 onClick={() => ask("restore", batchSelection.selected)}>Restore selected…</Button>
               <Button size="sm" variant="danger" disabled={busy !== null || !batchSelection.selected.length}
-                onClick={() => ask("purge", batchSelection.selected)}>Purge selected…</Button>
+                onClick={() => ask("purge", batchSelection.selected)}>Delete selected permanently…</Button>
             </BulkSelection>
             <ul className="recovery-list">
               {shownBatches.map((batch) => (
@@ -338,30 +358,33 @@ export function Recovery() {
                     <span className="row recovery-row__title">
                       <RowCheckbox label={`batch ${batch.runId}`} checked={batchSelection.checked.has(batch.runId)}
                         disabled={busy !== null} onToggle={() => { setPending(null); batchSelection.toggle(batch); }} />
-                      {formatCount(batch.fileCount)} files · {formatBytes(batch.bytes)}
+                      {batchSummary(batch)}
                     </span>
                     <span className="recovery-row__path" title={batch.dir}>
                       {batch.dir}
                     </span>
                     <span className="recovery-row__meta">
-                      Created {formatDateTime(batch.createdAt)} · expires {formatDateTime(batch.expiresAt)}
+                      Created {formatDate(batch.createdAt)} · {batchReviewLabel(batch.expiresAt)}
                     </span>
                   </div>
                   <div className="recovery-row__actions">
                     <Button
                       size="sm"
+                      aria-label={`Restore the batch from ${formatDate(batch.createdAt)}`}
                       onClick={() => ask("restore", [batch])}
                       disabled={busy !== null}
                     >
-                      Restore
+                      Restore…
                     </Button>
                     <Button
                       size="sm"
                       variant="danger"
+                      aria-label={`Delete the batch from ${formatDate(batch.createdAt)} permanently`}
+                      title="Permanently removes these files. This cannot be undone."
                       onClick={() => ask("purge", [batch])}
                       disabled={busy !== null}
                     >
-                      Purge
+                      Delete permanently…
                     </Button>
                   </div>
                 </li>
@@ -457,7 +480,7 @@ export function Recovery() {
                 onSelect: () => ask("restore", [batchMenu.menu!.target]),
               },
               {
-                label: "Purge",
+                label: "Delete permanently",
                 danger: true,
                 disabled: busy !== null,
                 onSelect: () => ask("purge", [batchMenu.menu!.target]),

@@ -20,6 +20,7 @@ import {
   IconSearch,
   type IconProps,
 } from "./Icons";
+import { restoreFocus } from "./focus";
 
 export function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(" ");
@@ -81,6 +82,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   size?: "sm" | "md";
   loading?: boolean;
   icon?: ReactNode;
+  ref?: Ref<HTMLButtonElement>;
 }
 
 export function Button({
@@ -586,15 +588,7 @@ export function Drawer({ open, title, subtitle, onClose, children, footer }: Dra
     return () => {
       document.removeEventListener("keydown", trapTab);
       unlockBodyScroll();
-      // A list row can disappear while the drawer is open. Never call focus() on a
-      // detached element; when it still exists, return focus to the exact trigger.
-      if (restoreTarget?.isConnected) {
-        restoreTarget.focus();
-      } else {
-        // If the originating row was removed during the modal interaction, move
-        // focus to a stable application control rather than leaving it in the void.
-        document.querySelector<HTMLElement>(".sidebar__brand")?.focus();
-      }
+      restoreFocus(restoreTarget);
     };
   }, [open]);
 
@@ -688,11 +682,7 @@ export function Modal({ open, title, subtitle, onClose, children, footer, maxWid
     return () => {
       document.removeEventListener("keydown", trapTab);
       unlockBodyScroll();
-      if (restoreTarget?.isConnected) {
-        restoreTarget.focus();
-      } else {
-        document.querySelector<HTMLElement>(".sidebar__brand")?.focus();
-      }
+      restoreFocus(restoreTarget);
     };
   }, [open]);
 

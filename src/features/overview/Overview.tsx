@@ -591,7 +591,7 @@ export function Overview({ onNavigate }: { onNavigate: (view: ViewId) => void })
 
                 <p className="home-note">
                   Measured {relativeTime(inventory.scannedAt).toLowerCase()}. Preview first; moved
-                  files stay restorable for seven days.
+                  files stay restorable from History & Recovery.
                 </p>
               </>
             )}

@@ -28,6 +28,14 @@ import {
   IconTrash,
 } from "../../components/Icons";
 import { UninstallWizard, type UninstallMode } from "./UninstallWizard";
+import {
+  DRAWER_COPY,
+  DRAWER_TABS,
+  MODE_ACTION,
+  primaryActionLabel,
+  removalActionsForApp,
+  wizardModeForApp,
+} from "./uninstallCopy";
 
 const HIVE_LABEL: Record<string, string> = {
   "machine-64": "HKLM · 64-bit view",
@@ -290,7 +298,7 @@ export function AppDrawer({
             onClick={reveal}
             title={location ? `Open ${location}` : "No install location recorded"}
           >
-            Open install location
+            {DRAWER_COPY.openFolder}
           </Button>
           <Button variant="ghost" onClick={onClose}>
             Close
@@ -300,11 +308,19 @@ export function AppDrawer({
     >
       <div className="un-drawer-badges">
         <Badge tone={app.source === "store" ? "accent" : app.source === "steam" ? "accent" : app.source === "portable" ? "caution" : "neutral"}>
-          {app.source === "store" ? "Microsoft Store (MSIX)" : app.source === "steam" ? "Steam Library" : app.source === "portable" ? "Portable App" : (app.scope === "machine" ? "Machine-wide" : "Current user")}
+          {app.source === "store"
+            ? "Microsoft Store"
+            : app.source === "steam"
+            ? "Steam"
+            : app.source === "portable"
+            ? "Portable app"
+            : app.scope === "machine"
+            ? DRAWER_COPY.allUsers
+            : DRAWER_COPY.thisAccount}
         </Badge>
         <Badge tone="neutral">{app.architecture === "x64" ? "64-bit" : app.architecture === "x86" ? "32-bit" : "Neutral"}</Badge>
-        {app.uninstallSupport === "missing" && <Badge tone="danger">Broken Uninstaller</Badge>}
-        {app.isProtected && <Badge tone="caution">System component</Badge>}
+        {app.uninstallSupport === "missing" && <Badge tone="danger">{DRAWER_COPY.uninstallerMissing}</Badge>}
+        {app.isProtected && <Badge tone="caution">{DRAWER_COPY.systemApp}</Badge>}
         {processes.length > 0 && <Badge tone="accent">{processes.length} running</Badge>}
       </div>
 
@@ -314,10 +330,10 @@ export function AppDrawer({
           value={tab}
           onChange={(val) => setTab(val as DrawerTab)}
           options={[
-            { value: "overview", label: "Overview" },
-            { value: "processes", label: "Processes", count: processes.length || undefined },
-            { value: "uninstall", label: "Uninstall" },
-            { value: "leftovers", label: "Leftovers" },
+            { value: "overview", label: DRAWER_TABS.overview },
+            { value: "processes", label: DRAWER_TABS.processes, count: processes.length || undefined },
+            { value: "uninstall", label: DRAWER_TABS.uninstall },
+            { value: "leftovers", label: DRAWER_TABS.leftovers },
           ]}
         />
       </div>
@@ -326,8 +342,7 @@ export function AppDrawer({
         <div className="un-protected">
           <IconShield size={16} />
           <div>
-            <strong>Windows system component.</strong> Cyron marks this entry protected to safeguard
-            system integrity; standard uninstallation and residual modification are disabled.
+            <strong>Windows system app.</strong> Cyron will not remove this app or change its files.
           </div>
         </div>
       )}
@@ -336,60 +351,22 @@ export function AppDrawer({
       {tab === "overview" && (
         <>
           <div style={{ marginBottom: 14, display: "flex", gap: 8 }}>
-            {app.source === "store" ? (
+            {removalActionsForApp(app).map((action) => (
               <Button
-                variant="primary"
+                key={action.mode}
+                id={`uninstall-action-${action.mode}`}
+                variant={action.variant}
                 icon={<IconTrash size={14} />}
                 disabled={app.isProtected}
                 onClick={() => {
-                  setWizardInitialMode("store");
+                  setWizardInitialMode(wizardModeForApp(app, action.mode));
                   setWizardOpen(true);
                 }}
-                style={{ width: "100%", justifyContent: "center" }}
+                style={{ flex: 1, justifyContent: "center" }}
               >
-                Remove Store app…
+                {action.label}
               </Button>
-            ) : app.uninstallSupport === "missing" ? (
-              <Button
-                variant="danger"
-                icon={<IconTrash size={14} />}
-                disabled={app.isProtected}
-                onClick={() => {
-                  setWizardInitialMode("forced");
-                  setWizardOpen(true);
-                }}
-                style={{ width: "100%", justifyContent: "center" }}
-              >
-                Clean Broken Entry (Forced Removal)…
-              </Button>
-            ) : (
-              <>
-                <Button
-                  variant="danger"
-                  icon={<IconTrash size={14} />}
-                  disabled={app.isProtected}
-                  onClick={() => {
-                    setWizardInitialMode("standard");
-                    setWizardOpen(true);
-                  }}
-                  style={{ flex: 1, justifyContent: "center" }}
-                >
-                  Safe Uninstall…
-                </Button>
-                <Button
-                  variant="secondary"
-                  icon={<IconTrash size={14} />}
-                  disabled={app.isProtected}
-                  onClick={() => {
-                    setWizardInitialMode("forced");
-                    setWizardOpen(true);
-                  }}
-                  style={{ flex: 1, justifyContent: "center" }}
-                >
-                  Forced Removal…
-                </Button>
-              </>
-            )}
+            ))}
           </div>
 
           <KeyValue
@@ -397,41 +374,8 @@ export function AppDrawer({
               { label: "Publisher", value: app.publisher ?? "—" },
               { label: "Version", value: app.version ?? "—" },
               { label: "Installed", value: formatDate(app.installDate) },
-              { label: "Registry view", value: HIVE_LABEL[app.hive] ?? app.hive },
               {
-                label: "Application source",
-                value:
-                  app.source === "store"
-                    ? "Microsoft Store / MSIX"
-                    : app.source === "steam"
-                    ? "Steam Game Library"
-                    : app.source === "portable"
-                    ? "Portable Heuristic"
-                    : "Win32 Registry",
-              },
-              {
-                label: "Uninstall support",
-                value:
-                  app.uninstallSupport === "standard"
-                    ? "Standard uninstaller"
-                    : app.uninstallSupport === "silent_only"
-                    ? "Silent uninstaller only"
-                    : app.uninstallSupport === "store_managed"
-                    ? "Store-managed lifecycle"
-                    : app.uninstallSupport === "manual_only"
-                    ? "Manual removal only"
-                    : "Missing uninstaller executable",
-              },
-              {
-                label: "Detection details",
-                value: app.detectionReason ?? "Windows Registry entry",
-              },
-              {
-                label: "Install location",
-                value: location ? <span className="mono un-code">{location}</span> : "Not reported",
-              },
-              {
-                label: "Estimated size",
+                label: DRAWER_COPY.reportedSize,
                 value:
                   app.estimatedSize === null
                     ? "Not reported"
@@ -440,10 +384,52 @@ export function AppDrawer({
             ]}
           />
 
+          <details>
+            <summary>{DRAWER_COPY.technicalDetails}</summary>
+            <KeyValue
+              items={[
+                {
+                  label: DRAWER_COPY.installFolder,
+                  value: location ? <span className="mono un-code">{location}</span> : "Not reported",
+                },
+                { label: "Registry view", value: HIVE_LABEL[app.hive] ?? app.hive },
+                {
+                  label: "Application source",
+                  value:
+                    app.source === "store"
+                      ? "Microsoft Store / MSIX"
+                      : app.source === "steam"
+                      ? "Steam Game Library"
+                      : app.source === "portable"
+                      ? "Portable Heuristic"
+                      : "Win32 Registry",
+                },
+                {
+                  label: "Uninstall support",
+                  value:
+                    app.uninstallSupport === "standard"
+                      ? "Standard uninstaller"
+                      : app.uninstallSupport === "silent_only"
+                      ? "Silent uninstaller only"
+                      : app.uninstallSupport === "store_managed"
+                      ? "Store-managed lifecycle"
+                      : app.uninstallSupport === "manual_only"
+                      ? "Manual removal only"
+                      : "Missing uninstaller executable",
+                },
+                {
+                  label: "Detection details",
+                  value: app.detectionReason ?? "Windows Registry entry",
+                },
+              ]}
+            />
+          </details>
+
           <section className="un-section" aria-label="Measured install folder size">
-            <div className="un-section__head">                <span className="un-section__label">Measured on disk</span>
+            <div className="un-section__head">
+              <span className="un-section__label">Actual space used</span>
               {measured && (
-                <span className="un-elapsed">walked in {formatDuration(measured.elapsedMs)}</span>
+                <span className="un-elapsed">checked in {formatDuration(measured.elapsedMs)}</span>
               )}
             </div>
 
@@ -451,11 +437,11 @@ export function AppDrawer({
               <>
                 <div className="un-measure">
                   <div>
-                    <span className="un-measure__label">Logical size</span>
+                    <span className="un-measure__label">Total file size</span>
                     <span className="un-measure__value">{formatBytes(measured.size)}</span>
                   </div>
                   <div>
-                    <span className="un-measure__label">Allocated</span>
+                    <span className="un-measure__label">Space on disk</span>
                     <span className="un-measure__value">{formatBytes(measured.allocated)}</span>
                   </div>
                   <div>
@@ -477,8 +463,8 @@ export function AppDrawer({
             ) : (
               <p className="un-hint">
                 {measureError
-                  ? "The folder could not be measured. Check that the recorded location still exists and is accessible."
-                  : "Walk the install folder to see the real logical and allocated size instead of the installer's estimate."}
+                  ? "Cyron could not check this folder. The app may have been moved or deleted."
+                  : "Check the real size of this app's folder. The installer's size above is only an estimate."}
               </p>
             )}
 
@@ -490,9 +476,9 @@ export function AppDrawer({
                 loading={measuring}
                 disabled={!location}
                 onClick={measure}
-                title={location ? "Measure the install folder" : "No install location recorded"}
+                title={location ? "Check the install folder size" : "No install folder recorded"}
               >
-                {measured ? "Measure again" : "Measure folder"}
+                {measured ? "Check again" : "Check folder size"}
               </Button>
             </div>
           </section>
@@ -503,7 +489,7 @@ export function AppDrawer({
       {tab === "processes" && (
         <section className="un-section" aria-label="Process manager">
           <div className="un-section__head">
-            <span className="un-section__label">Associated processes</span>
+            <span className="un-section__label">Running from this app</span>
             <Button
               size="sm"
               variant="ghost"
@@ -511,33 +497,35 @@ export function AppDrawer({
               loading={loadingProcesses}
               onClick={() => loadProcesses()}
             >
-              Scan
+              Check again
             </Button>
           </div>
 
           <p className="un-hint">
-            Active processes executing from this application&apos;s installation directory. Critical Windows
-            processes are protected and can never be terminated.
+            Close these before removing the app so its files are not locked. Windows system programs
+            cannot be closed here.
           </p>
 
           {processError && <p className="un-inline-error">{processError}</p>}
 
           {processes.length === 0 ? (
-            <Banner tone="info">No running processes found for this application.</Banner>
+            <Banner tone="info">Nothing from this app is running.</Banner>
           ) : (
             <div className="un-proc-list">
               {processes.map((proc) => (
                 <div key={proc.pid} className="un-proc-item">
                   <div className="un-proc-info">
-                    <strong>
-                      {proc.name} <span className="mono">PID {proc.pid}</span>
-                    </strong>
+                    <strong>{proc.name}</strong>
                     {proc.title && <span className="un-proc-title">{proc.title}</span>}
-                    {proc.path && <span className="mono un-code">{proc.path}</span>}
+                    <details>
+                      <summary>File details</summary>
+                      {proc.path && <span className="mono un-code">{proc.path}</span>}
+                      <span className="un-hint">Process ID {proc.pid}</span>
+                    </details>
                   </div>
                   <div>
                     {proc.isCritical ? (
-                      <Badge tone="caution">System Critical</Badge>
+                      <Badge tone="caution">{DRAWER_COPY.systemApp}</Badge>
                     ) : (
                       <Badge tone="accent">Running</Badge>
                     )}
@@ -555,7 +543,7 @@ export function AppDrawer({
                   checked={terminateForce}
                   onChange={(e) => setTerminateForce(e.target.checked)}
                 />
-                <span>Force terminate if graceful window closure is unhandled</span>
+                <span>Close without asking it to save first (only if closing normally fails)</span>
               </label>
 
               <Button
@@ -565,7 +553,7 @@ export function AppDrawer({
                 loading={terminating}
                 onClick={terminateAllProcesses}
               >
-                Terminate {processes.length} process{processes.length === 1 ? "" : "es"}
+                Close {processes.length} running program{processes.length === 1 ? "" : "s"}
               </Button>
             </div>
           )}
@@ -574,27 +562,30 @@ export function AppDrawer({
 
       {/* Tab 3: Uninstall */}
       {tab === "uninstall" && (
-        <section className="un-section" aria-label="Standard uninstaller">
-          <span className="un-section__label">Vendor uninstaller</span>
+        <section className="un-section" aria-label="Remove this app">
+          <span className="un-section__label">Remove this app</span>
 
           {app.isProtected ? (
             <Banner tone="caution">
-              This application is registered as a protected Windows component. Cyron refuses to launch
-              uninstallation for system software.
+              This is a Windows system app. Cyron will not remove it.
             </Banner>
           ) : app.source === "store" ? (
             <Banner tone="info">
-              <strong>Microsoft Store / MSIX application.</strong>
+              <strong>This app came from the Microsoft Store.</strong>
               <p style={{ marginTop: 6 }}>
-                Cyron asks Windows Package Manager to remove this package for the current user only.
-                It never attempts machine-wide deprovisioning or removal for other users. Windows
-                policy, package dependencies, or an in-use package can still deny the request, and
-                removal is only confirmed after the live package inventory no longer lists it.
+                Cyron asks Windows to remove it for this account. Windows can refuse if the app is
+                in use, needed by another app, or managed by your organization. Cyron only confirms
+                removal after Windows no longer lists the app.
               </p>
               <p style={{ marginTop: 6 }}>
-                If Windows refuses, use Settings → Apps → Installed apps or{" "}
-                <code>winget uninstall &quot;{app.name}&quot;</code>.
+                If Windows refuses, remove it in Settings → Apps → Installed apps.
               </p>
+              <details style={{ marginTop: 8 }}>
+                <summary>{DRAWER_COPY.technicalDetails}</summary>
+                <code style={{ overflowWrap: "anywhere", display: "block", marginTop: 6 }}>
+                  winget uninstall &quot;{app.name}&quot;
+                </code>
+              </details>
               <div style={{ marginTop: 10, display: "flex", gap: 8 }}>
                 <Button
                   size="sm"
@@ -606,75 +597,79 @@ export function AppDrawer({
                     setWizardOpen(true);
                   }}
                 >
-                  Review Store removal…
+                  {MODE_ACTION.store}
                 </Button>
                 <Button size="sm" onClick={() => setTab("leftovers")}>
-                  Scan for leftover data
+                  Review leftover files
                 </Button>
               </div>
             </Banner>
           ) : app.source === "portable" ? (
             <Banner tone="caution">
-              <strong>Portable application.</strong>
+              <strong>This is a portable app.</strong>
               <p style={{ marginTop: 6 }}>
-                This executable was identified via heuristic scanning in your user program directory.
-                Portable applications do not have a registered Windows uninstaller.
+                Cyron found it in your personal Programs folder. Portable apps have no Windows
+                uninstaller, so Cyron can only show what the app left behind and move it to
+                quarantine.
               </p>
               <div style={{ marginTop: 10 }}>
                 <Button size="sm" onClick={() => setTab("leftovers")}>
-                  Scan for residual files
+                  Review leftover files
                 </Button>
               </div>
             </Banner>
           ) : app.uninstallSupport === "missing" ? (
             <Banner tone="danger">
-              <strong>Broken uninstaller record.</strong>
+              <strong>The app&apos;s uninstaller is missing.</strong>
               <p style={{ marginTop: 6 }}>
-                The uninstaller executable registered in the Windows registry was not found on disk.
-                Use Forced Removal to cleanly purge this entry and any residual files.
+                Windows still lists this app, but the program that removes it is gone. Removing the
+                listing does not delete any files. If you want the files gone, review them first.
               </p>
               <div style={{ marginTop: 10, display: "flex", gap: 8 }}>
                 <Button
                   size="sm"
                   variant="danger"
                   onClick={() => {
-                    setWizardInitialMode("forced");
+                    setWizardInitialMode("clean_entry");
                     setWizardOpen(true);
                   }}
                 >
-                  Forced Removal (Purge Entry)
+                  {MODE_ACTION.clean_entry}
                 </Button>
                 <Button size="sm" onClick={() => setTab("leftovers")}>
-                  Scan for leftovers
+                  Review leftover files
                 </Button>
               </div>
             </Banner>
           ) : uninstallPlan ? (
             <>
               <p className="un-hint">
-                Validated command line registered by the software vendor. Shell interpreters and
-                arbitrary scripts are rejected.
+                Cyron checked that this app's own uninstaller is still where Windows says it is. It
+                will open its own window and ask its own questions.
               </p>
 
-              <div className="stack" style={{ gap: 6 }}>
-                <div>
-                  <span className="un-command__label">Executable</span>
-                  <pre className="un-command" tabIndex={0}>
-                    {displayPath(uninstallPlan.executable)}
-                  </pre>
-                </div>
-                {uninstallPlan.arguments.length > 0 && (
+              <details>
+                <summary>{DRAWER_COPY.technicalDetails}</summary>
+                <div className="stack" style={{ gap: 6, marginTop: 8 }}>
                   <div>
-                    <span className="un-command__label">Arguments</span>
+                    <span className="un-command__label">Executable</span>
                     <pre className="un-command" tabIndex={0}>
-                      {uninstallPlan.arguments.join(" ")}
+                      {displayPath(uninstallPlan.executable)}
                     </pre>
                   </div>
-                )}
-                {uninstallPlan.isMsi && (
-                  <Badge tone="accent">Windows Installer (MSI) package</Badge>
-                )}
-              </div>
+                  {uninstallPlan.arguments.length > 0 && (
+                    <div>
+                      <span className="un-command__label">Arguments</span>
+                      <pre className="un-command" tabIndex={0}>
+                        {uninstallPlan.arguments.join(" ")}
+                      </pre>
+                    </div>
+                  )}
+                  {uninstallPlan.isMsi && (
+                    <Badge tone="accent">Windows Installer (MSI) package</Badge>
+                  )}
+                </div>
+              </details>
 
               {uninstallResult && (
                 <Banner
@@ -688,19 +683,32 @@ export function AppDrawer({
                 >
                   <strong>{uninstallResult.message}</strong>
                   {uninstallResult.exitCode !== null && (
-                    <span> (Exit code: {uninstallResult.exitCode})</span>
+                    <details>
+                      <summary>{DRAWER_COPY.technicalDetails}</summary>
+                      <span className="un-hint">Result code: {uninstallResult.exitCode}</span>
+                    </details>
                   )}
                   {uninstallResult.status === "completed" && (
                     <div style={{ marginTop: 8 }}>
                       <Button size="sm" onClick={() => setTab("leftovers")}>
-                        Scan for leftovers now
+                        Review leftover files now
                       </Button>
                     </div>
                   )}
                 </Banner>
               )}
 
-              {uninstallError && <p className="un-inline-error">{uninstallError}</p>}
+              {uninstallError && (
+                <div>
+                  <p className="un-inline-error">Cyron could not open the app&apos;s uninstaller.</p>
+                  <details>
+                    <summary>{DRAWER_COPY.technicalDetails}</summary>
+                    <code style={{ overflowWrap: "anywhere", display: "block", marginTop: 6 }}>
+                      {uninstallError}
+                    </code>
+                  </details>
+                </div>
+              )}
 
               <label className="un-confirm-box">
                 <input
@@ -709,8 +717,8 @@ export function AppDrawer({
                   onChange={(e) => setUninstallConfirm(e.target.checked)}
                 />
                 <span>
-                  I understand that launching this uninstaller runs the software vendor&apos;s removal
-                  process.
+                  I understand this opens the app's own uninstaller. It may remove files and ask its
+                  own questions.
                 </span>
               </label>
 
@@ -722,16 +730,32 @@ export function AppDrawer({
                   disabled={!uninstallConfirm || uninstalling}
                   onClick={launchUninstall}
                 >
-                  {uninstalling ? "Running uninstaller…" : "Launch uninstaller"}
+                  {uninstalling ? "Opening the app's uninstaller…" : primaryActionLabel("standard", false, false)}
                 </Button>
               </div>
             </>
           ) : (
             <Banner tone="caution">
-              {uninstallError ??
-                parsedCmd?.rejectionReason ??
-                app.uninstallString ??
-                "No registered uninstall command found for this application."}
+              <p>
+                Cyron could not find a working uninstaller for this app. You can review the files it
+                left behind.
+              </p>
+              {(uninstallError || parsedCmd?.rejectionReason) && (
+                <details>
+                  <summary>{DRAWER_COPY.technicalDetails}</summary>
+                  <code style={{ overflowWrap: "anywhere", display: "block", marginTop: 8 }}>
+                    {uninstallError ?? parsedCmd?.rejectionReason}
+                  </code>
+                </details>
+              )}
+              {app.uninstallString && (
+                <details>
+                  <summary>{DRAWER_COPY.technicalDetails}</summary>
+                  <code style={{ overflowWrap: "anywhere", display: "block", marginTop: 8 }}>
+                    {app.uninstallString}
+                  </code>
+                </details>
+              )}
             </Banner>
           )}
         </section>
@@ -739,9 +763,9 @@ export function AppDrawer({
 
       {/* Tab 4: Leftovers */}
       {tab === "leftovers" && (
-        <section className="un-section" aria-label="Leftover scanner">
+        <section className="un-section" aria-label="Leftover files">
           <div className="un-section__head">
-            <span className="un-section__label">Leftover scanner</span>
+            <span className="un-section__label">Leftover files</span>
             <Button
               size="sm"
               icon={<IconRefresh size={13} />}
@@ -749,25 +773,25 @@ export function AppDrawer({
               disabled={app.isProtected}
               onClick={startLeftoverScan}
             >
-              {leftoverReport ? "Scan again" : "Scan for leftovers"}
+              {leftoverReport ? "Check again" : "Find leftover files"}
             </Button>
           </div>
 
           <p className="un-hint">
-            Discovers remaining folders and registry keys created by this program. Selected items are
-            safely quarantined with an automated .reg backup before any registry deletion.
+            Cyron looks for folders and settings this app left behind. Chosen items move to
+            quarantine, where you can restore them. Windows entries are backed up first.
           </p>
 
           {leftoverError && <p className="un-inline-error">{leftoverError}</p>}
 
           {cleanReport && (
             <Banner tone="safe">
-              Quarantined {formatCount(cleanReport.quarantinedFiles)} files (
-              {formatBytes(cleanReport.quarantinedBytes)}) and removed{" "}
-              {formatCount(cleanReport.deletedRegistryKeys)} registry keys.
+              Moved {formatCount(cleanReport.quarantinedFiles)} files (
+              {formatBytes(cleanReport.quarantinedBytes)}) to quarantine. Removed{" "}
+              {formatCount(cleanReport.deletedRegistryKeys)} Windows entries, after saving a backup.
               {cleanReport.registryBackupPath && (
                 <div style={{ marginTop: 4 }} className="mono un-code">
-                  Registry backup saved: {cleanReport.registryBackupPath}
+                  Backup file: {cleanReport.registryBackupPath}
                 </div>
               )}
             </Banner>
@@ -776,7 +800,7 @@ export function AppDrawer({
           {leftoverReport && (
             <>
               {leftoverReport.candidates.length === 0 ? (
-                <Banner tone="safe">No leftover files or registry keys detected.</Banner>
+                <Banner tone="safe">No leftover files or Windows entries found.</Banner>
               ) : (
                 <>
                   <div className="un-candidates-list">
@@ -791,10 +815,10 @@ export function AppDrawer({
                         <div className="un-candidate-body">
                           <div className="un-candidate-head">
                             <Badge tone={cand.kind === "directory" ? "neutral" : "accent"}>
-                              {cand.kind === "directory" ? "Folder" : "Registry"}
+                              {cand.kind === "directory" ? "Folder" : "Windows entry"}
                             </Badge>
                             <Badge tone={cand.confidence === "high" ? "safe" : "neutral"}>
-                              {cand.confidence} confidence
+                              {cand.confidence === "high" ? "High confidence" : "Check this item"}
                             </Badge>
                             {cand.size > 0 && <span className="mono">{formatBytes(cand.size)}</span>}
                           </div>
@@ -807,14 +831,14 @@ export function AppDrawer({
 
                   <div className="un-measure" style={{ marginTop: 6 }}>
                     <div>
-                      <span className="un-measure__label">Selected candidates</span>
+                      <span className="un-measure__label">Selected items</span>
                       <span className="un-measure__value">
                         {selectedCandidates.size} of {leftoverReport.candidates.length}
                       </span>
                     </div>
                     <div>
-                      <span className="un-measure__label">Registry backup</span>
-                      <span className="un-measure__value">Automated .reg</span>
+                      <span className="un-measure__label">Windows entry backup</span>
+                      <span className="un-measure__value">Saved before removal</span>
                     </div>
                   </div>
 
@@ -825,7 +849,8 @@ export function AppDrawer({
                       onChange={(e) => setCleanConfirm(e.target.checked)}
                     />
                     <span>
-                      I confirm moving selected residual files to quarantine and backing up registry keys.
+                      I understand these files move to quarantine, and Windows entries are backed up
+                      before removal.
                     </span>
                   </label>
 
@@ -837,7 +862,9 @@ export function AppDrawer({
                       disabled={selectedCandidates.size === 0 || !cleanConfirm || cleaning}
                       onClick={cleanSelectedLeftovers}
                     >
-                      {cleaning ? "Cleaning leftovers…" : `Clean ${selectedCandidates.size} leftovers`}
+                      {cleaning
+                        ? "Moving to quarantine…"
+                        : `Move ${selectedCandidates.size} item${selectedCandidates.size === 1 ? "" : "s"} to quarantine`}
                     </Button>
                   </div>
                 </>

@@ -14,6 +14,17 @@ import type {
   UninstallPlan,
 } from "../../lib/types";
 import { Badge, Banner, Button, Drawer, KeyValue, Spinner, type BadgeTone } from "../../components/ui";
+import {
+  DRAWER_COPY,
+  FORCED_FALLBACK_ACTION,
+  MODE_DESCRIPTION,
+  MODE_TITLE,
+  NEXT_STEP,
+  primaryActionLabel,
+  processStepActionLabel,
+  wizardModeForApp,
+} from "./uninstallCopy";
+import { QUARANTINE_RESTORE_HINT } from "../../lib/quarantineCopy";
 import { getUninstallOutcome } from "./uninstallerFlow";
 import {
   IconFile,
@@ -139,16 +150,9 @@ export function UninstallWizard({
     setSelectedCandidateIds(new Set());
     setElapsedSecs(0);
 
-    // Initial default mode
-    if (app.source === "store" && !app.isProtected) {
-      setMode("store");
-    } else if (initialMode) {
-      setMode(initialMode);
-    } else if (app.uninstallSupport === "missing") {
-      setMode("forced");
-    } else {
-      setMode("standard");
-    }
+    // Initial default mode. A broken listing is always reviewed as a listing
+    // removal, whichever button or menu opened this wizard.
+    setMode(wizardModeForApp(app, initialMode));
 
     // Cache backend identity snapshot immediately
     api.snapshotAppIdentity(app.id).catch(() => {});
@@ -406,12 +410,12 @@ export function UninstallWizard({
     try {
       const rep = await api.restoreRegistryBackup(cleanReport.runId, overwrite);
       setRegistryRestoreResult(
-        `Successfully restored ${rep.keysRestored} registry key(s) and ${rep.valuesRestored} value(s) from backup.`
+        `Restored ${rep.keysRestored} Windows entr${rep.keysRestored === 1 ? "y" : "ies"} and ${rep.valuesRestored} value${rep.valuesRestored === 1 ? "" : "s"} from the backup.`
       );
       setRegistryConflict(false);
     } catch (err) {
       const msg = errorMessage(err);
-      setRegistryRestoreResult(`Registry restoration failed: ${msg}`);
+      setRegistryRestoreResult(`Could not restore the Windows entry: ${msg}`);
       if (msg.toLowerCase().includes("conflict") || msg.toLowerCase().includes("already exists")) {
         setRegistryConflict(true);
       }
@@ -428,10 +432,10 @@ export function UninstallWizard({
   return (
     <Drawer
       open={isOpen}
-      title={`Uninstall ${app.name}`}
+      title={`Remove ${app.name}`}
       subtitle={
         [app.version ? `v${app.version}` : null, app.publisher].filter(Boolean).join(" · ") ||
-        "Guided uninstallation wizard"
+        "Remove this app in a few steps"
       }
       onClose={() => { if (!uninstalling && !cleaning && !terminating) onClose(); }}
     >
@@ -443,7 +447,7 @@ export function UninstallWizard({
           }`}
         >
           <span className="un-wizard-step-badge">1</span>
-          <span>Mode</span>
+          <span>Method</span>
         </div>
         <div className="un-wizard-step-divider" />
         <div
@@ -456,7 +460,7 @@ export function UninstallWizard({
           }`}
         >
           <span className="un-wizard-step-badge">2</span>
-          <span>Processes</span>
+          <span>Running</span>
         </div>
         <div className="un-wizard-step-divider" />
         <div
@@ -469,7 +473,7 @@ export function UninstallWizard({
           }`}
         >
           <span className="un-wizard-step-badge">3</span>
-          <span>{mode === "forced" ? "Scan" : "Uninstall"}</span>
+          <span>{mode === "forced" ? "Scan" : "Remove"}</span>
         </div>
         <div className="un-wizard-step-divider" />
         <div
@@ -496,17 +500,28 @@ export function UninstallWizard({
         <div className="stack" style={{ gap: 16 }}>
           <KeyValue
             items={[
-              { label: "Application Name", value: app.name },
+              { label: "Application", value: app.name },
               { label: "Publisher", value: app.publisher ?? "Unknown" },
-              { label: "Install Location", value: app.installLocation ?? "Not recorded" },
               {
-                label: "Architecture / Scope",
+                label: "Installed for",
                 value: `${app.architecture === "x64" ? "64-bit" : app.architecture === "x86" ? "32-bit" : "Neutral"} · ${
-                  app.scope === "machine" ? "Machine" : "User"
+                  app.scope === "machine" ? DRAWER_COPY.allUsers : DRAWER_COPY.thisAccount
                 }`,
               },
             ]}
           />
+
+          <details>
+            <summary>{DRAWER_COPY.technicalDetails}</summary>
+            <KeyValue
+              items={[
+                {
+                  label: DRAWER_COPY.installFolder,
+                  value: app.installLocation ?? "Not recorded",
+                },
+              ]}
+            />
+          </details>
 
           {app.isProtected && (
             <Banner tone="caution">
@@ -526,28 +541,26 @@ export function UninstallWizard({
               <div className={`un-mode-card ${mode === "store" ? "un-mode-card--selected" : ""}`}>
                 <div className="un-mode-card-content">
                   <div className="un-mode-card-title">
-                    <span>Remove with Windows</span>
-                    <Badge tone="accent">Current user</Badge>
+                    <span>{MODE_TITLE.store}</span>
+                    <Badge tone="accent">This account</Badge>
                   </div>
-                  <div className="un-mode-card-desc">
-                    Cyron asks the Windows Package Manager to remove this package for your user
-                    account only. Cyron never elevates automatically, and Windows policy can deny
-                    the request. Removal is reported only after the live package inventory confirms
-                    the package is gone.
-                  </div>
+                  <div className="un-mode-card-desc">{MODE_DESCRIPTION.store}</div>
                   <div className="un-mode-card-desc" style={{ marginTop: 6 }}>
-                    If Windows refuses, remove it from Settings → Apps → Installed apps, or run{" "}
-                    <code>winget uninstall &quot;{app.name}&quot;</code>. Cyron can still review
-                    filesystem residue afterward, but cleanup never proves the package was removed.
+                    If Windows refuses, remove it in Settings → Apps → Installed apps. Cyron can
+                    still review leftover files afterward.
                   </div>
+                  <details style={{ marginTop: 8 }}>
+                    <summary>{DRAWER_COPY.technicalDetails}</summary>
+                    <code style={{ overflowWrap: "anywhere", display: "block", marginTop: 6 }}>
+                      winget uninstall &quot;{app.name}&quot;
+                    </code>
+                  </details>
                 </div>
               </div>
             )}
 
             {/* Standard Mode Card */}
-            {app.source !== "store" &&
-              (app.uninstallSupport !== "missing" || (app.uninstallString && app.uninstallString.trim().length > 0)) &&
-              !app.isProtected && (
+            {app.source !== "store" && app.uninstallSupport !== "missing" && !app.isProtected && (
               <label
                 className={`un-mode-card ${mode === "standard" ? "un-mode-card--selected" : ""}`}
                 onClick={() => setMode("standard")}
@@ -560,13 +573,10 @@ export function UninstallWizard({
                 />
                 <div className="un-mode-card-content">
                   <div className="un-mode-card-title">
-                    <span>Standard uninstall</span>
+                    <span>{MODE_TITLE.standard}</span>
                     <Badge tone="safe">Recommended</Badge>
                   </div>
-                  <div className="un-mode-card-desc">
-                    Runs the official registered uninstaller with live process monitoring and exit code
-                    validation. Afterward, choose whether to review remaining files, folders and registry keys.
-                  </div>
+                  <div className="un-mode-card-desc">{MODE_DESCRIPTION.standard}</div>
                   {mode === "standard" && app.quietUninstallString && (
                     <div style={{ marginTop: 8 }}>
                       <label style={{ fontSize: 12, display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
@@ -575,7 +585,7 @@ export function UninstallWizard({
                           checked={isQuiet}
                           onChange={(e) => setIsQuiet(e.target.checked)}
                         />
-                        <span>Quiet Mode (Run silent uninstaller without vendor GUI)</span>
+                        <span>Run it silently (no app prompts)</span>
                       </label>
                     </div>
                   )}
@@ -583,34 +593,9 @@ export function UninstallWizard({
               </label>
             )}
 
-            {/* Forced Removal Card */}
-            {app.source !== "store" && (
-            <label
-              className={`un-mode-card ${mode === "forced" ? "un-mode-card--selected" : ""}`}
-              onClick={() => setMode("forced")}
-            >
-              <input
-                type="radio"
-                name="un-mode"
-                checked={mode === "forced"}
-                onChange={() => setMode("forced")}
-              />
-              <div className="un-mode-card-content">
-                <div className="un-mode-card-title">
-                  <span>Forced removal</span>
-                  {app.uninstallSupport === "missing" && <Badge tone="safe">Recommended</Badge>}
-                </div>
-                <div className="un-mode-card-desc">
-                  Bypasses missing, corrupted, or unresponsive vendor uninstallers. Performs deep
-                  discovery across folders, AppData, shortcuts, and registry keys, moving files
-                  to 7-day recoverable quarantine with automatic verified .reg registry backups and registration purge.
-                </div>
-              </div>
-            </label>
-            )}
-
-            {/* Clean Entry Only Card */}
-            {app.source !== "store" && app.uninstallSupport === "missing" && (
+            {/* Clean Entry Only Card. Broken listings have no uninstaller, so
+                this is the ordinary path and it comes before the advanced one. */}
+            {app.source !== "store" && app.uninstallSupport === "missing" && !app.isProtected && (
               <label
                 className={`un-mode-card ${mode === "clean_entry" ? "un-mode-card--selected" : ""}`}
                 onClick={() => {
@@ -629,28 +614,57 @@ export function UninstallWizard({
                 />
                 <div className="un-mode-card-content">
                   <div className="un-mode-card-title">
-                    <span>Clean broken entry only</span>
-                    <Badge tone="neutral">Registry only</Badge>
+                    <span>{MODE_TITLE.clean_entry}</span>
+                    <span className="row" style={{ gap: 6 }}>
+                      <Badge tone="safe">Recommended</Badge>
+                      <Badge tone="neutral">No files</Badge>
+                    </span>
                   </div>
-                  <div className="un-mode-card-desc">
-                    Only removes this broken ghost entry from the Windows Uninstall registry. Does
-                    not touch other filesystem folders.
-                  </div>
+                  <div className="un-mode-card-desc">{MODE_DESCRIPTION.clean_entry}</div>
                 </div>
               </label>
+            )}
+
+            {/* Advanced removal card */}
+            {app.source !== "store" && !app.isProtected && (
+            <label
+              className={`un-mode-card ${mode === "forced" ? "un-mode-card--selected" : ""}`}
+              onClick={() => setMode("forced")}
+            >
+              <input
+                type="radio"
+                name="un-mode"
+                checked={mode === "forced"}
+                onChange={() => setMode("forced")}
+              />
+              <div className="un-mode-card-content">
+                <div className="un-mode-card-title">
+                  <span>{MODE_TITLE.forced}</span>
+                  <Badge tone={app.uninstallSupport === "missing" ? "caution" : "neutral"}>
+                    {app.uninstallSupport === "missing" ? "Also removes files" : "Advanced"}
+                  </Badge>
+                </div>
+                <div className="un-mode-card-desc">{MODE_DESCRIPTION.forced}</div>
+              </div>
+            </label>
             )}
 
             {mode === "clean_entry" && brokenPlan && (
               <div style={{ marginTop: 12, padding: 12, background: "var(--surface-2)", borderRadius: 6, border: "1px solid var(--line)" }}>
                 <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 4 }}>
-                  Verified Registry Entry Confirmation:
+                  Ready to remove the broken listing
                 </div>
-                <code style={{ fontSize: 11, wordBreak: "break-all", display: "block", marginBottom: 8, color: "var(--accent)" }}>
-                  {brokenPlan.registryKeyPath}
-                </code>
-                <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                  A full multi-type .reg backup will be created in quarantine before deletion.
-                </div>
+                <p style={{ fontSize: 11.5, color: "var(--text-muted)", marginBottom: 6 }}>
+                  Only the dead entry in Windows&apos; list of installed apps will be removed. No
+                  files are touched. Cyron saves a backup first, which you can restore from History
+                  &amp; Recovery.
+                </p>
+                <details>
+                  <summary>{DRAWER_COPY.technicalDetails}</summary>
+                  <code style={{ fontSize: 11, wordBreak: "break-all", display: "block", marginTop: 6 }}>
+                    {brokenPlan.registryKeyPath}
+                  </code>
+                </details>
               </div>
             )}
 
@@ -665,14 +679,19 @@ export function UninstallWizard({
 
           {mode === "standard" && (
             <div className="stack">
-              {preparingUninstall ? <p>Preparing the registered uninstaller for review…</p> : uninstallPlan && <>
-                <strong>Registered command to launch</strong>
-                <code style={{ overflowWrap: "anywhere" }}>
-                  {displayPath(uninstallPlan.executable)}
-                  {uninstallPlan.arguments.length > 0 ? ` ${uninstallPlan.arguments.join(" ")}` : ""}
-                </code>
-                <p className="small muted">The vendor controls its own removal prompts. Cyron verifies the live inventory afterward; files may remain.</p>
-              </>}
+              {preparingUninstall ? <p>Preparing the app's uninstaller…</p> : uninstallPlan && (
+                <details>
+                  <summary>{DRAWER_COPY.technicalDetails}</summary>
+                  <div className="stack" style={{ marginTop: 8 }}>
+                    <strong>Command Windows will run</strong>
+                    <code style={{ overflowWrap: "anywhere" }}>
+                      {displayPath(uninstallPlan.executable)}
+                      {uninstallPlan.arguments.length > 0 ? ` ${uninstallPlan.arguments.join(" ")}` : ""}
+                    </code>
+                    <p className="small muted">The app controls its own removal prompts. Cyron checks what remains afterward.</p>
+                  </div>
+                </details>
+              )}
               {uninstallError && <Banner tone="danger">{uninstallError}</Banner>}
             </div>
           )}
@@ -690,13 +709,15 @@ export function UninstallWizard({
                     {storePlan.publisher ? ` · Publisher: ${storePlan.publisher}` : ""}
                   </p>
                   <p className="small muted">
-                    Windows performs the removal. This plan expires shortly and can be used once.
+                    Windows performs the removal. This approval is valid for a few minutes and works once.
                   </p>
                 </>
               ) : null}
               {storeError && <Banner tone="danger">{storeError}</Banner>}
             </div>
           )}
+
+          <p className="small muted" style={{ marginTop: 12 }}>{NEXT_STEP[mode]}</p>
 
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
             <Button variant="ghost" onClick={onClose}>
@@ -712,9 +733,7 @@ export function UninstallWizard({
                   else setStep("processes");
                 }}
               >
-                {processes.length === 0 && !processError
-                  ? "Remove with Windows…"
-                  : "Review running processes →"}
+                {primaryActionLabel("store", processes.length > 0, Boolean(processError))}
               </Button>
             ) : mode === "clean_entry" ? (
               brokenPlan ? (
@@ -723,7 +742,7 @@ export function UninstallWizard({
                   loading={cleaning}
                   onClick={handleExecuteCleanEntry}
                 >
-                  Confirm & Clean Entry
+                  Remove the listing now
                 </Button>
               ) : (
                 <Button
@@ -731,7 +750,7 @@ export function UninstallWizard({
                   loading={preparingBrokenPlan}
                   onClick={handlePrepareCleanEntry}
                 >
-                  Review Ghost Entry →
+                  {primaryActionLabel("clean_entry", false, false)}
                 </Button>
               )
             ) : (
@@ -745,7 +764,7 @@ export function UninstallWizard({
                   } else setStep("processes");
                 }}
               >
-                {mode === "standard" && processes.length === 0 && !processError ? "Launch reviewed uninstaller" : "Review running processes →"}
+                {primaryActionLabel(mode, processes.length > 0, Boolean(processError))}
               </Button>
             )}
           </div>
@@ -757,28 +776,28 @@ export function UninstallWizard({
         <div className="stack" style={{ gap: 16 }}>
           <div>
             <h4 style={{ fontSize: 13, marginBottom: 4, color: "var(--text-strong)" }}>
-              Running processes
+              Running programs
             </h4>
             <p style={{ fontSize: 12, color: "var(--text-muted)" }}>
-              Running processes must be closed before removal to prevent locked files. Critical
-              system processes are unconditionally protected.
+              Close these before removal so their files are not locked. Windows system programs
+              cannot be closed here.
             </p>
           </div>
 
           {loadingProcesses ? (
             <div style={{ padding: 24, textAlign: "center", color: "var(--text-muted)" }}>
               <Spinner size={20} />
-              <p style={{ marginTop: 8, fontSize: 12 }}>Scanning for associated processes...</p>
+              <p style={{ marginTop: 8, fontSize: 12 }}>Checking what is running…</p>
             </div>
           ) : processes.length === 0 ? (
             <Banner tone="safe">
-              <span>No active processes found for this application. Safe to proceed.</span>
+              <span>Nothing from this app is running. You can continue.</span>
             </Banner>
           ) : (
             <div className="stack" style={{ gap: 8 }}>
               <Banner tone="caution">
-                <strong>{processes.length} active process(es) detected.</strong> Please terminate
-                them to prevent uninstallation failure or locked files.
+                <strong>{processes.length} running program{processes.length === 1 ? "" : "s"} found.</strong>{" "}
+                Close them so their files are not locked during removal.
               </Banner>
               <BulkSelection label="Application processes" {...processSelection.controls} disabled={terminating} />
               <div
@@ -805,14 +824,14 @@ export function UninstallWizard({
                       {!proc.isCritical && <RowCheckbox label={`${proc.name} (${proc.pid})`}
                         checked={processSelection.checked.has(`${proc.pid}:${proc.creationTime}`)}
                         onToggle={() => processSelection.toggle(proc)} disabled={terminating} />}
-                      <strong>{proc.name}</strong> (PID {proc.pid})
+                      <strong>{proc.name}</strong>
                       {proc.title && (
                         <span style={{ color: "var(--text-muted)", marginLeft: 6 }}>
                           · {proc.title}
                         </span>
                       )}
                     </div>
-                    {proc.isCritical && <Badge tone="danger">Protected System Process</Badge>}
+                    {proc.isCritical && <Badge tone="danger">Windows system program</Badge>}
                   </div>
                 ))}
               </div>
@@ -824,7 +843,7 @@ export function UninstallWizard({
                     checked={terminateForce}
                     onChange={(e) => setTerminateForce(e.target.checked)}
                   />
-                  <span>Force terminate (TerminateProcess)</span>
+                  <span>Close without asking it to save first (only if closing normally fails)</span>
                 </label>
                 <div style={{ display: "flex", gap: 8 }}>
                   <Button
@@ -833,7 +852,7 @@ export function UninstallWizard({
                     onClick={() => loadProcesses(app.id)}
                     disabled={terminating}
                   >
-                    Refresh
+                    Check again
                   </Button>
                   <Button
                     variant="danger"
@@ -842,7 +861,7 @@ export function UninstallWizard({
                     disabled={!processSelection.selected.length}
                     onClick={() => handleTerminateProcesses(terminateForce)}
                   >
-                    Close selected processes
+                    Close selected programs
                   </Button>
                 </div>
               </div>
@@ -875,11 +894,7 @@ export function UninstallWizard({
                 }
               }}
             >
-              {mode === "standard"
-                ? "Launch Safe Uninstaller →"
-                : mode === "store"
-                ? "Remove with Windows →"
-                : "Scan & Force Remove →"}
+              {processStepActionLabel(mode)}
             </Button>
           </div>
         </div>
@@ -890,12 +905,12 @@ export function UninstallWizard({
         <div className="stack" style={{ gap: 16 }}>
           <div>
             <h4 style={{ fontSize: 13, marginBottom: 4, color: "var(--text-strong)" }}>
-              {mode === "store" ? "Removing the Windows package" : "Running the vendor uninstaller"}
+              {mode === "store" ? "Removing with Windows" : "Opening the app's uninstaller"}
             </h4>
             <p style={{ fontSize: 12, color: "var(--text-muted)" }}>
               {mode === "store"
-                ? "Windows Package Manager is removing the package for your Windows account, then Cyron checks the live package inventory. Windows policy may still refuse the request."
-                : "Monitoring the vendor process, then checking the live installed-app inventory. Any separate vendor windows may need time to finish."}
+                ? "Windows is removing the app for this account. Cyron checks that it is gone afterward. Windows can still refuse the request."
+                : "Cyron is watching the app's own uninstaller, then checking whether the app is gone. The app may open its own windows and ask its own questions."}
             </p>
           </div>
 
@@ -911,15 +926,15 @@ export function UninstallWizard({
             >
               <Spinner size={24} />
               <p style={{ marginTop: 12, fontWeight: 600, color: "var(--text-strong)" }}>
-                {mode === "store" ? "Windows is removing the package..." : "Uninstaller is running..."}
+                {mode === "store" ? "Windows is removing the app…" : "The app's uninstaller is running…"}
               </p>
               <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
                 Elapsed time: {elapsedSecs}s
               </p>
               <p style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 8 }}>
                 {mode === "store"
-                  ? "Cyron reports success only after the package disappears from the live inventory."
-                  : "Please complete any prompts inside the vendor uninstaller window."}
+                  ? "Cyron confirms success only after Windows no longer lists the app."
+                  : "Please answer any prompts in the app's own uninstaller window."}
               </p>
             </div>
           ) : uninstallResult ? (
@@ -965,7 +980,7 @@ export function UninstallWizard({
                       handleScanLeftovers();
                     }}
                   >
-                    Review Forced Removal →
+                    {FORCED_FALLBACK_ACTION}
                   </Button>
                 )
               )}
@@ -975,12 +990,12 @@ export function UninstallWizard({
           {uninstallError && (
             <div className="stack" style={{ gap: 8 }}>
               <Banner tone="danger">
-                <strong>Uninstallation Failed:</strong> {uninstallError}
+                <strong>Could not start the app&apos;s uninstaller:</strong> {uninstallError}
               </Banner>
               <p style={{ fontSize: 12, color: "var(--text-muted)" }}>
                 {mode === "store"
                   ? "Windows did not start the package removal. This is not proof the app was removed; refresh and review again, or use Settings → Apps → Installed apps."
-                  : "The uninstaller may be corrupted or missing. You can switch to Forced Removal to clean associated files and registry keys directly."}
+                  : "The app's uninstaller may be corrupted or missing. You can remove its files and settings instead; Cyron shows them for review before anything moves."}
               </p>
               {mode === "store" ? (
                 <Button
@@ -1000,7 +1015,7 @@ export function UninstallWizard({
                     handleScanLeftovers();
                   }}
                 >
-                  Switch to Forced Removal →
+                  {FORCED_FALLBACK_ACTION}
                 </Button>
               )}
             </div>
@@ -1015,7 +1030,7 @@ export function UninstallWizard({
                 loading={scanningLeftovers}
                 onClick={handleScanLeftovers}
               >
-                Scan for Leftovers →
+                Review leftover files →
               </Button>
             </div>
           )}
@@ -1055,7 +1070,7 @@ export function UninstallWizard({
                 {mode === "forced" && (
                   <Banner tone="accent">
                     <span>
-                      Notice: No file residues were detected on disk. You can clean this ghost entry from the Windows Uninstall registry.
+                      No leftover files were found. You can still remove the broken listing.
                     </span>
                   </Banner>
                 )}
@@ -1196,9 +1211,12 @@ export function UninstallWizard({
 
           {mode === "forced" && brokenPlan && (
             <Banner tone="caution">
-              <strong>Review registry entry removal</strong>
-              <p className="mono" style={{ overflowWrap: "anywhere" }}>{brokenPlan.registryKeyPath}</p>
-              <p>Cyron will create a verified .reg backup before deleting this registration. This does not uninstall the application or prove its files were removed.</p>
+              <strong>Review broken listing removal</strong>
+              <p>Cyron will save a backup of the Windows entry first. This does not remove any files or prove the app is gone.</p>
+              <details>
+                <summary>{DRAWER_COPY.technicalDetails}</summary>
+                <p className="mono" style={{ overflowWrap: "anywhere" }}>{brokenPlan.registryKeyPath}</p>
+              </details>
             </Banner>
           )}
           {cleanError && <Banner tone="danger">{cleanError}</Banner>}
@@ -1225,7 +1243,7 @@ export function UninstallWizard({
                   loading={cleaning || preparingBrokenPlan}
                   onClick={brokenPlan ? handleExecuteCleanEntry : handlePrepareCleanEntry}
                 >
-                  {brokenPlan ? "Confirm registry entry removal" : "Review registry entry…"}
+                  {brokenPlan ? "Remove the listing now" : "Review the broken listing…"}
                 </Button>
               )
             ) : (
@@ -1236,7 +1254,7 @@ export function UninstallWizard({
                 disabled={selectedCandidateIds.size === 0}
                 onClick={handleCleanLeftovers}
               >
-                Clean Selected ({selectedCandidateIds.size})
+                Move selected to quarantine ({selectedCandidateIds.size})
               </Button>
             )}
           </div>
@@ -1253,7 +1271,7 @@ export function UninstallWizard({
           }>
             <div>
               <strong style={{ fontSize: 14 }}>
-                {cleanReport ? "Residual cleanup finished" : getUninstallOutcome(uninstallResult?.status ?? "failed").title}
+                {cleanReport ? "Cleanup finished" : getUninstallOutcome(uninstallResult?.status ?? "failed").title}
               </strong>
               <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
                 {cleanReport
@@ -1268,17 +1286,17 @@ export function UninstallWizard({
           {cleanReport && (
             <KeyValue
               items={[
-                { label: "Quarantined Files", value: formatCount(cleanReport.quarantinedFiles) },
-                { label: "Quarantined Space", value: formatBytes(cleanReport.quarantinedBytes) },
+                { label: "Files moved to quarantine", value: formatCount(cleanReport.quarantinedFiles) },
+                { label: "Space in quarantine", value: formatBytes(cleanReport.quarantinedBytes) },
                 {
-                  label: "Deleted Registry Keys",
+                  label: "Windows entries removed",
                   value: formatCount(cleanReport.deletedRegistryKeys),
                 },
                 ...(cleanReport.registryBackupPath
-                  ? [{ label: "Registry Backup File", value: cleanReport.registryBackupPath }]
+                  ? [{ label: "Backup file", value: cleanReport.registryBackupPath }]
                   : []),
                 ...(cleanReport.quarantineDir
-                  ? [{ label: "Quarantine Folder", value: cleanReport.quarantineDir }]
+                  ? [{ label: "Quarantine folder", value: cleanReport.quarantineDir }]
                   : []),
               ]}
             />
@@ -1286,7 +1304,7 @@ export function UninstallWizard({
 
           {cleanReport?.errors && cleanReport.errors.length > 0 && (
             <Banner tone="caution">
-              <strong>Some residual items were skipped or reported errors:</strong>
+              <strong>Some items could not be moved:</strong>
               <div style={{ fontSize: 11, marginTop: 4 }}>
                 {cleanReport.errors.join(" · ")}
               </div>
@@ -1313,8 +1331,9 @@ export function UninstallWizard({
           >
             <IconShield size={16} />
             <span>
-              All quarantined items and registry backups are safely preserved for 7 days in your
-              Activity log and can be restored at any time.
+              Files moved to quarantine and the Windows entry backup are kept in History &amp;
+              Recovery → Recovery.{" "}
+              {QUARANTINE_RESTORE_HINT}
             </span>
           </div>
 
@@ -1326,7 +1345,7 @@ export function UninstallWizard({
                   onClick={() => handleRestoreRegistry(true)}
                   loading={restoringRegistry}
                 >
-                  Overwrite & Restore
+                  Replace and restore
                 </Button>
               ) : (
                 <Button
@@ -1334,7 +1353,7 @@ export function UninstallWizard({
                   onClick={() => handleRestoreRegistry(false)}
                   loading={restoringRegistry}
                 >
-                  Restore Registry Now
+                  Restore Windows entry now
                 </Button>
               )
             )}

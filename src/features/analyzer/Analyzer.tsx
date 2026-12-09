@@ -921,21 +921,21 @@ export function Analyzer({
             )}
 
             <div className="az-summary">
-              <Stat label="Measured" value={formatBytes(result.totalSize)} meta="logical size" />
-              <Stat label="On disk" value={formatBytes(result.totalAllocated)} meta="allocated" />
+              <Stat label="Size" value={formatBytes(result.totalSize)} meta="sum of file sizes" />
+              <Stat label="On disk" value={formatBytes(result.totalAllocated)} meta="space actually used" />
               <Stat label="Files" value={formatCount(result.fileCount)} />
               <Stat label="Folders" value={formatCount(result.dirCount)} />
               <Stat
-                label="Hard links"
+                label="Linked files"
                 value={formatCount(result.dedupedFiles)}
-                meta="bytes counted once"
+                meta="counted once"
               />
               <Stat
-                label="Reparse points"
+                label="Links skipped"
                 value={formatCount(result.skippedReparse)}
-                meta="junctions not followed"
+                meta="junctions and symlinks"
               />
-              <Stat label="Took" value={formatDuration(result.elapsedMs)} meta="wall clock" />
+              <Stat label="Scan time" value={formatDuration(result.elapsedMs)} meta="elapsed" />
             </div>
 
             <p className="az-scan-note">
@@ -944,7 +944,7 @@ export function Analyzer({
                 : "Hidden and system files skipped"}
               {appliedOptions.exclusions > 0 &&
                 ` · ${formatCount(appliedOptions.exclusions)} exclusion${appliedOptions.exclusions === 1 ? "" : "s"} applied`}
-              {" · "}logical size and allocated size are reported separately.
+              {" · "}Size is the sum of file sizes; on disk is the space Windows actually uses.
             </p>
 
             {Object.keys(scannedRoots).length > 1 && (

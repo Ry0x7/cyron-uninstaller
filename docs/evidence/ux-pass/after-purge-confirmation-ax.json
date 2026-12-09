@@ -1,0 +1,8 @@
+[
+  {
+    "role": "alertdialog",
+    "name": "Confirm permanent deletion",
+    "description": "Permanently delete the batch from 2 Dec 2026 (21 files, 150 KB)? 21 files (150 KB) will be unrecoverable. Cancel Delete permanently",
+    "focused": true
+  }
+]

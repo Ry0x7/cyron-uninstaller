@@ -63,6 +63,23 @@
   min-width: 860px;
 }
 
+/* The action column is measured from its widest button. The cap lets an
+   unusually long or translated label wrap inside the cell instead of forcing
+   the table past the panel. */
+.un-grid .un-action-button {
+  width: max-content;
+  max-width: 30vw;
+  height: auto;
+  min-height: 28px;
+  padding-block: 4px;
+  white-space: normal;
+}
+
+.un-action-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .un-th--sortable {
   cursor: pointer;
   user-select: none;
@@ -499,6 +516,25 @@
      still shows version and install date for the selected application. */
   .un-grid {
     min-width: 0;
+  }
+
+  /* Rebalance the remaining columns to fill the width freed by the hidden
+     version and install-date columns, so the measured action column keeps its
+     exact width instead of absorbing the leftover space. */
+  .un-grid col:nth-child(2) {
+    width: 30.73% !important;
+  }
+
+  .un-grid col:nth-child(3) {
+    width: 21.27% !important;
+  }
+
+  .un-grid col:nth-child(6) {
+    width: 11.82% !important;
+  }
+
+  .un-grid col:nth-child(7) {
+    width: 14.18% !important;
   }
 
   .un-grid col.un-col-version,

@@ -1696,6 +1696,12 @@ button {
   outline: none;
 }
 
+.confirm-warning:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
 .drawer:focus-visible,
 .modal:focus-visible {
   outline: none;

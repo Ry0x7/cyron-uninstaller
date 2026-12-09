@@ -30,6 +30,38 @@ jobs:
       - run: npm run landing:check
       - run: npm run build
 
+  # The action-column guard needs a real layout engine; jsdom cannot measure
+  # whether a button stays inside its cell. This job runs only that journey
+  # through the same WebView2 harness developers use.
+  #
+  # Report-only until a hosted run proves WebView2 and tauri-driver are available.
+  # A red job here is a signal to inspect the environment before calling it a
+  # product regression; it must not block main on infrastructure that has never
+  # been exercised on a GitHub runner.
+  desktop-layout:
+    name: Desktop layout (action column containment, report only)
+    continue-on-error: true
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+      - run: npm run build:desktop
+      - name: Action button stays inside its cell
+        run: npm run test:desktop -- --spec tests/desktop/02-secondary.spec.mjs
+        env:
+          CYRON_E2E_GREP: "action column"
+          CYRON_E2E_EVIDENCE_DIR: test-results/desktop/action-column
+
   rust:
     name: Rust core (tests)
     runs-on: windows-latest

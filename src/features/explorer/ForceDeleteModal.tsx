@@ -4,6 +4,7 @@ import { useBulkSelection } from "../../lib/listView";
 import { api, errorMessage } from "../../lib/api";
 import { displayPath, formatBytes, formatCount } from "../../lib/format";
 import type { ForceDeletePlanPreview, ForceDeleteResult } from "../../lib/types";
+import { ConfirmWarning } from "../../components/ConfirmWarning";
 import { Badge, Banner, Button, Modal, Spinner } from "../../components/ui";
 import { IconRefresh, IconShield, IconTrash } from "../../components/Icons";
 import "./explorerModals.css";
@@ -359,7 +360,7 @@ export function ForceDeleteModal({
               <span>
                 <strong>Move to quarantine</strong>
                 <span className="exp-mode-detail">
-                  Recoverable for seven days from History &amp; Recovery. Recommended.
+                  Recoverable from History &amp; Recovery. Recommended.
                 </span>
               </span>
             </label>
@@ -385,20 +386,22 @@ export function ForceDeleteModal({
           </fieldset>
 
           {mode === "permanent" && (
-            <label className="exp-checkbox-label">
-              <input
-                type="checkbox"
-                checked={confirmPermanent}
-                onChange={(event) => setConfirmPermanent(event.target.checked)}
-              />
-              <span>
-                I understand this permanently deletes{" "}
-                {inspection.isDirectory
-                  ? `${formatCount(inspection.fileCount)} files in this folder`
-                  : "this file"}{" "}
-                without recovery.
-              </span>
-            </label>
+            <ConfirmWarning shape="alert" label="Permanent deletion warning">
+              <label className="exp-checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={confirmPermanent}
+                  onChange={(event) => setConfirmPermanent(event.target.checked)}
+                />
+                <span>
+                  I understand this permanently deletes{" "}
+                  {inspection.isDirectory
+                    ? `${formatCount(inspection.fileCount)} files in this folder`
+                    : "this file"}{" "}
+                  without recovery.
+                </span>
+              </label>
+            </ConfirmWarning>
           )}
 
           {executionError && (

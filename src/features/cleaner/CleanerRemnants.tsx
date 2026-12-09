@@ -408,7 +408,7 @@ export function CleanerRemnants({
             <div className="cl-remnants__summary">
               <strong>{review.report.appName}</strong>
               <span>{review.report.candidates.length} candidates · {formatBytes(review.report.totalSize)}</span>
-              <span>Review expires {formatDateTime(review.report.expiresAt)}</span>
+              <span>Review valid until {formatDateTime(review.report.expiresAt)}</span>
             </div>
             {review.report.candidates.length === 0 ? (
               <p className="cl-muted">

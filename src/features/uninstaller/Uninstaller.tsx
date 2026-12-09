@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, errorMessage, invalidateInstalledApps, loadInstalledApps } from "../../lib/api";
 import {
@@ -41,6 +41,13 @@ import {
 import { AppDrawer } from "./AppDrawer";
 import { batchEligibility } from "./batchEligibility";
 import { UninstallWizard, type UninstallMode } from "./UninstallWizard";
+import {
+  appActionLabel,
+  appActionMode,
+  appActionTitle,
+  removalActionsForApp,
+  wizardModeForApp,
+} from "./uninstallCopy";
 import "./uninstaller.css";
 
 type ScopeFilter = "all" | "machine" | "user";
@@ -122,7 +129,7 @@ export function Uninstaller({
 
   const openWizard = (app: InstalledApp, initialMode?: UninstallMode) => {
     setWizardApp(app);
-    setWizardInitialMode(initialMode);
+    setWizardInitialMode(wizardModeForApp(app, initialMode));
   };
 
   // Batch selection state
@@ -138,6 +145,9 @@ export function Uninstaller({
   const [batchReport, setBatchReport] = useState<BatchUninstallReport | null>(null);
   const [batchError, setBatchError] = useState<string | null>(null);
   const rowMenu = useContextMenu<InstalledApp>();
+  const tableRef = useRef<HTMLTableElement>(null);
+  const widestAction = useRef(0);
+  const lastViewportWidth = useRef(0);
 
   const apps = inventory.data?.apps ?? [];
   const warnings = [...new Set(inventory.data?.warnings ?? [])];
@@ -225,6 +235,48 @@ export function Uninstaller({
       }
     });
   }, [apps, debouncedQuery, scope, sourceFilter, sort, sortDirection]);
+
+  // The action column follows the widest rendered action. Buttons measure their
+  // own natural width (up to the wrap limit), so a new or translated label is
+  // accounted for without reserving a guessed column width in the markup.
+  useLayoutEffect(() => {
+    const table = tableRef.current;
+    if (!table) return;
+
+    const measure = () => {
+      const cell = table.querySelector<HTMLElement>(".un-action-cell");
+      const buttons = table.querySelectorAll<HTMLElement>(".un-action-button");
+      if (!cell || buttons.length === 0) return;
+
+      // A viewport change can tighten or relax the button's wrap cap. Re-measure
+      // from scratch there, while keeping the widest label stable across filters.
+      if (window.innerWidth !== lastViewportWidth.current) {
+        lastViewportWidth.current = window.innerWidth;
+        widestAction.current = 0;
+      }
+
+      const style = getComputedStyle(cell);
+      const horizontalPadding =
+        parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+      let widest = 0;
+      for (const button of buttons) {
+        widest = Math.max(widest, button.getBoundingClientRect().width);
+      }
+      if (widest === 0) return;
+
+      const width = Math.ceil(widest + horizontalPadding + 1);
+      if (width <= widestAction.current) return;
+      widestAction.current = width;
+      table.style.setProperty("--un-action-width", `${width}px`);
+    };
+
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+
+    const observer = new ResizeObserver(measure);
+    table.querySelectorAll(".un-action-button").forEach((button) => observer.observe(button));
+    return () => observer.disconnect();
+  }, [visible]);
 
   const loading = inventory.status === "loading" && apps.length === 0;
 
@@ -363,7 +415,7 @@ export function Uninstaller({
     <>
       <ViewHeader
         title="Applications"
-        description="See what is installed, find an app by its window, or remove it with a reviewed plan. Files stay recoverable until you purge them."
+        description="See what is installed, find an app by its window, or remove it. Nothing moves until you review it."
         actions={
           <>
             <Button variant="primary" icon={<IconWindow size={15} />} onClick={onFindWindow}>
@@ -411,9 +463,7 @@ export function Uninstaller({
         >
           <div className="un-inline-note">
             <IconShield size={14} />
-            <span>
-              Uninstalling runs the vendor's own command. Leftovers are previewed first and moved to
-              a 7-day quarantine — never deleted silently.
+            <span>            Removing an app runs its own uninstaller. Leftover files are shown first and move to a holding area you can restore — never deleted silently.
             </span>
           </div>
           <div className="un-toolbar">
@@ -508,7 +558,7 @@ export function Uninstaller({
             />
           ) : (
             <div className="table-wrap un-table">
-              <table className="table un-grid">
+              <table className="table un-grid" ref={tableRef}>
                 <colgroup>
                   <col style={{ width: "36px" }} />
                   <col style={{ width: "26%" }} />
@@ -517,7 +567,7 @@ export function Uninstaller({
                   <col className="un-col-installed" style={{ width: "11%" }} />
                   <col style={{ width: "10%" }} />
                   <col style={{ width: "12%" }} />
-                  <col style={{ width: "110px" }} />
+                  <col style={{ width: "var(--un-action-width, auto)" }} />
                 </colgroup>
                 <thead>
                   <tr>
@@ -687,26 +737,20 @@ export function Uninstaller({
                           <span className="un-arch">{app.architecture === "x64" ? "64-bit" : app.architecture === "x86" ? "32-bit" : ""}</span>
                         </div>
                       </td>
-                      <td style={{ textAlign: "right", paddingRight: 10 }}>
+                      <td className="un-action-cell" style={{ textAlign: "right", paddingRight: 10 }}>
                         <Button
+                          className="un-action-button"
                           size="sm"
                           variant={app.source === "store" || app.uninstallSupport === "missing" ? "secondary" : "danger"}
                           icon={<IconTrash size={12} />}
                           disabled={app.isProtected}
-                          title={
-                            app.source === "store"
-                              ? "Ask Windows Package Manager to remove this package for the current user. Windows may refuse or require Settings."
-                              : app.uninstallSupport === "missing"
-                              ? "Clean Broken Registration Entry"
-                              : "Safe Vendor Uninstall with Residual Scan"
-                          }
+                          title={appActionTitle(app)}
                           onClick={(e) => {
                             e.stopPropagation();
-                            if (app.source === "store") openWizard(app, "store");
-                            else openWizard(app, app.uninstallSupport === "missing" ? "forced" : "standard");
+                            openWizard(app, appActionMode(app));
                           }}
                         >
-                          {app.source === "store" ? "Remove" : app.uninstallSupport === "missing" ? "Clean" : "Uninstall"}
+                          <span className="un-action-label">{appActionLabel(app)}</span>
                         </Button>
                       </td>
                     </tr>
@@ -726,27 +770,12 @@ export function Uninstaller({
                 const app = rowMenu.menu.target;
                 return menuGroups(
                   [
-                    app.source === "store"
-                      ? { label: "Remove Store app…", onSelect: () => openWizard(app, "store") }
-                      : app.uninstallSupport === "missing"
-                        ? {
-                            label: "Clean Broken Entry",
-                            icon: <IconTrash size={14} />,
-                            danger: true,
-                            onSelect: () => openWizard(app, "forced"),
-                          }
-                        : {
-                            label: "Safe Uninstall",
-                            icon: <IconTrash size={14} />,
-                            danger: true,
-                            onSelect: () => openWizard(app, "standard"),
-                          },
-                    app.source !== "store" &&
-                      app.uninstallSupport !== "missing" && {
-                        label: "Forced Removal",
-                        icon: <IconTrash size={14} />,
-                        onSelect: () => openWizard(app, "forced"),
-                      },
+                    ...removalActionsForApp(app).map((action) => ({
+                      label: action.label,
+                      icon: <IconTrash size={14} />,
+                      danger: action.variant === "danger",
+                      onSelect: () => openWizard(app, action.mode),
+                    })),
                     { label: "Inspect Details", icon: <IconApps size={14} />, onSelect: () => setSelected(app) },
                   ],
                   [
@@ -790,8 +819,8 @@ export function Uninstaller({
 
         {visible.length > 0 && (
           <p className="un-footnote">
-            <IconShield size={13} /> Sizes are installer estimates from the registry. Open an
-            application to measure its install folder for real and manage processes or leftovers.
+            <IconShield size={13} /> Sizes are what each installer reported. Open an application
+            to check its real folder size or review leftover files.
           </p>
         )}
       </div>
@@ -891,7 +920,7 @@ export function Uninstaller({
                 <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
                   <span className="un-plan-label">Queued applications ({batchPlan.items.length})</span>
                   <span className="mono" style={{ fontSize: 11, color: "var(--text-faint)" }}>
-                    Plan expires {formatDateTime(batchPlan.expiresAt)}
+                    Approval valid until {formatDateTime(batchPlan.expiresAt)}
                   </span>
                 </div>
                 <div className="un-batch-queue">

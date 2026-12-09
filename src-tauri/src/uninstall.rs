@@ -491,7 +491,7 @@ pub fn batch_uninstall_command<'a>(
         }
         "portable" => {
             return Err(
-                "Portable applications have no registered uninstaller. Use Forced Removal from the application row."
+                "Portable applications have no registered uninstaller. Use Remove files and settings from the application row."
                     .into(),
             )
         }
@@ -502,12 +502,12 @@ pub fn batch_uninstall_command<'a>(
         "store_managed" => return Err("Store-managed packages must be removed individually.".into()),
         "manual_only" => {
             return Err(
-                "No uninstaller is registered. Use Forced Removal from the application row.".into(),
+                "No uninstaller is registered. Use Remove files and settings from the application row.".into(),
             )
         }
         "missing" => {
             return Err(
-                "No uninstaller is registered. Use the broken-registration cleanup.".into(),
+                "No uninstaller is registered. Use Remove listing from the application row.".into(),
             )
         }
         "silent_only" if !quiet => {
@@ -939,7 +939,10 @@ mod tests {
         let error = create_batch_uninstall_plan(&[registered, missing], false)
             .expect_err("a mixed batch must not produce a partial plan");
         assert!(error.contains("missing.exe"), "unexpected error: {error}");
-        assert!(error.contains("broken-registration cleanup"), "unexpected error: {error}");
+        assert!(
+            error.contains("Remove listing from the application row"),
+            "unexpected error: {error}"
+        );
     }
 
     #[test]

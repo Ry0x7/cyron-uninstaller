@@ -65,13 +65,13 @@ describe("batch uninstall eligibility", () => {
       uninstallString: null,
     });
     expect(batchEligibility(portable, true).selectable).toBe(false);
-    expect(batchEligibility(portable, true).reason).toContain("Forced Removal");
+    expect(batchEligibility(portable, true).reason).toContain("Remove without the app's uninstaller");
   });
 
   it("rejects broken registrations with no command", () => {
     const broken = withSupport("missing", { uninstallString: null });
     expect(batchEligibility(broken, true).selectable).toBe(false);
-    expect(batchEligibility(broken, true).reason).toContain("broken-registration");
+    expect(batchEligibility(broken, true).reason).toContain("Remove listing");
   });
 
   it("rejects Store packages and protected apps", () => {

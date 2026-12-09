@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { ConfirmWarning } from "../../components/ConfirmWarning";
 import { Banner, Button, Drawer, KeyValue, ProgressBar } from "../../components/ui";
 import { api, errorMessage, invalidateCaches } from "../../lib/api";
 import { displayPath, formatBytes, formatCount, formatDateTime, friendlyError, plural } from "../../lib/format";
@@ -102,10 +103,14 @@ export function AnalyzerActions({ selected, paths, onSelectionChange, onChanged,
         Add selected item
       </Button>}
       <span aria-live="polite">{formatCount(paths.size)} selected</span>
-      <Button size="sm" disabled={disabled || !paths.size || busy || running} onClick={() => void review("recycle")}>Move to Recycle Bin…</Button>
-      <Button size="sm" variant="danger" disabled={disabled || !paths.size || busy || running} onClick={() => void review("permanent")}>Permanently delete…</Button>
+      <Button size="sm" disabled={disabled || !paths.size || busy || running}
+        title="Moves the selected items to the Windows Recycle Bin. You can restore them there until it is emptied."
+        onClick={() => void review("recycle")}>Move to Recycle Bin…</Button>
+      <Button size="sm" variant="danger" disabled={disabled || !paths.size || busy || running}
+        title="Permanently deletes the selected items. This cannot be undone and does not use the Recycle Bin."
+        onClick={() => void review("permanent")}>Delete permanently…</Button>
       {paths.size > 0 && <Button size="sm" variant="ghost" disabled={busy || running} onClick={() => onSelectionChange(new Set())}>Clear selection</Button>}
-      <p className="small muted">{selected !== undefined && "Select an item in the treemap, then add it. "}Folders include their contents.</p>
+      <p className="small muted">{selected !== undefined && "Select an item in the treemap, then add it. "}Folders include their contents. Recycle Bin moves can be undone from Windows. Permanent deletion cannot be undone.</p>
       {paths.size > 0 && <details><summary>Review selected paths</summary><ul>{[...paths].map((path) => <li key={path}><span className="mono">{displayPath(path)}</span>{" "}<Button size="sm" variant="ghost" disabled={busy || running} aria-label={`Exclude ${displayPath(path)}`} onClick={() => {
         const next = new Set(paths);
         next.delete(path);
@@ -115,18 +120,24 @@ export function AnalyzerActions({ selected, paths, onSelectionChange, onChanged,
     <Drawer open={open} title={report ? "Filesystem results" : operation === "permanent" ? "Review permanent deletion" : "Review Recycle Bin move"}
       onClose={() => { if (!running) { generation.current += 1; setOpen(false); } }}
       footer={running ? <Button onClick={() => void cancel()} disabled={cancelling}>{cancelling ? "Stopping safely…" : "Cancel remaining items"}</Button> : <>
-        {preview && <Button variant={preview.operation === "permanent" ? "danger" : "primary"} disabled={!confirmed || busy} onClick={() => void execute()}>{preview.operation === "permanent" ? "Permanently delete" : "Move to Recycle Bin"}</Button>}
+        {preview && <Button variant={preview.operation === "permanent" ? "danger" : "primary"} disabled={!confirmed || busy} onClick={() => void execute()}>{preview.operation === "permanent" ? "Delete permanently" : "Move to Recycle Bin"}</Button>}
         <Button variant="ghost" onClick={() => { generation.current += 1; setOpen(false); }}>Close</Button>
       </>}>
       {busy && <ProgressBar label="Inspecting selected paths" />}
       {error && <Banner tone="danger">{error}</Banner>}
       {preview && !running && <div className="stack">
-        <Banner tone="caution">{preview.operation === "permanent" ? "Cyron cannot restore permanently deleted data. This bypasses quarantine and the Recycle Bin." : "Windows manages recovery from the Recycle Bin. Recycling does not free disk space until the bin is emptied. If recycling is unavailable, Cyron reports the failure and does not permanently delete instead."}</Banner>
+        {preview.operation === "permanent" ? (
+          <ConfirmWarning shape="alert" label="Permanent deletion warning">
+            <Banner tone="caution">Cyron cannot restore permanently deleted data. This bypasses quarantine and the Recycle Bin.</Banner>
+          </ConfirmWarning>
+        ) : (
+          <Banner tone="caution">Windows manages recovery from the Recycle Bin. Recycling does not free disk space until the bin is emptied. If recycling is unavailable, Cyron reports the failure and does not permanently delete instead.</Banner>
+        )}
         <KeyValue items={[
           { label: "Operation", value: preview.operation === "permanent" ? "Permanent deletion" : "Move to Recycle Bin" },
           { label: "Affected items", value: `${plural(preview.totalFiles, "file")} · ${plural(preview.totalDirs, "folder")}` },
           { label: "Estimated logical size", value: formatBytes(preview.totalBytes) },
-          { label: "Review expires", value: formatDateTime(preview.expiresAt) },
+          { label: "Review valid until", value: formatDateTime(preview.expiresAt) },
         ]} />
         <ul>{preview.targets.map((target) => <li key={target.path}><p className="mono az-action-path">{displayPath(target.path)}</p><span className="small">{formatBytes(target.bytes)} · {plural(target.files, "file")} · {plural(target.dirs, "folder")}</span></li>)}</ul>
         {preview.warnings.map((warning) => <Banner key={warning} tone="caution">{friendlyError(warning)}</Banner>)}

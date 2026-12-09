@@ -1,4 +1,5 @@
 import type { InstalledApp } from "../../lib/types";
+import { MODE_TITLE } from "./uninstallCopy";
 
 export interface BatchEligibility {
   selectable: boolean;
@@ -24,13 +25,13 @@ export function batchEligibility(app: InstalledApp, quiet: boolean): BatchEligib
   if (app.source === "portable" || app.uninstallSupport === "manual_only") {
     return {
       selectable: false,
-      reason: "No uninstaller is registered. Use Forced Removal from the application row.",
+      reason: `No uninstaller is registered. Open the app and choose "${MODE_TITLE.forced}".`,
     };
   }
   if (app.uninstallSupport === "missing") {
     return {
       selectable: false,
-      reason: "No uninstaller is registered. Use the broken-registration cleanup.",
+      reason: "No uninstaller is registered. Use Remove listing from the app row.",
     };
   }
   if (app.uninstallSupport === "silent_only" && !quiet) {
@@ -43,7 +44,7 @@ export function batchEligibility(app: InstalledApp, quiet: boolean): BatchEligib
     ? app.quietUninstallString ?? app.uninstallString
     : app.uninstallString;
   if (!command || command.trim() === "") {
-    return { selectable: false, reason: "No uninstall command was recorded." };
+    return { selectable: false, reason: "No removal command was recorded." };
   }
   return { selectable: true, reason: null };
 }

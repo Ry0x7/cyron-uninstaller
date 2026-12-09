@@ -1565,7 +1565,7 @@ pub fn execute_force_delete(
             quarantine_batch_id: Some(batch_id),
             message: if success {
                 format!(
-                    "Successfully quarantined '{}' (restorable for 7 days in Cleaner Quarantine).",
+                    "Successfully quarantined '{}' (restorable from Cleaner Quarantine).",
                     target_name
                 )
             } else {

@@ -49,6 +49,7 @@ import {
   truncateMiddle,
 } from "../../lib/format";
 import { sortRows, toggleShownRows, useBulkSelection, useListPrefs, type SortDir, type SortValue } from "../../lib/listView";
+import { QUARANTINE_DELETE_WARNING, QUARANTINE_RESTORE_HINT } from "../../lib/quarantineCopy";
 import { useSettings } from "../../lib/settings";
 import type {
   CacheInventory,
@@ -449,8 +450,8 @@ export function DeveloperStorage({
             </div>
             <p className="small muted cl-dev-note">
               “On disk” is the allocated size of selected artifact folders. Cleanup moves files into Cyron's
-              quarantine; physical space is freed only when you purge that batch. Restore is available for
-              seven days and never overwrites existing files.
+              quarantine; physical space is freed only when you delete that batch. {QUARANTINE_RESTORE_HINT}{" "}
+              Restoring never overwrites existing files.
             </p>
           </Panel>
 
@@ -882,8 +883,8 @@ export function DeveloperStorage({
             )}
             <Banner tone="safe">
               <strong>{formatBytes(preview.bytes)}</strong> in{" "}
-              <strong>{plural(preview.fileCount, "file")}</strong> will move to quarantine. Files can be
-              restored; purging is permanent.
+              <strong>{plural(preview.fileCount, "file")}</strong> will move to quarantine.{" "}
+              {QUARANTINE_RESTORE_HINT} {QUARANTINE_DELETE_WARNING}
             </Banner>
             <div className="cl-dev-preview__targets">
               {preview.targets.map((target) => (
@@ -935,7 +936,7 @@ export function DeveloperStorage({
               <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
               <span>
                 I understand these files move to Cyron's quarantine, not the Recycle Bin. I can restore them
-                from History & Recovery; purging is permanent.
+                from History & Recovery until I delete the batch; deleting it is permanent.
               </span>
             </label>
           </div>

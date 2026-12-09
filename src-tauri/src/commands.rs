@@ -2701,7 +2701,7 @@ pub async fn execute_force_delete_plan(
     .await??;
     let detail_text = if result.mode == "quarantine" {
         format!(
-            "Quarantined {} ({}) · restorable for 7 days",
+            "Quarantined {} ({}) · restorable from History & Recovery",
             target_name,
             human_bytes(result.freed_bytes)
         )

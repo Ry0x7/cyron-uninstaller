@@ -32,10 +32,10 @@ The Applications destination provides transparent management of all desktop soft
   - Safe 2-step cleanup: prepares an expiring plan (`BrokenEntryPlan`) bound to a SHA-256 fingerprint of live registry metadata.
   - Re-reads and re-verifies live metadata and broken qualification immediately before deletion. Altered, tampered, or recovered entries are refused.
   - Generates an automatic multi-type `.reg` backup in quarantine with a crash-consistent recovery journal and manifest.
-  - Provides instant in-app registry restoration ("Restore Registry Now" button in the wizard) and discoverable quarantine recovery. Protected Windows components are strictly refused.
+  - Provides instant in-app restore of the Windows entry ("Restore Windows entry now" button in the wizard) and discoverable quarantine recovery. Protected Windows components are strictly refused.
 - **Source Filtering & Badges**: Filter easily between `All`, `Win32`, `Store`, `Steam`, `Portable`, and `Broken` records.
 - **Application Search & Filtering**: Filter by publisher, name, or installation scope (machine-wide vs per-user).
-- **Size Measurement**: Because many installers record inaccurate or missing sizes, use the **Measure folder** action to calculate exact on-disk byte totals.
+- **Size Measurement**: Because many installers record inaccurate or missing sizes, use the **Check folder size** action to calculate exact on-disk byte totals.
 - **Process Manager**:
   - Automatically identifies active processes whose executable files reside inside the application's installation folder.
   - Strictly protects critical Windows operating system processes (`csrss.exe`, `explorer.exe`, `services.exe`, `dwm.exe`, etc.).
@@ -147,7 +147,7 @@ Open **Settings** from the sidebar footer.
     - **Files & Folders**: "Force Delete with Cyron" and "Find Locking Processes with Cyron".
     - **Executables (`.exe`)**: "Kill Running Process with Cyron".
   - **Review Dialogs**: All actions open a dedicated Cyron review modal; operations are never executed directly from shell arguments.
-  - **Force Delete**: Analyzes target attributes, validates canonical path safety against Windows/boot/system roots, queries active file locks via Windows Restart Manager (`rstrtmgr.dll`), and routes deleted items through a 7-day recoverable quarantine batch by default. Permanent deletion requires explicit multi-step confirmation.
+  - **Force Delete**: Analyzes target attributes, validates canonical path safety against Windows/boot/system roots, queries active file locks via Windows Restart Manager (`rstrtmgr.dll`), and routes deleted items through a recoverable quarantine batch by default; files stay there until you restore or delete the batch. Permanent deletion requires explicit multi-step confirmation.
   - **Find Locking Processes**: Queries Restart Manager for all processes currently holding open handles on the selected file or directory. Offers graceful window closure (`WM_CLOSE`) and verified force termination with PID creation-time checks.
   - **Kill Running Process**: Matches running processes against the clicked executable's canonical path, displaying PID, creation time, and window title. Never terminates by filename alone, and unconditionally protects critical Windows system processes.
   - **Independent Settings Toggles**: Separate controls for Standard and Advanced verbs with live HKCU status indicators and one-click Repair actions.
@@ -174,7 +174,7 @@ Hunter Mode allows you to identify, inspect, terminate, or uninstall any visible
 - **Verified Actions**:
   - **Process Termination**: Terminates targeted processes with verified PID, image path, and creation time checks immediately before termination, backed by an explicit confirmation dialog.
   - **Uninstall**: For registered software, opens the standard Uninstaller wizard with process closure and leftover detection.
-  - **Forced Removal**: For unregistered executables, registers a backend-verified app snapshot and opens review-first residual inspection while protecting Windows system roots.
+  - **Remove without the app's uninstaller**: For unregistered executables, registers a backend-verified app snapshot and opens review-first residual inspection while protecting Windows system roots.
 
 ---
 
@@ -271,7 +271,7 @@ Use the toolbar on results lists to search, sort and filter. The count shows how
 
 ## Reviewed Analyzer actions and Cleaner scope
 
-In **Storage & Cleanup → Disk space**, open **Files** and use the checkboxes or **Select all shown**. You can also check rows in the folder tree and Largest list, or use **Add selected item** in the treemap. A plan takes up to 64 paths, and a selected folder includes its contents. **Move to Recycle Bin…** and **Permanently delete…** open separate reviews showing the exact paths, item counts and estimated logical bytes. Permanent deletion bypasses quarantine. Windows frees space from recycled files when it empties the Recycle Bin. Cancel stops the remaining work between items. The Analyzer refreshes after the operation.
+In **Storage & Cleanup → Disk space**, open **Files** and use the checkboxes or **Select all shown**. You can also check rows in the folder tree and Largest list, or use **Add selected item** in the treemap. A plan takes up to 64 paths, and a selected folder includes its contents. **Move to Recycle Bin…** and **Delete permanently…** open separate reviews showing the exact paths, item counts and estimated logical bytes. Permanent deletion bypasses quarantine. Windows frees space from recycled files when it empties the Recycle Bin. Cancel stops the remaining work between items. The Analyzer refreshes after the operation.
 
 **Settings → Safety → Administrator mode** restarts Cyron when you approve Windows UAC. Use this session for fast NTFS scans or actions that need administrator access. Turn the switch off to restart with standard privileges. The setting applies only to the running session, and you must finish any active cleanup or trace before switching.
 
