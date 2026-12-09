@@ -1,8 +1,10 @@
 [package]
 name = "cyron"
-version = "0.2.9"
+version = "0.2.10"
 description = "Windows Application Uninstaller, Disk Analyzer & Cleaner"
 authors = ["Chryypt"]
+homepage = "https://ry0x7.github.io/cyron-uninstaller/"
+repository = "https://github.com/Ry0x7/cyron-uninstaller"
 license-file = "../LICENSE"
 edition = "2021"
 rust-version = "1.77"

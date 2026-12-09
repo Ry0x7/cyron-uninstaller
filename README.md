@@ -4,9 +4,9 @@ Cyron is a Windows desktop app for uninstalling software, finding what takes up 
 
 ## Download for Windows
 
-**[Download Cyron 0.2.6 for Windows](https://github.com/Ry0x7/cyron-uninstaller/releases/tag/v0.2.6)**
+**[Download Cyron 0.2.10 for Windows](https://github.com/Ry0x7/cyron-uninstaller/releases/tag/v0.2.10)**
 
-Cyron 0.2.6 is the current stable release. The Windows binaries are unsigned. Choose the `x64-setup.exe` asset for a per-user install and verify it against the release's `SHA256SUMS.txt`. Windows may show an unknown-publisher warning. [Release notes](docs/RELEASE_NOTES_v0.2.6.md)
+Cyron 0.2.10 is the current stable release. The Windows binaries are unsigned. Choose the `x64-setup.exe` asset for a per-user install and verify it against the release's `SHA256SUMS.txt`. Windows may show an unknown-publisher warning. [Release notes](docs/RELEASE_NOTES_v0.2.10.md)
 
 Cyron targets Windows 10 (1809 or later) and Windows 11 on x64 and uses the Microsoft Edge WebView2 Runtime.
 
@@ -28,7 +28,7 @@ Open **Performance → Monitor** for a Task Manager-style view. The resource rai
 |---|---|
 | ![One CPU chart per logical processor](docs/screenshots/performance-cores-dark.png) | ![Memory usage chart and composition bar](docs/screenshots/performance-memory.png) |
 
-**Performance → Processes** groups every running process into Apps, Background processes and Windows processes. Sort any column, search by name, PID or path, and open a process's file location. Busy cells are tinted so the heaviest process stands out. There is no end-task button here: diagnostics stay read-only. **Startup** and **Diagnose** keep the startup manager, 20-second spike capture, kernel and driver evidence and baselines.
+**Performance → Processes** groups every running process into Apps, Background processes and Windows processes. Sort any column, search by name, PID or path, open a process's file location, or stop a stuck process through the reviewed **End task** flow (graceful close first, critical Windows processes protected). **Hardware** adds a read-only CPU, BIOS, SMBIOS memory and per-core clock sheet, while **Startup** and **Diagnose** keep the startup manager, 20-second spike capture, kernel and driver evidence and baselines.
 
 ![Cyron Processes tab grouping apps, background and Windows processes with heat-tinted columns](docs/screenshots/performance-processes.png)
 
@@ -84,7 +84,7 @@ Elevated tracing and some real-world uninstall paths still have open verificatio
 
 - [User guide](docs/USER_GUIDE.md) for walkthroughs, including Explorer integration.
 - [Contributing](CONTRIBUTING.md) and [Build and signing](docs/BUILD_AND_SIGNING.md) for development and packaging.
-- [Architecture](docs/ARCHITECTURE.md), [Security](docs/SECURITY.md) and [Desktop design](docs/DESIGN.md) for implementation details.
+- [Architecture](docs/ARCHITECTURE.md), [Security](docs/SECURITY.md), [Local MCP interface](docs/MCP.md) and [Desktop design](docs/DESIGN.md) for implementation details.
 - [Project website](landing/index.html) is a standalone page in `landing/`; `npm run landing:check` validates it.
 - [Roadmap](ROADMAP.md), [Engineering handoff](HANDOFF.md) and [Verification gates](GATES.md) for project status.
 - [Release checklist](docs/RELEASE_CHECKLIST.md) and [Evidence index](docs/evidence/README.md) for verification records.

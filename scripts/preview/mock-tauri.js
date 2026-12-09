@@ -973,7 +973,8 @@
     unregisterCallback: () => undefined,
     convertFileSrc: (path) => path,
     invoke: async (command, args) => {
-      if (command === "plugin:app|version") return "0.2.4";
+      if (command === "plugin:app|version")
+        return window.__CYRON_PREVIEW_VERSION__ || "0.2.10";
       if (command.startsWith("plugin:"))
         return command.endsWith("|listen") ? callbackId++ : null;
       const handler = handlers[command];

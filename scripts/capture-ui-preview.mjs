@@ -15,7 +15,7 @@
  * Needs Playwright with Chromium (`npx playwright install chromium`).
  */
 import { spawn } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,6 +35,9 @@ const only = option("only", "");
 const themes = option("themes", "").split(",").filter(Boolean);
 const port = Number(option("port", "1427"));
 const mock = path.join(root, "scripts", "preview", "mock-tauri.js");
+const appVersion = JSON.parse(
+  readFileSync(path.join(root, "package.json"), "utf8"),
+).version;
 
 /**
  * Each shot: a theme, a viewport height and the steps that reach the view.
@@ -152,6 +155,7 @@ function startVite() {
       "--port",
       String(port),
       "--strictPort",
+      "--bypass-lock",
     ],
     {
       cwd: root,
@@ -183,6 +187,9 @@ async function capture(browser, shot) {
     console.error(`[${shot.name}] ${error.message}`),
   );
   await page.clock.install();
+  await page.addInitScript((v) => {
+    window.__CYRON_PREVIEW_VERSION__ = v;
+  }, appVersion);
   await page.addInitScript({ path: mock });
   await page.goto(`http://localhost:${port}/`);
   await page.clock.runFor(1500);
@@ -224,7 +231,8 @@ async function capture(browser, shot) {
 
 mkdirSync(outDir, { recursive: true });
 const vite = await startVite();
-const browser = await chromium.launch();
+const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined;
+const browser = await chromium.launch(executablePath ? { executablePath } : {});
 try {
   for (const shot of SHOTS) {
     if (only && !only.split(",").includes(shot.name)) continue;

@@ -1,9 +1,24 @@
 {
   "name": "cyron-uninstaller",
-  "version": "0.2.9",
+  "version": "0.2.10",
   "description": "Windows Application Uninstaller, Disk Analyzer & Cleaner",
   "license": "SEE LICENSE IN LICENSE",
   "author": "Chryypt",
+  "homepage": "https://ry0x7.github.io/cyron-uninstaller/",
+  "bugs": {
+    "url": "https://github.com/Ry0x7/cyron-uninstaller/issues"
+  },
+  "keywords": [
+    "windows",
+    "uninstaller",
+    "disk-analyzer",
+    "cache-cleaner",
+    "quarantine",
+    "tauri",
+    "rust",
+    "mcp",
+    "developer-tools"
+  ],
   "repository": {
     "type": "git",
     "url": "https://github.com/Ry0x7/cyron-uninstaller.git"
