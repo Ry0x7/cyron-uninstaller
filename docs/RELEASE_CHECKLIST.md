@@ -102,7 +102,8 @@ optionally `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) in repository secrets.
 
 During in-place upgrades:
 - Cyron stores persistent data in `%APPDATA%\dev.cyron.uninstaller\`:
-  - `history.json` (Scan history)
+  - `history.json` (Scan and cleanup operation history)
+  - `app-history.json` (Installed/removed application lifecycle records)
   - `cleanup-log.json` (Audit log of cleanup runs)
   - `quarantine\` (Active quarantine batches and recovery journals)
 - The installer must never overwrite or delete this directory during an upgrade.
@@ -110,4 +111,4 @@ During in-place upgrades:
   1. Populate mock scan history and a quarantine batch in `%APPDATA%\dev.cyron.uninstaller\`.
   2. Run the `N+1` installer.
   3. Launch Cyron and verify that history, quarantine batches, and settings remain intact.
-- **Current evidence:** the `0.1.0` NSIS same-version repair/reinstall preserved 0 app-data hashes and quarantine sentinels. A real `N` → `N+1` upgrade passed on 2026-11-26: a fresh 0.2.1 installation took the published 0.2.2 setup and then updated to 0.2.3 in-app with history and quarantine intact (G134); a downgrade passed on 2026-11-26 (G135), and only a clean-VM run remains an open release gate. The 0.2.4 feed is published and its downloaded setup, MSI, executable and manifest verify against `SHA256SUMS.txt` (G137); the 0.2.2 → 0.2.3 in-app step also passed on its own (G133). The in-app 0.2.3 → 0.2.4 update remains open. Existing 0.2.1 installations need one manual 0.2.2 install before future in-app updates are available.
+- **Current evidence:** the `0.1.0` NSIS same-version repair/reinstall preserved 0 app-data hashes and quarantine sentinels. A real `N` → `N+1` upgrade passed on 2026-11-26: a fresh 0.2.1 installation took the published 0.2.2 setup and then updated to 0.2.3 in-app with history and quarantine intact (G134); a downgrade passed on 2026-11-26 (G135), and only a clean-VM run remains an open release gate. The 0.2.4 feed is published and its downloaded setup, MSI, executable and manifest verify against `SHA256SUMS.txt` (G137); the 0.2.2 → 0.2.3 in-app step also passed on its own (G133). The in-app 0.2.3 → 0.2.4 update was not recorded, but the real 0.2.7 → 0.2.8 in-app update passed on 2026-12-10: `history.json` (81) and `cleanup-log.json` (39) stayed byte-identical, every `app-history.json` ID survived, and all 3 quarantine folders / 30 files kept their hashes ([receipt](evidence/2026-12-10-in-app-update-0.2.7-to-0.2.8.md)). A clean-VM update remains the open release gate. Existing 0.2.1 installations need one manual 0.2.2 install before future in-app updates are available.
