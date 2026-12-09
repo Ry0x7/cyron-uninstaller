@@ -10,7 +10,7 @@ Cyron is built with **Tauri v2**, **Rust**, and **React 19 / TypeScript / Vite 7
 
 ### Required Software:
 - **Windows 10 (1809+) or Windows 11** (x64)
-- **Node.js 22 LTS** and `npm`
+- **Node.js 22.23.4+ (LTS) or 24.22.1+** and `npm` (declared in `package.json` `engines`; older patches warn `EBADENGINE` from the WebDriver test stack)
 - **Rust stable (1.77+)** targeting `x86_64-pc-windows-msvc`
 - **Visual Studio 2022 Build Tools** with the *Desktop development with C++* workload
 - **Windows 10/11 SDK** (provides `signtool.exe` and Win32 headers)

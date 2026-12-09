@@ -34,7 +34,7 @@ Cyron is built in the open by one maintainer. If it saved you some disk space or
 
 1. **Windows 10 / 11** (64-bit).
 2. **Visual Studio 2022** with the "Desktop development with C++" workload (MSVC toolchain).
-3. **Node.js 22 LTS** and `npm`.
+3. **Node.js 22.23.4+** (LTS) or **24.22.1+**, with `npm`. The WebDriver test stack rejects older patches, so a lower patch prints `EBADENGINE` warnings during install. The supported range is declared in `package.json` `engines`.
 4. **Rust toolchain** (`stable-x86_64-pc-windows-msvc`).
 
 > [!IMPORTANT]
@@ -58,6 +58,9 @@ node scripts/msvc-env.mjs cargo test --manifest-path src-tauri/Cargo.toml
 # 4. Launch Tauri dev window
 npm run dev:desktop
 ```
+
+> [!NOTE]
+> If `npm install` reports `EBADENGINE` for `@wdio/*`, the installed Node patch is below the floor above. Install the current Node 22 LTS patch (22.23.4 or newer) or Node 24.22.1 or newer and re-run it; `npm run test:desktop` needs that same floor.
 
 ---
 
