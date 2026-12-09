@@ -957,8 +957,12 @@ export function Cleaner({
                                   onClick={() => toggleExpanded(target.id)}
                                 >
                                   <span className="cl-row__name">
-                                    <span className="cl-row__tool">{target.tool}</span>
-                                    <span className="cl-row__label">{target.label}</span>
+                                    <span className="cl-row__tool" title={target.tool}>
+                                      {target.tool}
+                                    </span>
+                                    <span className="cl-row__label" title={target.label}>
+                                      {target.label}
+                                    </span>
                                   </span>
                                   <span className="cl-row__path" title={target.path}>
                                     {truncateMiddle(target.path, 58)}
@@ -1056,8 +1060,12 @@ export function Cleaner({
                           onContextMenu={(event) => rowMenu.open(event, target)}
                         >
                           <div className="cl-row__name">
-                            <span className="cl-row__tool">{target.tool}</span>
-                            <span className="cl-row__label">{target.label}</span>
+                            <span className="cl-row__tool" title={target.tool}>
+                              {target.tool}
+                            </span>
+                            <span className="cl-row__label" title={target.label}>
+                              {target.label}
+                            </span>
                           </div>
                           <span className="cl-protected__size">{formatBytes(target.size)}</span>
                           <span className="cl-protected__path">{target.path}</span>
@@ -1202,7 +1210,10 @@ export function Cleaner({
               {preview.targets.map((target) => (
                 <article className="cl-preview__target" key={target.id}>
                   <header className="cl-preview__target-head">
-                    <span className="cl-preview__target-name">
+                    <span
+                      className="cl-preview__target-name"
+                      title={`${target.tool} · ${target.label}`}
+                    >
                       {target.tool} · {target.label}
                     </span>
                     <RiskBadge risk={target.risk} />

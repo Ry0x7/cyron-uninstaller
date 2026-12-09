@@ -110,13 +110,17 @@
 }
 
 .az-volume__mount {
+  flex: none;
   font-family: var(--font-mono);
   font-size: 12.5px;
   font-weight: 600;
   color: var(--text-strong);
+  white-space: nowrap;
 }
 
 .az-volume__label {
+  flex: 0 1 auto;
+  min-width: 0;
   font-size: 12px;
   color: var(--text);
   overflow: hidden;
@@ -159,11 +163,12 @@
 .az-path__form {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 7px;
 }
 
 .az-path__input {
-  flex: 1;
+  flex: 1 1 160px;
   min-width: 0;
   font-family: var(--font-mono);
   font-size: 11px;
@@ -185,6 +190,7 @@
   font-size: 11.5px;
   line-height: 1.5;
   color: var(--text-muted);
+  overflow-wrap: anywhere;
 }
 
 .az-notes li::before {
@@ -249,17 +255,18 @@
 
 .az-tree .panel__head {
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
   padding: 9px 12px;
 }
 
 .az-tree .panel__heading {
-  flex: 1;
+  flex: 1 1 200px;
   min-width: 0;
 }
 
 .az-tree .panel__actions {
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
 
 .az-breadcrumb {
@@ -268,8 +275,6 @@
   flex-wrap: wrap;
   gap: 1px;
   min-width: 0;
-  max-height: 56px;
-  overflow: hidden;
 }
 
 .az-crumb-wrap {
@@ -277,10 +282,12 @@
   align-items: center;
   gap: 1px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .az-crumb {
-  max-width: 210px;
+  min-width: 0;
+  max-width: min(210px, 100%);
   padding: 3px 5px;
   border: 0;
   border-radius: 5px;
@@ -327,12 +334,14 @@
   font-size: 11px;
   line-height: 1.55;
   color: var(--text-faint);
+  overflow-wrap: anywhere;
 }
 
 .az-scan-options {
   margin: 0;
   font-size: 11px;
   color: var(--text-faint);
+  overflow-wrap: anywhere;
 }
 
 .az-list__foot {
@@ -342,6 +351,7 @@
   font-size: 11px;
   line-height: 1.5;
   color: var(--text-faint);
+  overflow-wrap: anywhere;
 }
 
 .az-legend {
@@ -520,9 +530,12 @@
 }
 
 .az-rail__tabs .segmented__item {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
   justify-content: center;
   padding-inline: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .az-rail__body {
@@ -548,7 +561,9 @@
 .az-node__head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+  min-width: 0;
 }
 
 .az-node__hint {
@@ -614,11 +629,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 0;
 }
 
 .az-cleanable p {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 /* --------------------------------------------------------------- rail lists */
@@ -792,6 +810,7 @@
   color: var(--text-strong);
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
 /* ------------------------------------------------------------------ modes */
@@ -805,7 +824,8 @@
 }
 
 .az-modes .segmented {
-  min-width: 280px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* ---------------------------------------------------------------- toolbar */
@@ -1155,6 +1175,7 @@
   color: var(--text-faint);
   font-size: 10.5px;
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .az-actions {
@@ -1290,6 +1311,10 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--text-muted);
   font-size: 11.5px;
   white-space: nowrap;

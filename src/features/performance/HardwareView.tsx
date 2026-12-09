@@ -381,6 +381,15 @@ export function HardwareView({ thermal }: { thermal: ThermalReadout }) {
                 <caption className="sr-only">
                   Installed memory modules reported by SMBIOS
                 </caption>
+                <colgroup>
+                  <col style={{ width: "16%" }} />
+                  <col style={{ width: "9%" }} />
+                  <col style={{ width: "11%" }} />
+                  <col style={{ width: "12%" }} />
+                  <col style={{ width: "13%" }} />
+                  <col style={{ width: "16%" }} />
+                  <col style={{ width: "23%" }} />
+                </colgroup>
                 <thead>
                   <tr>
                     <th scope="col">Slot</th>
@@ -401,8 +410,10 @@ export function HardwareView({ thermal }: { thermal: ThermalReadout }) {
                 <tbody>
                   {memory.modules.map((module) => (
                     <tr key={module.slot}>
-                      <td className="hw-table__slot">{module.slot}</td>
-                      <td>{module.kind}</td>
+                      <td className="hw-table__slot" title={module.slot}>
+                        {module.slot}
+                      </td>
+                      <td title={module.kind}>{module.kind}</td>
                       <td className="is-numeric numeric">{formatBytes(module.sizeBytes)}</td>
                       <td className="is-numeric numeric">
                         {module.speedMts ? `${module.speedMts} MT/s` : "—"}
@@ -410,8 +421,10 @@ export function HardwareView({ thermal }: { thermal: ThermalReadout }) {
                       <td className="is-numeric numeric">
                         {module.configuredSpeedMts ? `${module.configuredSpeedMts} MT/s` : "—"}
                       </td>
-                      <td>{module.manufacturer ?? "—"}</td>
-                      <td className="hw-table__part">{module.partNumber ?? "—"}</td>
+                      <td title={module.manufacturer ?? undefined}>{module.manufacturer ?? "—"}</td>
+                      <td className="hw-table__part" title={module.partNumber ?? undefined}>
+                        {module.partNumber ?? "—"}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

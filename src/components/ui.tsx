@@ -3,6 +3,7 @@ import {
   useId,
   useRef,
   type ButtonHTMLAttributes,
+  type CSSProperties,
   type ReactNode,
   type Ref,
 } from "react";
@@ -607,7 +608,7 @@ export function Drawer({ open, title, subtitle, onClose, children, footer }: Dra
         tabIndex={-1}
       >
         <header className="drawer__head">
-          <div>
+          <div className="drawer__heading">
             <h2 id={headingId} className="drawer__title">
               {title}
             </h2>
@@ -699,10 +700,16 @@ export function Modal({ open, title, subtitle, onClose, children, footer, maxWid
         aria-labelledby={headingId}
         aria-describedby={subtitle ? subtitleId : undefined}
         tabIndex={-1}
-        style={maxWidth ? { maxWidth } : undefined}
+        style={
+          maxWidth
+            ? ({
+                "--modal-max": typeof maxWidth === "number" ? `${maxWidth}px` : maxWidth,
+              } as CSSProperties)
+            : undefined
+        }
       >
         <header className="modal__head">
-          <div>
+          <div className="modal__heading">
             <h2 id={headingId} className="modal__title">
               {title}
             </h2>

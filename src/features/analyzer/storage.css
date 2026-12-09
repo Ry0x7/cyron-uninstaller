@@ -28,6 +28,7 @@
   color: var(--text-muted);
   font-size: 11.5px;
   line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
 .sto-summary__line .badge {
@@ -49,6 +50,7 @@
   display: flex;
   gap: 10px;
   align-items: flex-start;
+  min-width: 0;
   padding: 12px 14px;
   border: 1px solid color-mix(in srgb, var(--caution) 22%, var(--line));
   border-radius: 10px;
@@ -56,6 +58,12 @@
   color: var(--text);
   font-size: 11.5px;
   line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.sto-callout > div {
+  flex: 1;
+  min-width: 0;
 }
 
 .sto-callout strong {
@@ -115,12 +123,13 @@
 .sto-category__head {
   display: flex;
   align-items: center;
-  gap: 9px;
+  flex-wrap: wrap;
+  gap: 6px 9px;
   min-width: 0;
 }
 
 .sto-category__name {
-  flex: 1 1 auto;
+  flex: 1 1 140px;
   min-width: 0;
   font-size: 12.5px;
   font-weight: 550;
@@ -131,19 +140,23 @@
 }
 
 .sto-category__size {
+  flex: none;
   font-family: var(--font-mono);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: var(--text);
+  white-space: nowrap;
 }
 
 .sto-category__share {
+  flex: none;
   width: 54px;
   text-align: right;
   font-family: var(--font-mono);
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .sto-category__meter {
@@ -170,6 +183,7 @@
   color: var(--text-muted);
   font-size: 11px;
   line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
 .sto-swatch {
@@ -185,6 +199,7 @@
   color: var(--text-faint);
   font-size: 10.5px;
   line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
 /* ------------------------------------------------------------------- ages */
@@ -219,6 +234,10 @@
 
 .sto-age__label {
   flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text);
   font-size: 11.5px;
 }
@@ -262,7 +281,8 @@
 .sto-insight__head {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
 }
 
 .sto-insight__size {
@@ -271,6 +291,7 @@
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: var(--text);
+  white-space: nowrap;
 }
 
 .sto-insight__count {
@@ -285,6 +306,7 @@
   color: var(--text-muted);
   font-size: 11.5px;
   line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
 .sto-insight__path {
@@ -321,10 +343,12 @@
 }
 
 .sto-diagnostics__text {
-  flex: 1 1 320px;
+  flex: 1 1 260px;
+  min-width: 0;
   color: var(--text-muted);
   font-size: 11.5px;
   line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
 .sto-diagnostics__limits {
@@ -336,6 +360,7 @@
   color: var(--text-muted);
   font-size: 11px;
   line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
 .sto-diagnostics__limits code {
@@ -365,6 +390,12 @@
 
 /* ------------------------------------------------------------- responsive */
 
+@media (max-width: 1160px) {
+  .sto-age__legend {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 1120px) {
   .sto-summary__stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -374,10 +405,6 @@
 @media (max-width: 1000px) {
   .sto-panel {
     padding: 14px;
-  }
-
-  .sto-age__legend {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 

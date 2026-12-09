@@ -810,7 +810,11 @@ export function Analyzer({
                         <div className="az-volume__info">
                           <div className="az-volume__title">
                             <span className="az-volume__mount">{volume.mount}</span>
-                            {volume.label && <span className="az-volume__label">{volume.label}</span>}
+                            {volume.label && (
+                              <span className="az-volume__label" title={volume.label}>
+                                {volume.label}
+                              </span>
+                            )}
                             <span className="az-volume__kind">
                               {VOLUME_KIND[volume.kind] ?? "Drive"} · {volume.fileSystem || "unknown"}
                             </span>
@@ -1284,7 +1288,10 @@ export function Analyzer({
                                 className="az-row__dot"
                                 style={{ background: CATEGORY_COLOR[category] }}
                               />
-                              <span className="az-type__name">
+                              <span
+                                className="az-type__name"
+                                title={stat.extension ? `.${stat.extension}` : "no extension"}
+                              >
                                 {stat.extension ? `.${stat.extension}` : "no extension"}
                               </span>
                               <span className="az-type__count">{formatCount(stat.fileCount)} files</span>

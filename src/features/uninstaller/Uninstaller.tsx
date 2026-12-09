@@ -700,7 +700,7 @@ export function Uninstaller({
                             {app.isProtected && (
                               <IconLock size={11} className="un-lock" aria-label="System component" />
                             )}
-                            {app.name}
+                            <span className="truncate">{app.name}</span>
                           </span>
                           <span
                             className="cell-name__meta"
@@ -715,8 +715,18 @@ export function Uninstaller({
                       <td className="un-publisher" title={app.publisher ?? undefined}>
                         {app.publisher ?? "—"}
                       </td>
-                      <td className="mono un-version un-col-version">{app.version ?? "—"}</td>
-                      <td className="un-date un-col-installed">{formatDate(app.installDate)}</td>
+                      <td
+                        className="mono un-version un-col-version"
+                        title={app.version ?? undefined}
+                      >
+                        {app.version ?? "—"}
+                      </td>
+                      <td
+                        className="un-date un-col-installed"
+                        title={formatDate(app.installDate)}
+                      >
+                        {formatDate(app.installDate)}
+                      </td>
                       <td
                         className="numeric"
                         title={
@@ -917,7 +927,7 @@ export function Uninstaller({
               </div>
             ) : batchPlan ? (
               <>
-                <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+                <div className="row wrap" style={{ justifyContent: "space-between", alignItems: "center" }}>
                   <span className="un-plan-label">Queued applications ({batchPlan.items.length})</span>
                   <span className="mono" style={{ fontSize: 11, color: "var(--text-faint)" }}>
                     Approval valid until {formatDateTime(batchPlan.expiresAt)}
@@ -928,8 +938,8 @@ export function Uninstaller({
                     const itemRes = batchReport?.results.find((r) => r.appId === item.appId);
                     return (
                       <div key={item.appId} className="un-batch-item" style={{ flexDirection: "column", alignItems: "stretch", gap: 4 }}>
-                        <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-                          <div>
+                        <div className="row wrap" style={{ justifyContent: "space-between", alignItems: "center" }}>
+                          <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
                             <strong>{item.appName}</strong>
                           </div>
                           <div>
@@ -971,7 +981,7 @@ export function Uninstaller({
               <div className="un-batch-queue">
                 {selectedApps.map((a) => (
                   <div key={a.id} className="un-batch-item">
-                    <div>
+                    <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
                       <strong>{a.name}</strong>
                       {a.version && <span className="mono"> v{a.version}</span>}
                     </div>

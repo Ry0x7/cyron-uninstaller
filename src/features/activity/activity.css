@@ -15,6 +15,7 @@
   color: var(--text-faint);
   font-size: 11.5px;
   line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
 .act-hint {
@@ -22,6 +23,7 @@
   color: var(--text-muted);
   font-size: 11.5px;
   line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
 .act-confirm {
@@ -43,10 +45,12 @@
 }
 
 .act-table {
-  min-width: 760px;
+  table-layout: fixed;
+  min-width: 680px;
 }
 
 .act-table thead th:first-child {
+  width: 124px;
   padding-left: 18px;
 }
 
@@ -54,18 +58,26 @@
   padding-left: 18px;
 }
 
+.act-table th.act-type {
+  width: 108px;
+}
+
+.act-table th.numeric {
+  width: 92px;
+}
+
 .act-when {
-  width: 152px;
+  width: 136px;
   text-align: right;
 }
 
 .act-op {
-  width: 44%;
-  max-width: 480px;
+  width: auto;
 }
 
 .act-op > .cell-name {
-  max-width: 480px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .act-op .cell-name__title,
@@ -117,6 +129,17 @@
   font-size: 11.5px;
   line-height: 1.55;
   color: var(--text-faint);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1120px) {
+  .act-table {
+    min-width: 0;
+  }
+
+  .act-type {
+    display: none;
+  }
 }
 
 @media (max-width: 1080px) {
@@ -132,14 +155,6 @@
 }
 
 @media (max-width: 1000px) {
-  .act-table {
-    min-width: 0;
-  }
-
-  .act-type {
-    display: none;
-  }
-
   .act-summary {
     gap: 16px;
   }

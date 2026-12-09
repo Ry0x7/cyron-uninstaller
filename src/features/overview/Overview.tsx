@@ -423,7 +423,9 @@ export function Overview({ onNavigate }: { onNavigate: (view: ViewId) => void })
                         </span>
                         <div className="home-volume__main">
                           <div className="home-volume__title">
-                            <span className="truncate">{volumeName(volume)}</span>
+                            <span className="truncate" title={volumeName(volume)}>
+                              {volumeName(volume)}
+                            </span>
                             <span className="home-volume__kind">
                               {VOLUME_KIND[volume.kind] ?? "Volume"} ·{" "}
                               {volume.fileSystem || "unknown"}
@@ -578,8 +580,12 @@ export function Overview({ onNavigate }: { onNavigate: (view: ViewId) => void })
                   {topTools.map((target) => (
                     <li className="home-row" key={target.id}>
                       <div className="home-row__main">
-                        <span className="home-row__title truncate">{target.tool}</span>
-                        <span className="home-row__meta truncate">{target.label}</span>
+                        <span className="home-row__title truncate" title={target.tool}>
+                          {target.tool}
+                        </span>
+                        <span className="home-row__meta truncate" title={target.label}>
+                          {target.label}
+                        </span>
                       </div>
                       <span className="home-row__end">
                         <RiskBadge risk={target.risk} />
@@ -674,8 +680,13 @@ export function Overview({ onNavigate }: { onNavigate: (view: ViewId) => void })
                     {recentInstalls.map((app) => (
                       <li className="home-row" key={app.id}>
                         <div className="home-row__main">
-                          <span className="home-row__title truncate">{app.name}</span>
-                          <span className="home-row__meta truncate">
+                          <span className="home-row__title truncate" title={app.name}>
+                            {app.name}
+                          </span>
+                          <span
+                            className="home-row__meta truncate"
+                            title={app.publisher ?? "Unknown publisher"}
+                          >
                             {app.publisher ?? "Unknown publisher"}
                           </span>
                         </div>

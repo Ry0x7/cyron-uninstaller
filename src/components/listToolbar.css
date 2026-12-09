@@ -3,19 +3,22 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 10px;
+  min-width: 0;
   margin-bottom: 10px;
 }
 
 .list-toolbar__search {
   flex: 1 1 200px;
-  min-width: 160px;
-  max-width: 320px;
+  min-width: min(160px, 100%);
+  max-width: min(320px, 100%);
 }
 
 .list-toolbar__sort {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+  max-width: 100%;
 }
 
 .list-toolbar__count {

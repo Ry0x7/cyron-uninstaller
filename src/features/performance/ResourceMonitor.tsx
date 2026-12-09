@@ -186,8 +186,12 @@ function ResourceButton({
         />
       </span>
       <span className="monitor-res__text">
-        <span className="monitor-res__title">{entry.title}</span>
-        <span className="monitor-res__detail numeric">{entry.detail}</span>
+        <span className="monitor-res__title" title={entry.title}>
+          {entry.title}
+        </span>
+        <span className="monitor-res__detail numeric" title={entry.detail}>
+          {entry.detail}
+        </span>
       </span>
     </button>
   );
@@ -219,10 +223,13 @@ function Figure({
   hint?: string;
   detail?: ReactNode;
 }) {
+  const valueTitle = typeof value === "string" || typeof value === "number" ? String(value) : undefined;
   return (
     <div className="monitor-fig" title={hint}>
       <span className="monitor-fig__label">{label}</span>
-      <span className="monitor-fig__value numeric">{value}</span>
+      <span className="monitor-fig__value numeric" title={!hint ? valueTitle : undefined}>
+        {value}
+      </span>
       {detail && <span className="monitor-fig__detail">{detail}</span>}
     </div>
   );
@@ -231,12 +238,20 @@ function Figure({
 function SpecList({ items }: { items: { label: string; value: ReactNode }[] }) {
   return (
     <dl className="monitor-specs">
-      {items.map((item) => (
-        <div className="monitor-specs__row" key={item.label}>
-          <dt>{item.label}</dt>
-          <dd className="numeric">{item.value}</dd>
-        </div>
-      ))}
+      {items.map((item) => {
+        const valueTitle =
+          typeof item.value === "string" || typeof item.value === "number"
+            ? String(item.value)
+            : undefined;
+        return (
+          <div className="monitor-specs__row" key={item.label}>
+            <dt>{item.label}</dt>
+            <dd className="numeric" title={valueTitle}>
+              {item.value}
+            </dd>
+          </div>
+        );
+      })}
     </dl>
   );
 }

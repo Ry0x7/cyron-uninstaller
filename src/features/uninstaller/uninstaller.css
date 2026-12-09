@@ -2,12 +2,14 @@
   display: flex;
   align-items: flex-start;
   gap: 8px;
+  min-width: 0;
   padding: 10px 16px;
   border-bottom: 1px solid var(--line);
   background: var(--surface-2);
   color: var(--text-muted);
   font-size: 11.5px;
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .un-inline-note svg {
@@ -129,6 +131,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .un-lock {
@@ -155,6 +159,8 @@
 .un-date {
   font-size: 11.5px;
   color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -195,6 +201,7 @@
   line-height: 1.5;
   color: var(--text-faint);
   padding: 0 2px;
+  overflow-wrap: anywhere;
 }
 
 .un-footnote svg {
@@ -221,6 +228,7 @@
 .un-protected {
   display: flex;
   gap: 10px;
+  min-width: 0;
   padding: 12px 14px;
   border: 1px solid color-mix(in srgb, var(--caution) 22%, var(--line));
   background: var(--caution-soft);
@@ -228,6 +236,7 @@
   font-size: 11.5px;
   line-height: 1.5;
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .un-protected svg {
@@ -276,12 +285,14 @@
   font-size: 11.5px;
   line-height: 1.55;
   color: var(--text-muted);
+  overflow-wrap: anywhere;
 }
 
 .un-inline-error {
   font-size: 11.5px;
   color: var(--danger);
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .un-measure {
@@ -379,7 +390,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
   padding: 10px 12px;
   background: var(--surface-2);
   border: 1px solid var(--line);
@@ -389,6 +402,7 @@
 
 .un-proc-info {
   display: flex;
+  flex: 1 1 180px;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
@@ -457,13 +471,15 @@
 .un-candidate-reason {
   font-size: 11px;
   color: var(--text-muted);
+  overflow-wrap: anywhere;
 }
 
 .un-selection-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px 12px;
   padding: 11px 14px;
   background: var(--surface);
   border: 0;
@@ -493,7 +509,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
   padding: 9px 10px;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -507,7 +525,7 @@
   color: var(--text-strong);
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 1180px) {
   .un-table {
     max-height: calc(100vh - 340px);
   }

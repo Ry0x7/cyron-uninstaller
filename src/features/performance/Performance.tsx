@@ -755,7 +755,9 @@ export function Performance({ onNavigate }: { onNavigate: (view: ViewId) => void
                                 <span className="perf-process__name">
                                   <RowCheckbox label={item.name} checked={startupSelection.checked.has(item.id)}
                                     disabled={togglingId !== null} onToggle={() => startupSelection.toggle(item)} />
-                                  <span className="truncate">{item.name}</span>
+                                  <span className="truncate" title={item.name}>
+                                    {item.name}
+                                  </span>
                                   {item.isProtected && <Badge tone="caution">Protected</Badge>}
                                   <Badge tone="neutral">{item.scope === "machine" ? "All users" : "This user"}</Badge>
                                 </span>
@@ -873,7 +875,9 @@ export function Performance({ onNavigate }: { onNavigate: (view: ViewId) => void
                                 <span className="perf-process__name">
                                   <RowCheckbox label={task.name} checked={taskSelection.checked.has(task.path || task.name)}
                                     onToggle={() => taskSelection.toggle(task)} />
-                                  <span className="truncate">{task.name}</span>
+                                  <span className="truncate" title={task.name}>
+                                    {task.name}
+                                  </span>
                                   {task.isMicrosoft && <Badge tone="neutral">Microsoft</Badge>}
                                 </span>
                                 <span className="perf-process__path" title={displayPath(task.path)}>
@@ -1026,7 +1030,9 @@ export function Performance({ onNavigate }: { onNavigate: (view: ViewId) => void
                           return (
                             <li key={`${driver.class}-${driver.name}-${driver.version ?? "none"}`}>
                               <div className="perf-driver__main">
-                                <span className="perf-driver__name">{driver.name}</span>
+                                <span className="perf-driver__name" title={driver.name}>
+                                  {driver.name}
+                                </span>
                                 <span className="perf-source__evidence">
                                   {driver.class}
                                   {driver.version ? ` · v${driver.version}` : ""}
@@ -1244,6 +1250,7 @@ export function Performance({ onNavigate }: { onNavigate: (view: ViewId) => void
                 {comparison ? (
                   <div className="perf-compare">
                     <div className="perf-compare__head">
+                      <span aria-hidden="true" />
                       <span className="mono faint">Previous</span>
                       <span className="mono faint">Latest</span>
                     </div>
@@ -1306,7 +1313,9 @@ export function Performance({ onNavigate }: { onNavigate: (view: ViewId) => void
                     {baselines.slice(0, 5).map((baseline) => (
                       <li key={baseline.id}>
                         <div>
-                          <span className="truncate">{baseline.label}</span>
+                          <span className="truncate" title={baseline.label}>
+                            {baseline.label}
+                          </span>
                           <span className="faint small">{formatDateTime(baseline.recordedAt)}</span>
                         </div>
                         <span className="mono small">

@@ -149,7 +149,7 @@ export const LiveChart = memo(function LiveChart({
           <>
             <span className="live-chart__cursor" style={{ left: `${hoverX}%` }} aria-hidden="true" />
             <div
-              className={cx("live-chart__tip", hoverX > 62 && "live-chart__tip--left")}
+              className={cx("live-chart__tip", hoverX > 50 && "live-chart__tip--left")}
               style={{ left: `${hoverX}%` }}
               aria-hidden="true"
             >

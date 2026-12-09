@@ -84,13 +84,20 @@
   color: var(--caution);
   font-size: 11.5px;
   line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
 .exp-section-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  min-width: 0;
+}
+
+.exp-section-head > div {
+  flex: 1 1 200px;
   min-width: 0;
 }
 
@@ -131,7 +138,8 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   min-width: 0;
   padding: 10px 12px;
   background: var(--surface);
@@ -141,7 +149,7 @@
 
 .exp-proc-info {
   display: flex;
-  flex: 1;
+  flex: 1 1 220px;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
@@ -257,6 +265,7 @@
   color: var(--text-muted);
   font-size: 11.5px;
   line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
 .exp-mode-option.is-selected {
@@ -279,6 +288,7 @@
   display: flex;
   align-items: flex-start;
   gap: 10px;
+  min-width: 0;
   padding: 12px 14px;
   background: var(--danger-soft);
   border: 1px solid color-mix(in srgb, var(--danger) 22%, transparent);
@@ -286,7 +296,13 @@
   color: var(--text);
   font-size: 12px;
   line-height: 1.55;
+  overflow-wrap: anywhere;
   cursor: pointer;
+}
+
+.exp-checkbox-label > span {
+  flex: 1;
+  min-width: 0;
 }
 
 .exp-checkbox-label input {
@@ -297,11 +313,13 @@
   display: flex;
   align-items: flex-start;
   gap: 10px;
+  min-width: 0;
   padding: 12px 14px;
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: 10px;
   font-size: 12px;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 

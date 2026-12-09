@@ -871,7 +871,7 @@ export function UninstallWizard({
           {processError && <Banner tone="danger">{processError}</Banner>}
           {leftoverError && <Banner tone="danger">{leftoverError}</Banner>}
 
-          <div style={{ display: "flex", justifyContent: "space-between", marginTop: 12 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
             <Button variant="ghost" onClick={() => setStep("mode")}>
               ← Back
             </Button>
@@ -1083,17 +1083,19 @@ export function UninstallWizard({
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
+                    flexWrap: "wrap",
+                    gap: 8,
                     padding: "8px 12px",
                     background: "var(--surface-2)",
                     borderRadius: 6,
                     fontSize: 12,
                   }}
                 >
-                  <span style={{ color: "var(--text-muted)" }}>
+                  <span style={{ color: "var(--text-muted)", minWidth: 0, overflowWrap: "anywhere" }}>
                     {selectedCandidateIds.size} of {leftoverReport.candidates.length} items selected ·{" "}
                     <strong>{formatBytes(selectedBytes)}</strong> to quarantine
                   </span>
-                  <div style={{ display: "flex", gap: 6 }}>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                     <button
                       type="button"
                       className="btn btn--sm btn--ghost"
@@ -1136,7 +1138,7 @@ export function UninstallWizard({
                             checked={selectedCandidateIds.has(cand.id)}
                             onChange={() => toggleCandidate(cand.id)}
                           />
-                          <div style={{ flex: 1 }}>
+                          <div style={{ flex: 1, minWidth: 0 }}>
                             <div className="un-leftover-item-path">{cand.path}</div>
                             <div className="un-leftover-item-reason">
                               {cand.reason} · {formatBytes(cand.size)} ({formatCount(cand.fileCount)}{" "}
@@ -1167,7 +1169,7 @@ export function UninstallWizard({
                             checked={selectedCandidateIds.has(cand.id)}
                             onChange={() => toggleCandidate(cand.id)}
                           />
-                          <div style={{ flex: 1 }}>
+                          <div style={{ flex: 1, minWidth: 0 }}>
                             <div className="un-leftover-item-path">{cand.path}</div>
                             <div className="un-leftover-item-reason">{cand.reason}</div>
                           </div>
@@ -1193,7 +1195,7 @@ export function UninstallWizard({
                             checked={selectedCandidateIds.has(cand.id)}
                             onChange={() => toggleCandidate(cand.id)}
                           />
-                          <div style={{ flex: 1 }}>
+                          <div style={{ flex: 1, minWidth: 0 }}>
                             <div className="un-leftover-item-path">{cand.path}</div>
                             <div className="un-leftover-item-reason">{cand.reason}</div>
                           </div>
@@ -1222,7 +1224,7 @@ export function UninstallWizard({
           {cleanError && <Banner tone="danger">{cleanError}</Banner>}
           {leftoverError && <Banner tone="danger">{leftoverError}</Banner>}
 
-          <div style={{ display: "flex", justifyContent: "space-between", marginTop: 12 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
             <Button variant="ghost" onClick={onClose}>
               {leftoverReport && leftoverReport.candidates.length === 0 ? "Finish & Close" : "Skip Leftovers & Close"}
             </Button>

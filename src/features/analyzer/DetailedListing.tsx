@@ -215,7 +215,7 @@ export const DetailedListing = memo(function DetailedListing({
           <tbody>
             {items.length === 0 ? (
               <tr>
-                <td colSpan={8} className="az-details-empty">
+                <td colSpan={7} className="az-details-empty">
                   No items in this folder match the filter.
                 </td>
               </tr>

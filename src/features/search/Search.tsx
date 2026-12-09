@@ -1232,10 +1232,16 @@ export function Search() {
                                 {item.parentPath}
                               </span>
                             </td>
-                            <td className="search-page__col-size">
+                            <td
+                              className="search-page__col-size"
+                              title={item.isFolder ? "Folder" : formatBytes(item.size)}
+                            >
                               {item.isFolder ? "Folder" : formatBytes(item.size)}
                             </td>
-                            <td className="search-page__col-date">
+                            <td
+                              className="search-page__col-date"
+                              title={formatDateTime(item.modified)}
+                            >
                               {formatDateTime(item.modified)}
                             </td>
                             <td className="search-page__col-actions">

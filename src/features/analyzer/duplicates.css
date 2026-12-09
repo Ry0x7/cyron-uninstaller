@@ -30,6 +30,7 @@
   color: var(--text-muted);
   font-size: 12px;
   line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
 .dup-controls {
@@ -66,7 +67,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
 }
 
 .dup-progress__phase {
@@ -87,7 +89,8 @@
 
 .dup-progress__metrics {
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 6px 16px;
   font-family: var(--font-mono);
   font-size: 10.5px;
   color: var(--text-muted);
@@ -147,12 +150,14 @@
   font-weight: 600;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .dup-metric__meta {
   color: var(--text-faint);
   font-size: 10.5px;
   line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .dup-warnings {
@@ -197,7 +202,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--line);
   background: var(--surface-2);
@@ -259,6 +265,9 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dup-group__title {
@@ -275,6 +284,9 @@
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
   text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dup-files {
@@ -289,7 +301,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   padding: 8px 14px 8px 40px;
   border-bottom: 1px solid var(--line);
   min-width: 0;
@@ -300,6 +313,7 @@
 }
 
 .dup-file__info {
+  flex: 1 1 220px;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -318,12 +332,14 @@
 .dup-file__meta {
   color: var(--text-faint);
   font-size: 10px;
+  overflow-wrap: anywhere;
 }
 
 .dup-groups__more {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   padding: 11px 14px;
   border-top: 1px solid var(--line);
   background: var(--surface-2);
@@ -336,9 +352,10 @@
   color: var(--text-faint);
   font-size: 10.5px;
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
-@media (max-width: 1120px) {
+@media (max-width: 1180px) {
   .dup-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

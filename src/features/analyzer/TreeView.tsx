@@ -383,7 +383,7 @@ export function TreeView({
                 style={{
                   top: index * ROW_HEIGHT,
                   height: ROW_HEIGHT,
-                  paddingLeft: 7 + Math.min(level - 1, 40) * 13,
+                  paddingLeft: 7 + Math.min(level - 1, 8) * 12,
                 }}
                 title={node.path || "Summarized items — no single path"}
                 onClick={() => {

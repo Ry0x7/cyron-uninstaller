@@ -3,6 +3,8 @@
 .az-details-wrap {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  width: 100%;
   min-height: 0;
   background: var(--surface);
   border: 0;
@@ -15,7 +17,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--line);
   background: var(--surface-2);
@@ -25,7 +28,9 @@
   position: relative;
   display: flex;
   align-items: center;
-  width: min(300px, 46vw);
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: min(300px, 100%);
 }
 
 .az-details-search-icon {
@@ -159,10 +164,12 @@
 }
 
 .az-item-title {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 360px;
+  max-width: clamp(160px, 28vw, 360px);
 }
 
 .az-col-size,

@@ -350,7 +350,7 @@ export function AppDrawer({
       {/* Tab 1: Overview */}
       {tab === "overview" && (
         <>
-          <div style={{ marginBottom: 14, display: "flex", gap: 8 }}>
+          <div style={{ marginBottom: 14, display: "flex", flexWrap: "wrap", gap: 8 }}>
             {removalActionsForApp(app).map((action) => (
               <Button
                 key={action.mode}
