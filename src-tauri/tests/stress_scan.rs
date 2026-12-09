@@ -6,9 +6,11 @@ use cyron_lib::scan::{scan_directory, ScanOptions, ScanProgress, ScanResult};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+static FIXTURE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 struct Fixture {
     path: PathBuf,
@@ -20,8 +22,9 @@ impl Fixture {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
+        let seq = FIXTURE_SEQ.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
-            "cyron-stress-{label}-{}-{stamp}",
+            "cyron-stress-{label}-{}-{stamp}-{seq}",
             std::process::id()
         ));
         fs::create_dir_all(&path).expect("create fixture root");

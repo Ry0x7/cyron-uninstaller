@@ -56,6 +56,53 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm run build:desktop
+      - name: Provision matching msedgedriver for WebView2
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $wv2 = (Get-Item 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe' -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending |
+            Select-Object -First 1).VersionInfo.ProductVersion
+          if (-not $wv2) {
+            $wv2 = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue).pv
+          }
+          if (-not $wv2) {
+            throw "WebView2 Runtime version could not be detected on this runner."
+          }
+          $major = ($wv2 -split '\.')[0]
+          Write-Host "Detected WebView2 Runtime $wv2 (major $major)"
+          $driverDir = Join-Path $env:RUNNER_TEMP "msedgedriver-$wv2"
+          New-Item -ItemType Directory -Force -Path $driverDir | Out-Null
+          $zipPath = Join-Path $driverDir "edgedriver_win64.zip"
+          $downloaded = $false
+          foreach ($candidate in @($wv2)) {
+            $url = "https://msedgedriver.microsoft.com/$candidate/edgedriver_win64.zip"
+            try {
+              Write-Host "Downloading $url"
+              Invoke-WebRequest -Uri $url -OutFile $zipPath -UseBasicParsing
+              $downloaded = $true
+              break
+            } catch {
+              Write-Host "Exact version download unavailable ($url): $_"
+            }
+          }
+          if (-not $downloaded) {
+            $latestResp = Invoke-WebRequest -Uri "https://msedgedriver.microsoft.com/LATEST_RELEASE_$major" -UseBasicParsing
+            $latest = ([System.Text.Encoding]::Unicode.GetString($latestResp.Content) -replace '[^\d.]', '').Trim()
+            if (-not $latest) {
+              $latest = ($latestResp.Content.ToString() -replace '[^\d.]', '').Trim()
+            }
+            $url = "https://msedgedriver.microsoft.com/$latest/edgedriver_win64.zip"
+            Write-Host "Downloading fallback $url"
+            Invoke-WebRequest -Uri $url -OutFile $zipPath -UseBasicParsing
+          }
+          Expand-Archive -Path $zipPath -DestinationPath $driverDir -Force
+          $driverExe = Join-Path $driverDir "msedgedriver.exe"
+          if (-not (Test-Path $driverExe)) {
+            throw "msedgedriver.exe missing after extraction into $driverDir"
+          }
+          & $driverExe --version
+          Add-Content -Path $env:GITHUB_PATH -Value $driverDir
       - name: Action button stays inside its cell
         run: npm run test:desktop -- --spec tests/desktop/02-secondary.spec.mjs
         env:

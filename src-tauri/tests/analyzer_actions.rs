@@ -7,7 +7,10 @@ use cyron_lib::analyzer_actions::{
 };
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+static FIXTURE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 struct Fixture(PathBuf);
 
@@ -17,8 +20,9 @@ impl Fixture {
             .duration_since(UNIX_EPOCH)
             .expect("system clock after epoch")
             .as_nanos();
+        let seq = FIXTURE_SEQ.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
-            "cyron-analyzer-integration-{}-{nonce}",
+            "cyron-analyzer-integration-{}-{nonce}-{seq}",
             std::process::id()
         ));
         fs::create_dir_all(&path).expect("create disposable Analyzer fixture");

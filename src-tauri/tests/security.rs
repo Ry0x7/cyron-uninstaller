@@ -12,9 +12,11 @@
 use cyron_lib::{caches, cleanup, scan};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+static FIXTURE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 struct TempDir(PathBuf);
 
@@ -24,8 +26,9 @@ impl TempDir {
             .duration_since(UNIX_EPOCH)
             .expect("system clock after epoch")
             .as_nanos();
+        let seq = FIXTURE_SEQ.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
-            "cyron-security-{tag}-{}-{nanos}",
+            "cyron-security-{tag}-{}-{nanos}-{seq}",
             std::process::id()
         ));
         fs::create_dir_all(&path).expect("create test fixture directory");

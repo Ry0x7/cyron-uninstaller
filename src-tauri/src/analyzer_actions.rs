@@ -772,72 +772,20 @@ fn with_locked_ancestors<T>(
 }
 
 fn recycle_shell(item: &SnapshotItem) -> Result<(), String> {
-    use core::ffi::c_void;
     use std::os::windows::ffi::OsStrExt;
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct Guid {
-        d1: u32,
-        d2: u16,
-        d3: u16,
-        d4: [u8; 8],
-    }
-    #[link(name = "ole32")]
-    extern "system" {
-        fn CoInitializeEx(r: *mut c_void, f: u32) -> i32;
-        fn CoUninitialize();
-        fn CoCreateInstance(
-            c: *const Guid,
-            o: *mut c_void,
-            ctx: u32,
-            i: *const Guid,
-            out: *mut *mut c_void,
-        ) -> i32;
-    }
-    #[link(name = "shell32")]
-    extern "system" {
-        fn SHCreateItemFromParsingName(
-            p: *const u16,
-            b: *mut c_void,
-            i: *const Guid,
-            out: *mut *mut c_void,
-        ) -> i32;
-    }
-    const CLSID: Guid = Guid {
-        d1: 0x3ad05575,
-        d2: 0x8857,
-        d3: 0x4850,
-        d4: [0x92, 0x77, 0x11, 0xb8, 0x5b, 0xdb, 0x8e, 9],
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{S_FALSE, S_OK};
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
+        COINIT_APARTMENTTHREADED,
     };
-    const IID_OP: Guid = Guid {
-        d1: 0x947aab5f,
-        d2: 0x0a5c,
-        d3: 0x4c13,
-        d4: [0xb4, 0xd6, 0x4b, 0xf7, 0x83, 0x6f, 0xc9, 0xf8],
+    use windows::Win32::UI::Shell::{
+        FileOperation, IFileOperation, IShellItem, SHCreateItemFromParsingName,
+        FILEOPERATION_FLAGS,
     };
-    const IID_ITEM: Guid = Guid {
-        d1: 0x43826d1e,
-        d2: 0xe718,
-        d3: 0x42ee,
-        d4: [0xbc, 0x55, 0xa1, 0xe2, 0x61, 0xc3, 0x7b, 0xfe],
-    };
-    unsafe fn method(o: *mut c_void, n: usize) -> *const c_void {
-        *(*(o as *mut *mut *mut c_void)).add(n)
-    }
-    struct Com(*mut c_void);
-    impl Drop for Com {
-        fn drop(&mut self) {
-            if !self.0.is_null() {
-                unsafe {
-                    let f: unsafe extern "system" fn(*mut c_void) -> u32 =
-                        std::mem::transmute(method(self.0, 2));
-                    f(self.0);
-                }
-            }
-        }
-    }
-    let init = unsafe { CoInitializeEx(std::ptr::null_mut(), 2) };
-    if init < 0 {
+
+    let init = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    if init.is_err() {
         return Err("Windows shell recycle service is unavailable in this thread.".into());
     }
     struct Uninit(bool);
@@ -850,62 +798,59 @@ fn recycle_shell(item: &SnapshotItem) -> Result<(), String> {
             }
         }
     }
-    let _uninit = Uninit(init == 0 || init == 1);
-    let mut op = std::ptr::null_mut();
-    let hr = unsafe { CoCreateInstance(&CLSID, std::ptr::null_mut(), 1, &IID_OP, &mut op) };
-    if hr < 0 {
-        return Err(format!(
-            "Recycle Bin is unavailable (HRESULT 0x{:08X}).",
-            hr as u32
-        ));
-    }
-    let op = Com(op);
+    let _uninit = Uninit(init == S_OK || init == S_FALSE);
+
+    let op: IFileOperation = unsafe { CoCreateInstance(&FileOperation, None, CLSCTX_INPROC_SERVER) }
+        .map_err(|err| {
+            format!(
+                "Recycle Bin is unavailable (HRESULT 0x{:08X}).",
+                err.code().0 as u32
+            )
+        })?;
+
     // Shell parsing rejects the Win32 verbatim drive prefix from canonicalize().
     let shell_path = PathBuf::from(crate::scan::display_path(&item.path.to_string_lossy()));
-    let mut p: Vec<u16> = shell_path.as_os_str().encode_wide().collect();
-    p.push(0);
-    let mut shell = std::ptr::null_mut();
-    let hr = unsafe {
-        SHCreateItemFromParsingName(p.as_ptr(), std::ptr::null_mut(), &IID_ITEM, &mut shell)
-    };
-    if hr < 0 {
-        return Err(format!(
-            "Could not prepare item for recycling (HRESULT 0x{:08X}).",
-            hr as u32
-        ));
-    }
-    let shell = Com(shell);
-    let set: unsafe extern "system" fn(*mut c_void, u32) -> i32 =
-        unsafe { std::mem::transmute(method(op.0, 5)) };
-    let del: unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void) -> i32 =
-        unsafe { std::mem::transmute(method(op.0, 18)) };
-    let perform: unsafe extern "system" fn(*mut c_void) -> i32 =
-        unsafe { std::mem::transmute(method(op.0, 21)) };
-    let aborted: unsafe extern "system" fn(*mut c_void, *mut i32) -> i32 =
-        unsafe { std::mem::transmute(method(op.0, 22)) };
-    let hr = unsafe {
-        set(
-            op.0,
-            0x0008_0000 | 0x0010_0000 | 0x1000 | 0x2000 | 0x10 | 0x400 | 0x4,
-        )
-    };
-    if hr < 0 {
-        return Err(format!(
+    let mut wide: Vec<u16> = shell_path.as_os_str().encode_wide().collect();
+    wide.push(0);
+    let shell: IShellItem =
+        unsafe { SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None) }.map_err(|err| {
+            format!(
+                "Could not prepare item for recycling (HRESULT 0x{:08X}).",
+                err.code().0 as u32
+            )
+        })?;
+
+    // Recycle-only shell flags: FOFX_RECYCLEONDELETE | FOFX_EARLYFAILURE |
+    // FOF_NORECURSION | FOF_NO_CONNECTED_ELEMENTS | FOF_NOCONFIRMATION |
+    // FOF_NOERRORUI | FOF_SILENT.
+    const RECYCLE_FLAGS: FILEOPERATION_FLAGS =
+        FILEOPERATION_FLAGS(0x0008_0000 | 0x0010_0000 | 0x1000 | 0x2000 | 0x10 | 0x400 | 0x4);
+
+    unsafe { op.SetOperationFlags(RECYCLE_FLAGS) }.map_err(|err| {
+        format!(
             "Could not set recycle-only shell flags (HRESULT 0x{:08X}); the file was not changed.",
-            hr as u32
-        ));
-    }
-    let hr = unsafe { del(op.0, shell.0, std::ptr::null_mut()) };
-    if hr < 0 {
-        return Err(format!("Windows could not queue this file for recycling (HRESULT 0x{:08X}); it was not permanently deleted.",hr as u32));
-    }
-    let hr = unsafe { perform(op.0) };
-    if hr < 0 {
-        return Err(format!("Windows could not recycle this file (HRESULT 0x{:08X}); it was not permanently deleted.",hr as u32));
-    }
-    let mut stopped = 0;
-    let hr = unsafe { aborted(op.0, &mut stopped) };
-    if hr < 0 || stopped != 0 {
+            err.code().0 as u32
+        )
+    })?;
+
+    unsafe { op.DeleteItem(&shell, None) }.map_err(|err| {
+        format!(
+            "Windows could not queue this file for recycling (HRESULT 0x{:08X}); it was not permanently deleted.",
+            err.code().0 as u32
+        )
+    })?;
+
+    unsafe { op.PerformOperations() }.map_err(|err| {
+        format!(
+            "Windows could not recycle this file (HRESULT 0x{:08X}); it was not permanently deleted.",
+            err.code().0 as u32
+        )
+    })?;
+
+    let aborted = unsafe { op.GetAnyOperationsAborted() }.map_err(|_| {
+        "Windows did not complete recycling this file; it was not permanently deleted.".to_string()
+    })?;
+    if aborted.as_bool() {
         return Err(
             "Windows did not complete recycling this file; it was not permanently deleted.".into(),
         );

@@ -7,8 +7,10 @@
 
 use cyron_lib::{cleanup, devscan};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+static FIXTURE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 struct Fixture {
     root: PathBuf,
@@ -20,8 +22,9 @@ impl Fixture {
             .duration_since(UNIX_EPOCH)
             .expect("clock after epoch")
             .as_nanos();
+        let seq = FIXTURE_SEQ.fetch_add(1, Ordering::Relaxed);
         let root = std::env::temp_dir().join(format!(
-            "cyron-phase3-project-{}-{nanos}",
+            "cyron-phase3-project-{}-{nanos}-{seq}",
             std::process::id()
         ));
         std::fs::create_dir_all(&root).expect("fixture root");
