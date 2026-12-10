@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["crates/cyron-core", "crates/cyron"]
+default-members = ["crates/cyron"]
+
+[workspace.package]
+version = "0.2.10"
+authors = ["Chryypt"]
+edition = "2021"
+homepage = "https://ry0x7.github.io/cyron-uninstaller/"
+repository = "https://github.com/Ry0x7/cyron-uninstaller"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = 3
+strip = "debuginfo"

@@ -1,0 +1,36 @@
+[package]
+name = "cyron"
+description = "Windows Application Uninstaller, Disk Analyzer & Cleaner"
+license-file = "../../LICENSE"
+rust-version = "1.85"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+homepage.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "cyron"
+path = "src/main.rs"
+
+[dependencies]
+cyron-core = { path = "../cyron-core" }
+gpui-kit = "0.13"
+futures-channel = "0.3"
+futures-util = { version = "0.3", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+windows-sys = { version = "0.101", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_System_IO",
+  "Win32_System_Pipes",
+  "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+serde_json = "1"
+
+[build-dependencies]
+winresource = "0.1"

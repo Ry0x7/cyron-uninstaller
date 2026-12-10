@@ -1,0 +1,88 @@
+// Prevents an additional console window on Windows in release builds.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod format;
+mod instance;
+mod runtime;
+mod shell;
+mod theme;
+mod ui;
+mod views;
+
+use gpui_kit::{
+    point, px, size, AppContext, Bounds, SharedString, TitlebarOptions, WindowBounds,
+    WindowOptions,
+};
+
+use runtime::{AppEvent, CoreHandle, Preferences};
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+
+    // `cyron.exe --mcp` serves the local MCP interface over stdio instead of
+    // opening the window.
+    if args.get(1).map(String::as_str) == Some("--mcp") {
+        std::process::exit(cyron_core::mcp::run_stdio());
+    }
+
+    // An administrator-mode restart waits here for the previous process to
+    // exit, then opens on Settings → Safety. This runs before the
+    // single-instance check so the relaunched copy becomes the primary.
+    let route = match cyron_core::initial_startup_route(&args) {
+        Ok(route) => route,
+        Err(error) => {
+            eprintln!("Could not restart Cyron: {error}");
+            return;
+        }
+    };
+
+    let primary = match instance::acquire(&args) {
+        instance::Launch::Primary(primary) => primary,
+        instance::Launch::Forwarded => return,
+    };
+
+    let (core, events_in, events_out) = runtime::start(route);
+    primary.listen({
+        let events_in = events_in.clone();
+        move |args| {
+            // Resolving an executable route reads the uninstall registry, so
+            // it runs here on the listener thread, never on the UI thread.
+            let route = cyron_core::explorer::parse_startup_args(&args);
+            let _ = events_in.unbounded_send(AppEvent::Route(route));
+        }
+    });
+
+    // Load the persisted search index in the background, as before.
+    if let Ok(directory) = core.host.path().app_data_dir() {
+        core.state.search_index.start_load(directory);
+    }
+
+    gpui_kit::application()
+        .with_assets(gpui_kit::assets::Assets)
+        .run(move |cx| {
+            gpui_kit::init(cx);
+            shell::bind_keys(cx);
+            let preferences = Preferences::load(&core);
+            let theme_preference = preferences.theme;
+            cx.set_global(preferences);
+            cx.set_global(CoreHandle(core));
+            theme::apply(theme_preference, None, cx);
+
+            let bounds = Bounds::centered(None, size(px(1320.), px(860.)), cx);
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(1000.), px(680.))),
+                titlebar: Some(TitlebarOptions {
+                    title: Some(SharedString::from("Cyron Uninstaller")),
+                    appears_transparent: false,
+                    traffic_light_position: Some(point(px(0.), px(0.))),
+                }),
+                ..Default::default()
+            };
+            gpui_kit::open_window(options, cx, move |window, cx| {
+                theme::apply(theme_preference, Some(window), cx);
+                cx.new(|cx| shell::Workspace::new(events_out, window, cx))
+            })
+            .detach();
+        });
+}
