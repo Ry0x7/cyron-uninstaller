@@ -9,6 +9,7 @@ mod instance;
 mod review_sheet;
 mod runtime;
 mod safety;
+mod scan_summary;
 mod shell;
 mod theme;
 mod ui;
