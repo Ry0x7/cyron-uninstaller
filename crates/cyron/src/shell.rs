@@ -1,5 +1,10 @@
 //! The window: source-list sidebar, the active destination, and keyboard
-//! navigation (Ctrl+1…5 for destinations, Ctrl+, for Settings).
+//! navigation (Ctrl+1…6 for destinations, Ctrl+, for Settings, Ctrl+K to
+//! find a file).
+//!
+//! The sidebar follows the redesign: five places named for what people want
+//! (Overview, Free up space, Apps, Leftovers, Speed), then Recently removed,
+//! Settings and Support Cyron at the bottom.
 
 use cyron_core::explorer::StartupRoute;
 use futures_channel::mpsc::UnboundedReceiver;
@@ -17,22 +22,34 @@ use crate::runtime::{AppEvent, Preferences};
 use crate::theme::{metrics, PaletteExt};
 use crate::views::{
     apps::AppsView, overview::OverviewView, performance::PerformanceView,
-    placeholder::PlaceholderView, settings::SettingsView,
+    find_file::FindFile, placeholder::PlaceholderView, settings::SettingsView,
 };
 
 actions!(
     cyron,
-    [GoHome, GoApplications, GoStorage, GoPerformance, GoHistory, GoSettings, ToggleSidebar]
+    [
+        GoHome,
+        GoApplications,
+        GoStorage,
+        GoLeftovers,
+        GoPerformance,
+        GoHistory,
+        GoSettings,
+        OpenFindFile,
+        ToggleSidebar
+    ]
 );
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-1", GoHome, None),
-        KeyBinding::new("ctrl-2", GoApplications, None),
-        KeyBinding::new("ctrl-3", GoStorage, None),
-        KeyBinding::new("ctrl-4", GoPerformance, None),
-        KeyBinding::new("ctrl-5", GoHistory, None),
+        KeyBinding::new("ctrl-2", GoStorage, None),
+        KeyBinding::new("ctrl-3", GoApplications, None),
+        KeyBinding::new("ctrl-4", GoLeftovers, None),
+        KeyBinding::new("ctrl-5", GoPerformance, None),
+        KeyBinding::new("ctrl-6", GoHistory, None),
         KeyBinding::new("ctrl-,", GoSettings, None),
+        KeyBinding::new("ctrl-k", OpenFindFile, None),
         KeyBinding::new("ctrl-b", ToggleSidebar, None),
     ]);
 }
@@ -42,6 +59,7 @@ pub enum Destination {
     Home,
     Applications,
     Storage,
+    Leftovers,
     Performance,
     History,
     Settings,
@@ -50,19 +68,20 @@ pub enum Destination {
 impl Destination {
     const PRIMARY: [Destination; 5] = [
         Destination::Home,
-        Destination::Applications,
         Destination::Storage,
+        Destination::Applications,
+        Destination::Leftovers,
         Destination::Performance,
-        Destination::History,
     ];
 
     fn label(self) -> &'static str {
         match self {
-            Self::Home => "Home",
-            Self::Applications => "Applications",
-            Self::Storage => "Storage & Cleanup",
-            Self::Performance => "Performance",
-            Self::History => "History & Recovery",
+            Self::Home => "Overview",
+            Self::Applications => "Apps",
+            Self::Storage => "Free up space",
+            Self::Leftovers => "Leftovers",
+            Self::Performance => "Speed",
+            Self::History => "Recently removed",
             Self::Settings => "Settings",
         }
     }
@@ -72,6 +91,7 @@ impl Destination {
             Self::Home => IconName::House,
             Self::Applications => IconName::LayoutGrid,
             Self::Storage => IconName::HardDrive,
+            Self::Leftovers => IconName::Unplug,
             Self::Performance => IconName::Gauge,
             Self::History => IconName::RotateCcwClock,
             Self::Settings => IconName::Settings,
@@ -81,10 +101,11 @@ impl Destination {
     fn shortcut(self) -> &'static str {
         match self {
             Self::Home => "Ctrl+1",
-            Self::Applications => "Ctrl+2",
-            Self::Storage => "Ctrl+3",
-            Self::Performance => "Ctrl+4",
-            Self::History => "Ctrl+5",
+            Self::Storage => "Ctrl+2",
+            Self::Applications => "Ctrl+3",
+            Self::Leftovers => "Ctrl+4",
+            Self::Performance => "Ctrl+5",
+            Self::History => "Ctrl+6",
             Self::Settings => "Ctrl+,",
         }
     }
@@ -99,6 +120,7 @@ pub struct Workspace {
     performance: Option<Entity<PerformanceView>>,
     settings: Option<Entity<SettingsView>>,
     storage: Option<Entity<PlaceholderView>>,
+    leftovers: Option<Entity<PlaceholderView>>,
     history: Option<Entity<PlaceholderView>>,
 }
 
@@ -131,6 +153,7 @@ impl Workspace {
             performance: None,
             settings: None,
             storage: None,
+            leftovers: None,
             history: None,
         };
         let pending = crate::runtime::core(cx)
@@ -185,9 +208,13 @@ impl Workspace {
             }
             "performance" => self.navigate(Destination::Performance, window, cx),
             "settings" => self.navigate(Destination::Settings, window, cx),
-            "analyzer" | "storage" | "cleaner" | "search" => {
+            // The disk map and duplicate finder are advanced tools that live
+            // on Free up space; a shortcut straight to them still lands there.
+            "analyzer" | "storage" | "cleaner" | "duplicates" => {
                 self.navigate(Destination::Storage, window, cx)
             }
+            "search" => FindFile::open(window, cx),
+            "leftovers" | "health" => self.navigate(Destination::Leftovers, window, cx),
             "history" | "recovery" | "activity" => self.navigate(Destination::History, window, cx),
             _ => {
                 self.navigate(Destination::Home, window, cx);
@@ -224,6 +251,11 @@ impl Workspace {
             Destination::Storage => {
                 if self.storage.is_none() {
                     self.storage = Some(cx.new(|_| PlaceholderView::storage()));
+                }
+            }
+            Destination::Leftovers => {
+                if self.leftovers.is_none() {
+                    self.leftovers = Some(cx.new(|_| PlaceholderView::leftovers()));
                 }
             }
             Destination::History => {
@@ -278,6 +310,76 @@ impl Workspace {
             .child(Icon::new(dest.icon()).text_color(if active { p.accent } else { p.text_muted }))
             .when(!collapsed, |this| this.child(crate::ui::truncate(dest.label())))
             .on_click(cx.listener(move |this, _, window, cx| this.navigate(dest, window, cx)))
+    }
+
+    /// A sidebar row that does something instead of switching pages.
+    fn action_item(
+        &self,
+        id: &'static str,
+        icon: IconName,
+        label: &'static str,
+        tooltip: &'static str,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Stateful<gpui_kit::Div> {
+        let p = *cx.palette();
+        let collapsed = self.collapsed;
+        div()
+            .id(id)
+            .h(metrics::ROW_H)
+            .px_3()
+            .flex()
+            .items_center()
+            .gap_3()
+            .rounded(metrics::RADIUS)
+            .cursor_pointer()
+            .text_size(px(13.))
+            .text_color(p.text)
+            .hover(|style| style.bg(p.fill))
+            .when(collapsed, |this| this.justify_center().px_0())
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(tooltip).build(window, cx)
+            })
+            .child(Icon::new(icon).text_color(p.text_muted))
+            .when(!collapsed, |this| this.child(crate::ui::truncate(label)))
+    }
+
+    /// Find a file sits above the places: it searches the whole PC, so it
+    /// belongs to none of them.
+    fn find_item(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = *cx.palette();
+        let collapsed = self.collapsed;
+        div().pb_3().child(
+            self.action_item(
+                "find-file",
+                IconName::Search,
+                "Find a file",
+                "Find a file by name  (Ctrl+K)",
+                cx,
+            )
+            .bg(p.fill)
+            .when(!collapsed, |this| {
+                this.child(div().flex_1()).child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(p.text_faint)
+                        .child("Ctrl+K"),
+                )
+            })
+            .on_click(|_, window, cx| FindFile::open(window, cx)),
+        )
+    }
+
+    fn support_item(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        self.action_item(
+            "support-cyron",
+            IconName::HeartHandshake,
+            "Support Cyron",
+            "Opens Cyron's Ko-fi page in your browser",
+            cx,
+        )
+        .on_click(|_, _, _| {
+            let _ = cyron_core::commands::open_performance_settings("support".into());
+        })
     }
 
     fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -338,6 +440,7 @@ impl Workspace {
                         )
                     }),
             )
+            .child(self.find_item(cx))
             .child(
                 div()
                     .flex()
@@ -351,7 +454,9 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .gap(px(2.))
+                    .child(self.nav_item(Destination::History, cx))
                     .child(self.nav_item(Destination::Settings, cx))
+                    .child(self.support_item(cx))
                     .child(
                         div()
                             .id("toggle-sidebar")
@@ -388,6 +493,7 @@ impl Render for Workspace {
             Destination::Performance => self.performance.clone().map(|v| v.into_any_element()),
             Destination::Settings => self.settings.clone().map(|v| v.into_any_element()),
             Destination::Storage => self.storage.clone().map(|v| v.into_any_element()),
+            Destination::Leftovers => self.leftovers.clone().map(|v| v.into_any_element()),
             Destination::History => self.history.clone().map(|v| v.into_any_element()),
         };
         div()
@@ -399,6 +505,10 @@ impl Render for Workspace {
                 this.navigate(Destination::Applications, w, cx)
             }))
             .on_action(cx.listener(|this, _: &GoStorage, w, cx| this.navigate(Destination::Storage, w, cx)))
+            .on_action(cx.listener(|this, _: &GoLeftovers, w, cx| {
+                this.navigate(Destination::Leftovers, w, cx)
+            }))
+            .on_action(cx.listener(|_, _: &OpenFindFile, w, cx| FindFile::open(w, cx)))
             .on_action(cx.listener(|this, _: &GoPerformance, w, cx| {
                 this.navigate(Destination::Performance, w, cx)
             }))

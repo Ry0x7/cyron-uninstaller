@@ -68,6 +68,17 @@ pub struct Palette {
     pub danger_soft: Hsla,
     pub chart_grid: Hsla,
     pub scrim: Hsla,
+    /// Category tiles (rounded squares, like Settings icons). Each pair is the
+    /// glyph colour and its soft tile; both pass 4.5:1 against surface, tile
+    /// and background.
+    pub cat_ai: Hsla,
+    pub cat_ai_soft: Hsla,
+    pub cat_code: Hsla,
+    pub cat_code_soft: Hsla,
+    pub cat_browser: Hsla,
+    pub cat_browser_soft: Hsla,
+    pub cat_windows: Hsla,
+    pub cat_windows_soft: Hsla,
 }
 
 fn c(hex: u32) -> Hsla {
@@ -109,6 +120,14 @@ impl Palette {
             danger_soft: c(0xfdeceb),
             chart_grid: ca(0x0000000d),
             scrim: ca(0x00000059),
+            cat_ai: c(0x6e36c4),
+            cat_ai_soft: c(0xf2ecfc),
+            cat_code: c(0xa04600),
+            cat_code_soft: c(0xfdf0e4),
+            cat_browser: c(0x0861c9),
+            cat_browser_soft: c(0xe9f2fd),
+            cat_windows: c(0x55555b),
+            cat_windows_soft: c(0xededf1),
         }
     }
 
@@ -142,6 +161,14 @@ impl Palette {
             danger_soft: c(0x2f1716),
             chart_grid: ca(0xffffff12),
             scrim: ca(0x0000008c),
+            cat_ai: c(0xc7a2ff),
+            cat_ai_soft: c(0x2a1f3d),
+            cat_code: c(0xffb36b),
+            cat_code_soft: c(0x33230f),
+            cat_browser: c(0x73b2ff),
+            cat_browser_soft: c(0x13283f),
+            cat_windows: c(0xc9c9cf),
+            cat_windows_soft: c(0x2b2b2f),
         }
     }
 
@@ -178,6 +205,13 @@ pub mod metrics {
     pub const SIDEBAR_W: Pixels = px(232.);
     pub const CONTROL_H: Pixels = px(32.);
     pub const ROW_H: Pixels = px(36.);
+    // The redesign's roomier rhythm, used by the new plain-language screens
+    // only. Existing pages keep the sizes above, so nothing already built
+    // changes look.
+    pub const ROW_TALL: Pixels = px(52.);
+    pub const PAGE_PAD: Pixels = px(32.);
+    pub const TEXT_BODY: Pixels = px(14.);
+    pub const TILE: Pixels = px(32.);
 }
 
 pub const FONT_MONO: &str = "Cascadia Mono";

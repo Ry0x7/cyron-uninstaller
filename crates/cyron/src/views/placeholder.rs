@@ -21,6 +21,7 @@ use crate::ui;
 
 enum Kind {
     Storage,
+    Leftovers,
     History,
 }
 
@@ -35,6 +36,15 @@ impl PlaceholderView {
     pub fn storage() -> Self {
         Self {
             kind: Kind::Storage,
+            batches: None,
+            restoring: None,
+            last_restore: None,
+        }
+    }
+
+    pub fn leftovers() -> Self {
+        Self {
+            kind: Kind::Leftovers,
             batches: None,
             restoring: None,
             last_restore: None,
@@ -82,18 +92,24 @@ impl PlaceholderView {
     fn missing_tools(&self, cx: &Context<Self>) -> impl IntoElement {
         let (title, tools): (&str, &[(&str, &str)]) = match self.kind {
             Kind::Storage => (
-                "Storage & Cleanup tools",
+                "Coming to this screen",
                 &[
-                    ("Cleanup", "Review-first cache, removed-app evidence and developer project cleanup."),
-                    ("Disk space", "Treemap, largest files, duplicates and storage categories."),
-                    ("Search", "The native file index and its CSV/TXT export."),
+                    ("AI tools, Coding projects, Browsers, Windows", "Space you can safely remove, in four groups, each with a Review step before anything moves."),
+                    ("Disk map and file list", "With Show advanced tools on: what takes space, the largest files, duplicates and file types."),
+                ],
+            ),
+            Kind::Leftovers => (
+                "Coming to this screen",
+                &[
+                    ("Removed programs", "Folders and settings that programs left behind after they were removed."),
+                    ("Broken entries", "Startup and uninstall entries that point at programs that are gone."),
                 ],
             ),
             Kind::History => (
-                "Activity history",
+                "Coming with Show advanced tools",
                 &[
-                    ("Activity", "The timeline of scans, cleanups and uninstalls."),
-                    ("Cleanup log", "Every quarantine move and purge, with its digest."),
+                    ("Activity", "A timeline of scans, cleanups and removals."),
+                    ("Cleanup log", "Every file Cyron moved or deleted, with its checksum."),
                 ],
             ),
         };
@@ -104,7 +120,7 @@ impl PlaceholderView {
             .gap_3()
             .child(ui::section_title(title, cx))
             .child(ui::muted(
-                "These tools have not been rebuilt for the native window yet. Your data is untouched: history, quarantine and the search index stay where Cyron left them, and the tools will read them when they return.",
+                "These parts haven't been rebuilt for the new window yet. Your data is untouched, and they'll pick it up when they arrive.",
                 cx,
             ))
             .children(tools.iter().map(|(name, detail)| {
@@ -140,9 +156,9 @@ impl PlaceholderView {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(ui::section_title("Recovery", cx))
+                    .child(ui::section_title("Put back", cx))
                     .child(ui::muted(
-                        "Files Cyron moved aside. Restore puts every file back where it was and never overwrites a file that exists there now.",
+                        "Put back returns every file to where it was. It never replaces a file that's there now.",
                         cx,
                     )),
             )
@@ -159,8 +175,8 @@ impl PlaceholderView {
             ),
             Some(batches) if batches.is_empty() => ui::empty_state(
                 IconName::Archive,
-                "Nothing in quarantine",
-                "When Cyron cleans files it moves them here first, so you can bring them back.",
+                "Nothing removed yet",
+                "When Cyron removes files they wait here first, so you can put them back.",
                 None,
                 cx,
             ),
@@ -197,14 +213,14 @@ impl PlaceholderView {
                                     format!(
                                         "Moved {}{}",
                                         format::relative_time(batch.created_at, now),
-                                        if batch.has_registry_backup { " · includes a registry backup" } else { "" }
+                                        if batch.has_registry_backup { " · includes saved settings entries" } else { "" }
                                     ),
                                     cx,
                                 )),
                         )
                         .child(
                             Button::new(SharedString::from(format!("restore-{}", batch.run_id)))
-                                .label("Restore")
+                                .label("Put back")
                                 .small()
                                 .loading(busy)
                                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -218,20 +234,20 @@ impl PlaceholderView {
         let report = self.last_restore.as_ref().map(|result| match result {
             Ok(report) if report.failed == 0 && report.skipped == 0 => ui::banner(
                 Tone::Safe,
-                "Restored",
+                "Put back",
                 format!("{} files are back in their original folders.", format::count(report.restored)),
                 cx,
             ),
             Ok(report) => ui::banner(
                 Tone::Caution,
-                "Partly restored",
+                "Partly put back",
                 format!(
-                    "{} restored, {} skipped because a file already exists there, {} failed. Skipped files stay in quarantine.",
+                    "{} put back, {} skipped because a file is already there, {} failed. Skipped files stay in Recently removed.",
                     report.restored, report.skipped, report.failed
                 ),
                 cx,
             ),
-            Err(error) => ui::banner(Tone::Danger, "Restore did not run", error.clone(), cx),
+            Err(error) => ui::banner(Tone::Danger, "Nothing was put back", error.clone(), cx),
         });
 
         ui::card(cx)
@@ -247,8 +263,15 @@ impl PlaceholderView {
 impl Render for PlaceholderView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (title, subtitle) = match self.kind {
-            Kind::Storage => ("Storage & Cleanup", "Find what is using space and clean it safely."),
-            Kind::History => ("History & Recovery", "What Cyron did, and how to undo it."),
+            Kind::Storage => (
+                "Free up space",
+                "See what you can safely remove. Nothing changes until you review it.",
+            ),
+            Kind::Leftovers => ("Leftovers", "What removed programs left behind."),
+            Kind::History => (
+                "Recently removed",
+                "Everything Cyron removes waits here, so you can put it back.",
+            ),
         };
         let is_history = matches!(self.kind, Kind::History);
         div()
