@@ -6,11 +6,11 @@
 use cyron_core::cleanup::{QuarantineBatch, RestoreReport};
 use cyron_core::commands;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::Sizable;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    div, px, Context, FontWeight, IntoElement, ParentElement, Render, SharedString,
+    div, px, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
     StatefulInteractiveElement, Styled, Window,
 };
 
