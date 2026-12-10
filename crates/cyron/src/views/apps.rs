@@ -1,4 +1,4 @@
-use gpui_kit::{div, Context, IntoElement, Render, Window};
+use gpui_kit::{div, Context, IntoElement, ParentElement, Render, Window};
 
 pub struct AppsView;
 

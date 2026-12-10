@@ -76,7 +76,9 @@ pub fn percent(value: f64) -> String {
     if clamped >= 10.0 {
         format!("{}%", clamped.round() as u64)
     } else {
-        format!("{clamped:.1}%")
+        // Round half away from zero, as the former frontend's toFixed did;
+        // `{:.1}` rounds 4.25 down to 4.2.
+        format!("{:.1}%", (clamped * 10.0).round() / 10.0)
     }
 }
 
