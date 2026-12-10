@@ -1,5 +1,5 @@
 # Dependabot keeps the three dependency ecosystems current: the npm frontend
-# and test tooling, the Rust core in src-tauri, and the GitHub Actions used by
+# and test tooling, the Rust workspace (crates/cyron-core and crates/cyron), and the GitHub Actions used by
 # the workflows. Security updates are raised as soon as an advisory lands;
 # these entries add a weekly batch of ordinary version updates.
 version: 2
@@ -31,7 +31,7 @@ updates:
         update-types: ["version-update:semver-major"]
 
   - package-ecosystem: cargo
-    directory: /src-tauri
+    directory: /
     schedule:
       interval: weekly
       day: monday
