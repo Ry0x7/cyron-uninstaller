@@ -62,9 +62,26 @@ impl ReviewSheet {
         on_confirm: impl Fn(Vec<String>, &mut Window, &mut App) + 'static,
         cx: &mut Context<Self>,
     ) -> Self {
+        Self::with_ticked(verb, items, None, on_confirm, cx)
+    }
+
+    /// Like `new`, but starts with the caller's ticks instead of the
+    /// defaults: a screen that already chose (Free up space) shows exactly
+    /// that choice. Ids that aren't selectable are dropped, so a kept-safe
+    /// item can never arrive ticked.
+    pub fn with_ticked(
+        verb: impl Into<SharedString>,
+        items: Vec<ReviewItem>,
+        ticked: Option<HashSet<String>>,
+        on_confirm: impl Fn(Vec<String>, &mut Window, &mut App) + 'static,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let ticked = items
             .iter()
-            .filter(|item| item.level.ticked_by_default())
+            .filter(|item| match &ticked {
+                Some(chosen) => item.level.selectable() && chosen.contains(&item.id),
+                None => item.level.ticked_by_default(),
+            })
             .map(|item| item.id.clone())
             .collect();
         let needs_allow = commands::get_cleanup_mode(&core(cx).state);
@@ -287,5 +304,20 @@ pub fn review(
 ) {
     let verb = verb.into();
     let sheet = cx.new(|cx| ReviewSheet::new(verb, items, on_confirm, cx));
+    ReviewSheet::open(sheet, window, cx);
+}
+
+/// Opens the sheet with every listed item ticked: the caller has already
+/// chosen, and the sheet is the last look before anything moves.
+pub fn review_chosen(
+    verb: impl Into<SharedString>,
+    items: Vec<ReviewItem>,
+    on_confirm: impl Fn(Vec<String>, &mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let verb = verb.into();
+    let chosen: HashSet<String> = items.iter().map(|item| item.id.clone()).collect();
+    let sheet = cx.new(|cx| ReviewSheet::with_ticked(verb, items, Some(chosen), on_confirm, cx));
     ReviewSheet::open(sheet, window, cx);
 }

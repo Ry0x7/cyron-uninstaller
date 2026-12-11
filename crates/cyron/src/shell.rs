@@ -22,7 +22,7 @@ use crate::runtime::{AppEvent, Preferences};
 use crate::theme::{metrics, PaletteExt};
 use crate::views::{
     apps::AppsView, overview::OverviewView, performance::PerformanceView,
-    find_file::FindFile, placeholder::PlaceholderView, settings::SettingsView,
+    find_file::FindFile, free_space::FreeSpaceView, placeholder::PlaceholderView, settings::SettingsView,
 };
 
 actions!(
@@ -119,7 +119,7 @@ pub struct Workspace {
     apps: Option<Entity<AppsView>>,
     performance: Option<Entity<PerformanceView>>,
     settings: Option<Entity<SettingsView>>,
-    storage: Option<Entity<PlaceholderView>>,
+    storage: Option<Entity<FreeSpaceView>>,
     leftovers: Option<Entity<PlaceholderView>>,
     history: Option<Entity<PlaceholderView>>,
 }
@@ -188,6 +188,9 @@ impl Workspace {
                         if let Some(apps) = workspace.apps.clone() {
                             apps.update(cx, |apps, cx| apps.on_host_event(&event, cx));
                         }
+                        if let Some(storage) = workspace.storage.clone() {
+                            storage.update(cx, |storage, cx| storage.on_host_event(&event, cx));
+                        }
                     }
                 });
                 if alive.is_err() {
@@ -250,7 +253,7 @@ impl Workspace {
             }
             Destination::Storage => {
                 if self.storage.is_none() {
-                    self.storage = Some(cx.new(|_| PlaceholderView::storage()));
+                    self.storage = Some(cx.new(|cx| FreeSpaceView::new(window, cx)));
                 }
             }
             Destination::Leftovers => {
