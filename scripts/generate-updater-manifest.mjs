@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
- * Build the static Tauri updater manifest for a GitHub release.
+ * Build the static updater manifest (Tauri updater format) for a GitHub release.
  *
- * `npm run build:release` signs the NSIS setup executable as
- * `*-setup.exe.sig` when TAURI_SIGNING_PRIVATE_KEY is set. This script embeds
+ * Installed 0.2.x copies read this feed through tauri-plugin-updater.
+ * `npm run build:release` (scripts/package-windows.mjs --sign-updater) signs
+ * the NSIS setup executable as `*-setup.exe.sig` with TAURI_SIGNING_PRIVATE_KEY. This script embeds
  * that signature and the matching GitHub release download URL into
  * `latest.json`. The per-user NSIS setup is the preferred update package.
  *
@@ -45,7 +46,7 @@ const match = repository.match(/github\.com[/:]([^/]+)\/([^/]+?)(?:\.git)?\/?$/)
 if (!match) fail(`cannot derive a GitHub repository from "${repository}"`);
 const slug = `${match[1]}/${match[2]}`;
 
-const bundleDir = path.join(root, "src-tauri", "target", "release", "bundle");
+const bundleDir = path.join(root, "target", "release", "bundle");
 const nsisDir = path.join(bundleDir, "nsis");
 const outputPath = path.resolve(
   root,

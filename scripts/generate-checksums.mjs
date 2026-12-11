@@ -7,7 +7,7 @@
  * release bundles; the default is the repository root.
  *
  *   node scripts/generate-checksums.mjs
- *   node scripts/generate-checksums.mjs --output src-tauri/target/release/bundle/SHA256SUMS.txt
+ *   node scripts/generate-checksums.mjs --output target/release/bundle/SHA256SUMS.txt
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -25,7 +25,7 @@ const requireUpdater = args.includes("--require-updater");
 
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 const version = pkg.version;
-const bundleDir = path.join(root, "src-tauri", "target", "release", "bundle");
+const bundleDir = path.join(root, "target", "release", "bundle");
 const nsisDir = path.join(bundleDir, "nsis");
 const msiDir = path.join(bundleDir, "msi");
 
@@ -46,7 +46,7 @@ const files = [
   findOne(nsisDir, (name) => name.includes(version) && name.endsWith("-setup.exe"), "NSIS setup"),
   findOne(msiDir, (name) => name.includes(version) && name.endsWith(".msi"), "WiX MSI"),
 ];
-const mainExe = path.join(root, "src-tauri", "target", "release", "cyron.exe");
+const mainExe = path.join(root, "target", "release", "cyron.exe");
 if (!fs.existsSync(mainExe)) fail(`main executable not found: ${mainExe}`);
 files.push(mainExe);
 
@@ -54,7 +54,7 @@ const updaterManifest = path.join(bundleDir, "latest.json");
 if (fs.existsSync(updaterManifest)) files.push(updaterManifest);
 const updaterSignature = path.join(nsisDir, `${path.basename(files[0])}.sig`);
 if (requireUpdater && (!fs.existsSync(updaterManifest) || !fs.existsSync(updaterSignature))) {
-  fail("latest.json or the NSIS updater signature is missing; build with npm run build:release");
+  fail("latest.json or the NSIS updater signature is missing; build with npm run build:release (scripts/package-windows.mjs --sign-updater)");
 }
 
 const lines = files.map((file) => {

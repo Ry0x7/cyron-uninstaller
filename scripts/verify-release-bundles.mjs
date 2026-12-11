@@ -7,8 +7,8 @@ const root = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 const version = pkg.version;
 
-const nsisDir = path.join(root, "src-tauri", "target", "release", "bundle", "nsis");
-const msiDir = path.join(root, "src-tauri", "target", "release", "bundle", "msi");
+const nsisDir = path.join(root, "target", "release", "bundle", "nsis");
+const msiDir = path.join(root, "target", "release", "bundle", "msi");
 
 function findBundle(dir, prefix, ext) {
   if (!fs.existsSync(dir)) return null;

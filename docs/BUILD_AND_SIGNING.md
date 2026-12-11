@@ -61,8 +61,8 @@ npm run verify:metadata
 
 ### Build Types Explained:
 - **`npm run build:desktop`**: Invokes `tauri build --debug --no-bundle`. Emits `src-tauri/target/debug/cyron.exe` with embedded production assets; it runs standalone and is the executable used by the desktop E2E suite. The debug profile is not an optimized release build.
-- **`npm run build:unsigned`**: Builds optimized release binaries with embedded frontend assets into NSIS and WiX MSI installers under `src-tauri/target/release/bundle/`. Artifacts are Authenticode-unsigned (`UNSIGNED_RC`).
-- **`npm run build:release`**: Builds the same bundles with `src-tauri/tauri.release.conf.json`, which enables `bundle.createUpdaterArtifacts`. With `TAURI_SIGNING_PRIVATE_KEY` set, Tauri writes the NSIS setup signature (`*-setup.exe.sig`) used by the in-app updater. This is the release-feed build.
+- **`npm run build:unsigned`**: Runs `cargo build -p cyron --release --locked`, then `scripts/package-windows.mjs`, which builds the per-user NSIS setup from `packaging/windows/cyron.nsi` (NSIS 3) and the per-machine MSI from `packaging/windows/cyron.wxs` (WiX Toolset v5 with `WixToolset.UI.wixext`) under `target/release/bundle/`. File names, install folder, registry keys and the MSI UpgradeCode match the earlier Tauri bundles, so both upgrade a Tauri-era install in place. Artifacts are Authenticode-unsigned (`UNSIGNED_RC`).
+- **`npm run build:release`**: Builds the same bundles and signs the NSIS setup for the updater with `tauri signer sign --app-version <version>` from `@tauri-apps/cli`, writing `*-setup.exe.sig`. Requires `TAURI_SIGNING_PRIVATE_KEY` (and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` when the key has one). The setup accepts the flags the 0.2.x updater passes (`/P`, `/S`, `/UPDATE`, `/R`, `/ARGS`).
 - **`npm run build:signed`**: Builds release bundles and invokes `scripts/sign-build.ps1` to sign `cyron.exe`, NSIS setup, and WiX MSI packages with the Chryypt Organization Authenticode certificate (`CHRYYPT_SIGNED`). Authenticode signing is separate from the Tauri updater signature.
 
 ---
@@ -119,7 +119,10 @@ node scripts/generate-updater-manifest.mjs --tag v<version>
 npm run verify:updater
 ```
 
-The generated public key is committed in `tauri.conf.json` under `plugins.updater.pubkey`. The
+The matching public key was committed in `src-tauri/tauri.conf.json` under `plugins.updater.pubkey`
+(removed with the GPUI move; see git history before `7f9fb21`) and is built into every installed 0.2.x
+copy, so releases must keep signing with the same private key. The GPUI app itself has no in-app
+updater yet. The
 release workflow reads the private key and optional password from repository secrets:
 
 - `TAURI_SIGNING_PRIVATE_KEY`

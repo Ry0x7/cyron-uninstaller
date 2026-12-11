@@ -1,42 +1,44 @@
 # scripts/verify-windows-metadata.ps1
 # Verifies Windows PE VERSIONINFO, MSI database properties, NSIS installer metadata,
-# versions, icons, and packaging consistency against package.json and tauri.conf.json.
+# versions, icons, and packaging consistency against package.json, the Cargo
+# workspace and the packaging sources in packaging/windows.
 
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
 
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
 $pkgJsonPath = Join-Path $root "package.json"
-$tauriConfPath = Join-Path $root "src-tauri\tauri.conf.json"
+$cargoTomlPath = Join-Path $root "Cargo.toml"
+$nsisScriptPath = Join-Path $root "packaging\windows\cyron.nsi"
+$wixSourcePath = Join-Path $root "packaging\windows\cyron.wxs"
 
-if (-not (Test-Path $pkgJsonPath)) {
-    Write-Error "FAIL: package.json not found at $pkgJsonPath"
-}
-if (-not (Test-Path $tauriConfPath)) {
-    Write-Error "FAIL: tauri.conf.json not found at $tauriConfPath"
+foreach ($required in @($pkgJsonPath, $cargoTomlPath, $nsisScriptPath, $wixSourcePath)) {
+    if (-not (Test-Path $required)) {
+        Write-Error "FAIL: $required not found"
+    }
 }
 
 $pkg = Get-Content $pkgJsonPath -Raw | ConvertFrom-Json
-$tauriConf = Get-Content $tauriConfPath -Raw | ConvertFrom-Json
+$cargoToml = Get-Content $cargoTomlPath -Raw
+$nsisScript = Get-Content $nsisScriptPath -Raw -Encoding UTF8
+$wixSource = Get-Content $wixSourcePath -Raw -Encoding UTF8
 
 $expectedVersion = $pkg.version
 $expectedProductName = "Cyron Uninstaller"
 $expectedPublisher = "Chryypt"
 $expectedExeName = "cyron.exe"
-$expectedIdentifier = "dev.cyron.uninstaller"
 $expectedUpgradeCode = "{C2BCD648-205F-5904-9E5C-85726E376EC2}"
 $expectedHomepage = "https://github.com/Ry0x7/cyron-uninstaller"
 $expectedInstallerInternalName = "CyronUninstallerSetup"
 
-$installerIconPath = Join-Path $root "src-tauri\icons\icon.ico"
-$installerHooksPath = Join-Path $root "src-tauri\nsis\installer-hooks.nsh"
+$installerIconPath = Join-Path $root "assets\icons\icon.ico"
+$releaseDir = Join-Path $root "target\release"
 
 Write-Host "=== Cyron Windows Metadata Verification ===" -ForegroundColor Cyan
 Write-Host "Expected Product Name : $expectedProductName"
 Write-Host "Expected Version      : $expectedVersion"
 Write-Host "Expected Publisher    : $expectedPublisher"
 Write-Host "Expected Exe Name     : $expectedExeName"
-Write-Host "Expected App ID       : $expectedIdentifier"
 Write-Host "Expected Homepage     : $expectedHomepage"
 Write-Host ""
 
@@ -60,45 +62,36 @@ function Get-IconPixelHash([System.Drawing.Icon]$Icon) {
 }
 
 # 1. Config Consistency
-Write-Host "[1/6] Verifying Tauri Configuration..." -ForegroundColor Yellow
-if ($tauriConf.productName -ne $expectedProductName) {
-    $failures += "tauri.conf.json productName ('$($tauriConf.productName)') != expected '$expectedProductName'"
+Write-Host "[1/6] Verifying packaging sources..." -ForegroundColor Yellow
+$workspaceVersion = $null
+if ($cargoToml -match '(?ms)^\[workspace\.package\].*?^version\s*=\s*"([^"]+)"') {
+    $workspaceVersion = $Matches[1]
 }
-if ($tauriConf.version -ne $expectedVersion) {
-    $failures += "tauri.conf.json version ('$($tauriConf.version)') != package.json version '$expectedVersion'"
+if ($workspaceVersion -ne $expectedVersion) {
+    $failures += "Cargo workspace version ('$workspaceVersion') != package.json version '$expectedVersion'"
 }
-if ($tauriConf.identifier -ne $expectedIdentifier) {
-    $failures += "tauri.conf.json identifier ('$($tauriConf.identifier)') != expected '$expectedIdentifier'"
-}
-if ($tauriConf.bundle.publisher -ne $expectedPublisher) {
-    $failures += "tauri.conf.json bundle.publisher ('$($tauriConf.bundle.publisher)') != expected '$expectedPublisher'"
-}
-if ($tauriConf.bundle.homepage -ne $expectedHomepage) {
-    $failures += "tauri.conf.json bundle.homepage ('$($tauriConf.bundle.homepage)') != expected '$expectedHomepage'"
-}
-$confUpgradeCode = $tauriConf.bundle.windows.wix.upgradeCode
-if ($confUpgradeCode -and ("{$confUpgradeCode}".ToUpper() -ne $expectedUpgradeCode.ToUpper() -and $confUpgradeCode.ToUpper() -ne $expectedUpgradeCode.Trim('{}').ToUpper())) {
-    $failures += "tauri.conf.json bundle.windows.wix.upgradeCode ('$confUpgradeCode') != expected '$expectedUpgradeCode'"
-}
-
-# Verify icons
-foreach ($iconPath in $tauriConf.bundle.icon) {
-    $resolvedIcon = Join-Path $root "src-tauri\$iconPath"
-    if (-not (Test-Path $resolvedIcon)) {
-        $failures += "Icon resource missing: $resolvedIcon"
+foreach ($pair in @(
+    @('!define PRODUCTNAME "' + $expectedProductName + '"', "PRODUCTNAME"),
+    @('!define MANUFACTURER "' + $expectedPublisher + '"', "MANUFACTURER"),
+    @('!define HOMEPAGE "' + $expectedHomepage + '"', "HOMEPAGE"),
+    @('!define MAINBINARYNAME "cyron"', "MAINBINARYNAME"),
+    @('VIAddVersionKey "CompanyName" "${MANUFACTURER}"', "CompanyName version key"),
+    @('VIAddVersionKey "InternalName" "' + $expectedInstallerInternalName + '"', "InternalName version key")
+)) {
+    if (-not $nsisScript.Contains($pair[0])) {
+        $failures += "packaging/windows/cyron.nsi does not declare $($pair[1]) as expected ($($pair[0]))"
     }
 }
-
-# The NSIS installer, uninstaller and MSI ARP entry must all use the branded icon.
-$nsisConfig = $tauriConf.bundle.windows.nsis
-foreach ($key in @("installerIcon", "uninstallerIcon")) {
-    $iconValue = $nsisConfig.$key
-    if ([string]::IsNullOrWhiteSpace($iconValue)) {
-        $failures += "tauri.conf.json bundle.windows.nsis.$key is not configured"
-    } elseif (-not (Test-Path (Join-Path $root "src-tauri\$iconValue"))) {
-        $failures += "tauri.conf.json bundle.windows.nsis.$key points at a missing file: $iconValue"
-    }
+if ($nsisScript -notmatch 'InstallDir "\$LOCALAPPDATA\\\$\{PRODUCTNAME\}"') {
+    $failures += "packaging/windows/cyron.nsi no longer installs per user under `$LOCALAPPDATA\`${PRODUCTNAME}"
 }
+if ($wixSource -notmatch ('UpgradeCode="' + $expectedUpgradeCode.Trim('{}') + '"')) {
+    $failures += "packaging/windows/cyron.wxs UpgradeCode is not $expectedUpgradeCode"
+}
+if ($wixSource -notmatch ('Manufacturer="' + $expectedPublisher + '"')) {
+    $failures += "packaging/windows/cyron.wxs Manufacturer is not $expectedPublisher"
+}
+
 if (-not (Test-Path $installerIconPath)) {
     $failures += "Installer icon not found at $installerIconPath"
 } else {
@@ -119,23 +112,11 @@ if (-not (Test-Path $installerIconPath)) {
         }
     }
 }
-
-# Tauri's NSIS template does not emit CompanyName itself; the installer hook does.
-if ([string]::IsNullOrWhiteSpace($nsisConfig.installerHooks)) {
-    $failures += "tauri.conf.json bundle.windows.nsis.installerHooks is not configured"
-} elseif (-not (Test-Path $installerHooksPath)) {
-    $failures += "NSIS installer hooks file not found at $installerHooksPath"
-} else {
-    $hooksText = Get-Content $installerHooksPath -Raw
-    if ($hooksText -notmatch 'VIAddVersionKey\s+"CompanyName"\s+"' + [regex]::Escape($expectedPublisher) + '"') {
-        $failures += "NSIS installer hooks do not declare CompanyName '$expectedPublisher'"
-    }
-}
 Write-Host "Config consistency checks complete." -ForegroundColor Green
 
 # 2. Main Executable PE VERSIONINFO
 Write-Host "[2/6] Inspecting cyron.exe VERSIONINFO..." -ForegroundColor Yellow
-$exePath = Join-Path $root "src-tauri\target\release\$expectedExeName"
+$exePath = Join-Path $releaseDir $expectedExeName
 if (-not (Test-Path $exePath)) {
     $failures += "Compiled executable not found at $exePath. Run release build first."
 } else {
@@ -166,8 +147,8 @@ if (-not (Test-Path $exePath)) {
 
 # 3. NSIS Installer Metadata
 Write-Host "[3/6] Inspecting NSIS Installer Metadata..." -ForegroundColor Yellow
-$nsisDir = Join-Path $root "src-tauri\target\release\bundle\nsis"
-$nsisExe = Get-ChildItem -Path $nsisDir -Filter "*.exe" -ErrorAction SilentlyContinue |
+$nsisDir = Join-Path $releaseDir "bundle\nsis"
+$nsisExe = Get-ChildItem -Path $nsisDir -Filter "*-setup.exe" -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -like "*$expectedVersion*" } |
     Select-Object -First 1
 
@@ -201,7 +182,7 @@ if (-not $nsisExe) {
 
 # 4. WiX MSI Database Properties
 Write-Host "[4/6] Inspecting WiX MSI Database Properties..." -ForegroundColor Yellow
-$msiDir = Join-Path $root "src-tauri\target\release\bundle\msi"
+$msiDir = Join-Path $releaseDir "bundle\msi"
 $msiFile = Get-ChildItem -Path $msiDir -Filter "*.msi" -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -like "*$expectedVersion*" } |
     Select-Object -First 1

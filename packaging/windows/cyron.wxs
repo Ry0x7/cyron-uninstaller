@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Cyron Uninstaller per-machine MSI (WiX Toolset v5).
+
+  Built by scripts/package-windows.mjs:
+    wix build -arch x64 -ext WixToolset.UI.wixext
+      -d Version=0.2.10 -d MainBinary=target\release\cyron.exe
+      -d IconPath=assets\icons\icon.ico
+      packaging\windows\cyron.wxs -o "target\release\bundle\msi\Cyron Uninstaller_0.2.10_x64_en-US.msi"
+
+  This replaces the Tauri bundler's WiX template. The UpgradeCode, product name,
+  install folder and registry key are unchanged, so this MSI upgrades an MSI
+  install made by any earlier Tauri build. MSI installs are not offered in-app
+  updates; the updater feed lists only the per-user NSIS setup.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="Cyron Uninstaller"
+           Manufacturer="Chryypt"
+           Version="$(var.Version)"
+           UpgradeCode="C2BCD648-205F-5904-9E5C-85726E376EC2"
+           Language="1033"
+           Scope="perMachine"
+           Compressed="yes"
+           InstallerVersion="500">
+    <SummaryInformation Description="Windows Application Uninstaller, Disk Analyzer &amp; Cleaner"
+                        Manufacturer="Chryypt" />
+
+    <MajorUpgrade Schedule="afterInstallInitialize"
+                  AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of Cyron Uninstaller is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="ProductIcon" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="ProductIcon" />
+    <Property Id="ARPNOREPAIR" Value="yes" Secure="yes" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/Ry0x7/cyron-uninstaller" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/Ry0x7/cyron-uninstaller" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/Ry0x7/cyron-uninstaller" />
+
+    <!-- Reuse the folder an earlier MSI install recorded. -->
+    <Property Id="INSTALLDIR">
+      <RegistrySearch Id="PrevInstallDir" Root="HKCU" Key="Software\Chryypt\Cyron Uninstaller"
+                      Name="InstallDir" Type="raw" />
+    </Property>
+
+    <!-- Only re-create the desktop shortcut on upgrade if the person kept it. -->
+    <Property Id="DESKTOPSHORTCUTEXISTS" Secure="yes">
+      <DirectorySearch Id="DesktopShortcutSearch" Path="[DesktopFolder]" Depth="0">
+        <FileSearch Id="DesktopShortcutFile" Name="Cyron Uninstaller.lnk" />
+      </DirectorySearch>
+    </Property>
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLDIR" Name="Cyron Uninstaller" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="Cyron Uninstaller" />
+    </StandardDirectory>
+    <StandardDirectory Id="DesktopFolder" />
+
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="MainExecutable" Bitness="always64">
+        <File Id="MainExecutable" Source="$(var.MainBinary)" Name="cyron.exe" KeyPath="yes" Checksum="yes" />
+      </Component>
+      <Component Id="RegistryEntries" Bitness="always64">
+        <RegistryValue Root="HKCU" Key="Software\Chryypt\Cyron Uninstaller" Name="InstallDir"
+                       Type="string" Value="[INSTALLDIR]" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <DirectoryRef Id="ApplicationProgramsFolder">
+      <Component Id="ApplicationShortcut">
+        <Shortcut Id="ApplicationStartMenuShortcut"
+                  Name="Cyron Uninstaller"
+                  Description="Runs Cyron Uninstaller"
+                  Target="[#MainExecutable]"
+                  Icon="ProductIcon"
+                  WorkingDirectory="INSTALLDIR" />
+        <Shortcut Id="UninstallShortcut"
+                  Name="Uninstall Cyron Uninstaller"
+                  Description="Uninstalls Cyron Uninstaller"
+                  Target="[System64Folder]msiexec.exe"
+                  Arguments="/x [ProductCode]" />
+        <RemoveFolder Id="RemoveApplicationProgramsFolder" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\Chryypt\Cyron Uninstaller" Name="Start Menu Shortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <DirectoryRef Id="DesktopFolder">
+      <Component Id="ApplicationShortcutDesktop" Condition="NOT WIX_UPGRADE_DETECTED OR DESKTOPSHORTCUTEXISTS">
+        <Shortcut Id="ApplicationDesktopShortcut"
+                  Name="Cyron Uninstaller"
+                  Description="Runs Cyron Uninstaller"
+                  Target="[#MainExecutable]"
+                  WorkingDirectory="INSTALLDIR" />
+        <RegistryValue Root="HKCU" Key="Software\Chryypt\Cyron Uninstaller" Name="Desktop Shortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <Feature Id="MainProgram" Title="Application" Level="1" AllowAbsent="no" AllowAdvertise="no"
+             ConfigurableDirectory="INSTALLDIR">
+      <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="RegistryEntries" />
+      <ComponentRef Id="ApplicationShortcut" />
+      <ComponentRef Id="ApplicationShortcutDesktop" />
+    </Feature>
+
+    <!-- Launch checkbox on the last page, as the Tauri MSI had. -->
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch Cyron Uninstaller" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <Property Id="LAUNCHAPPARGS" Secure="yes" />
+    <CustomAction Id="LaunchApplication" Impersonate="yes" FileRef="MainExecutable"
+                  ExeCommand="[LAUNCHAPPARGS]" Return="asyncNoWait" />
+
+    <UI>
+      <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLDIR" />
+      <!-- No license page, as before: Welcome goes straight to the folder page. -->
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="2" Condition="1" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2" Condition="1" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchApplication"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed" />
+    </UI>
+  </Package>
+</Wix>
