@@ -6,6 +6,10 @@
  * and that the asset set is exactly the NSIS setup, the WiX MSI, the standalone
  * executable, latest.json and SHA256SUMS.txt for that version.
  *
+ * Releases after 0.2.10 are the GPUI app, a separate product named
+ * "Cyron Uninstaller GPUI"; their latest.json is the 0.2.10 feed, attached
+ * unchanged so Tauri-era installs stay on their own app.
+ *
  *   node scripts/verify-release.mjs v0.2.1
  *   node scripts/verify-release.mjs            # uses package.json version
  *
@@ -31,9 +35,20 @@ if (!/^v\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(tag)) {
   fail(`"${tag}" is not a release tag such as v0.2.1`);
 }
 
+// Last release of the Tauri-era "Cyron Uninstaller".
+const lastTauriVersion = [0, 2, 10];
+function isAfter(parts, base) {
+  for (let index = 0; index < base.length; index += 1) {
+    if (parts[index] !== base[index]) return parts[index] > base[index];
+  }
+  return false;
+}
+const isGpui = isAfter(version.split(/[-+]/)[0].split(".").map(Number), lastTauriVersion);
+const assetPrefix = isGpui ? "Cyron.Uninstaller.GPUI" : "Cyron.Uninstaller";
+
 const expectedAssets = [
-  `Cyron.Uninstaller_${version}_x64-setup.exe`,
-  `Cyron.Uninstaller_${version}_x64_en-US.msi`,
+  `${assetPrefix}_${version}_x64-setup.exe`,
+  `${assetPrefix}_${version}_x64_en-US.msi`,
   "latest.json",
   "SHA256SUMS.txt",
   "cyron.exe",

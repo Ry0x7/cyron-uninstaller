@@ -44,10 +44,9 @@ npm run build:desktop
 # 5. Build unsigned production release bundles (NSIS setup & WiX MSI)
 npm run build:unsigned
 
-# 5a. Build release bundles plus signed updater artifacts and latest.json
-#     Requires TAURI_SIGNING_PRIVATE_KEY in the environment.
+# 5a. Same bundles, as the release workflow builds them. GPUI releases make no
+#     updater signature; see "Updater Signing" below.
 npm run build:release
-node scripts/generate-updater-manifest.mjs --tag v0.2.2
 
 # 6. Build and sign release bundles with Chryypt Organization certificate
 npm run build:signed
@@ -61,8 +60,10 @@ npm run verify:metadata
 
 ### Build Types Explained:
 - **`npm run build:desktop`**: Invokes `tauri build --debug --no-bundle`. Emits `src-tauri/target/debug/cyron.exe` with embedded production assets; it runs standalone and is the executable used by the desktop E2E suite. The debug profile is not an optimized release build.
-- **`npm run build:unsigned`**: Runs `cargo build -p cyron --release --locked`, then `scripts/package-windows.mjs`, which builds the per-user NSIS setup from `packaging/windows/cyron.nsi` (NSIS 3) and the per-machine MSI from `packaging/windows/cyron.wxs` (WiX Toolset v5 with `WixToolset.UI.wixext`) under `target/release/bundle/`. File names, install folder, registry keys and the MSI UpgradeCode match the earlier Tauri bundles, so both upgrade a Tauri-era install in place. Artifacts are Authenticode-unsigned (`UNSIGNED_RC`).
-- **`npm run build:release`**: Builds the same bundles and signs the NSIS setup for the updater with `tauri signer sign --app-version <version>` from `@tauri-apps/cli`, writing `*-setup.exe.sig`. Requires `TAURI_SIGNING_PRIVATE_KEY` (and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` when the key has one). The setup accepts the flags the 0.2.x updater passes (`/P`, `/S`, `/UPDATE`, `/R`, `/ARGS`).
+- **`npm run build:unsigned`**: Runs `cargo build -p cyron --release --locked`, then `scripts/package-windows.mjs`, which builds the per-user NSIS setup from `packaging/windows/cyron.nsi` (NSIS 3) and the per-machine MSI from `packaging/windows/cyron.wxs` (WiX Toolset v5 with `WixToolset.UI.wixext`) under `target/release/bundle/`. Artifacts are Authenticode-unsigned (`UNSIGNED_RC`).
+- **`npm run build:release`**: The same command; the release workflow runs it as `node scripts/package-windows.mjs` after its own cargo build.
+
+The GPUI app is a separate product, **Cyron Uninstaller GPUI**, that installs beside the Tauri-era **Cyron Uninstaller** (0.2.10 and earlier). It has its own name, install folder (`%LOCALAPPDATA%\Cyron Uninstaller GPUI`, or `Program Files\Cyron Uninstaller GPUI` for the MSI), uninstall entry, shortcuts, `HKCU\Software\Chryypt\Cyron Uninstaller GPUI` key and MSI UpgradeCode, so installing, updating or removing one never touches the other. Both read and write the same app data in `%APPDATA%\dev.cyron.uninstaller`. The next GPUI release needs a version above 0.2.10.
 - **`npm run build:signed`**: Builds release bundles and invokes `scripts/sign-build.ps1` to sign `cyron.exe`, NSIS setup, and WiX MSI packages with the Chryypt Organization Authenticode certificate (`CHRYYPT_SIGNED`). Authenticode signing is separate from the Tauri updater signature.
 
 ---
@@ -81,7 +82,7 @@ Cyron classifies build and release artifacts into:
 
 ## 4. Chryypt Organization Signing (`CHRYYPT_SIGNED`)
 
-Cyron provides automated signing with a Chryypt Organization **self-signed** certificate. This proves artifact integrity and signer identity, not public trust. The GitHub release workflow now runs `npm run build:release` to create Tauri updater signatures, but it does not Authenticode-sign the published binaries. Published release assets remain unsigned unless a maintainer signs them locally before upload.
+Cyron provides automated signing with a Chryypt Organization **self-signed** certificate. This proves artifact integrity and signer identity, not public trust. The GitHub release workflow does not Authenticode-sign the published binaries. Published release assets remain unsigned unless a maintainer signs them locally before upload.
 
 The updater uses a separate minisign key pair. Its public key is committed in `tauri.conf.json`; its private key is never committed. Losing the private key prevents future in-app updates for installations that trust the current public key.
 
@@ -108,6 +109,13 @@ The updater uses a separate minisign key pair. Its public key is committed in `t
 
 ### Updater Signing (`TAURI_SIGNING_PRIVATE_KEY`)
 
+GPUI releases make no updater signature, and the release workflow no longer reads the signing
+secrets. Tauri-era installs check `releases/latest/download/latest.json`; each GPUI release attaches
+the v0.2.10 `latest.json` unchanged (`scripts/verify-legacy-updater-feed.mjs` checks it first), so
+those installs keep reporting that 0.2.10 is current and are never offered the GPUI setup. Older
+0.2.x installs can still update to 0.2.10. The rest of this section describes how the Tauri-era
+feed was signed; keep the private key backed up in case a 0.2.x fix release is ever needed.
+
 ```powershell
 # One-time key generation. Keep the private key out of Git.
 npm run tauri -- signer generate -w .tauri/cyron-updater.key
@@ -121,9 +129,9 @@ npm run verify:updater
 
 The matching public key was committed in `src-tauri/tauri.conf.json` under `plugins.updater.pubkey`
 (removed with the GPUI move; see git history before `7f9fb21`) and is built into every installed 0.2.x
-copy, so releases must keep signing with the same private key. The GPUI app itself has no in-app
-updater yet. The
-release workflow reads the private key and optional password from repository secrets:
+copy, so any further 0.2.x release must be signed with the same private key. The GPUI app itself has
+no in-app updater yet. The Tauri-era release workflow read the private key and optional password
+from repository secrets:
 
 - `TAURI_SIGNING_PRIVATE_KEY`
 - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (empty if the key has no password)
@@ -155,14 +163,14 @@ installations are directed to the release page instead.
 
 Windows metadata is enforced consistently across all artifacts and audited automatically by `scripts/verify-windows-metadata.ps1` (`WINDOWS_METADATA_OK`):
 
-- **Product Name**: `Cyron Uninstaller`
+- **Product Name**: `Cyron Uninstaller GPUI` (Tauri-era releases up to 0.2.10: `Cyron Uninstaller`)
 - **File Description**: `Windows Application Uninstaller, Disk Analyzer & Cleaner`
 - **Version**: Derived dynamically from `package.json` and `tauri.conf.json` (`0.2.6`)
 - **Original Filename**: `cyron.exe`
 - **Publisher**: `Chryypt`
 - **Copyright**: `Copyright © 2026 Chryypt`
 - **Application Identifier**: `dev.cyron.uninstaller`
-- **MSI UpgradeCode**: `{C2BCD648-205F-5904-9E5C-85726E376EC2}`
+- **MSI UpgradeCode**: `{1B682DAD-2AD3-44B7-8461-BA5B96E6896E}` (Tauri-era: `{C2BCD648-205F-5904-9E5C-85726E376EC2}`)
 
 ### Generated Release Bundles:
 - **NSIS Setup (current user)**: `src-tauri/target/release/bundle/nsis/Cyron Uninstaller_0.2.6_x64-setup.exe`

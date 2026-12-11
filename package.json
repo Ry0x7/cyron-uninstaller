@@ -43,14 +43,15 @@
     "dev:desktop": "node scripts/msvc-env.mjs npx tauri dev",
     "build:desktop": "node scripts/msvc-env.mjs npx tauri build --debug --no-bundle",
     "build:unsigned": "node scripts/package-windows.mjs --build",
-    "build:release": "node scripts/package-windows.mjs --build --sign-updater",
+    "build:release": "node scripts/package-windows.mjs --build",
     "package:windows": "node scripts/package-windows.mjs",
     "build:signed": "node scripts/msvc-env.mjs npx tauri build && powershell -ExecutionPolicy Bypass -File scripts/sign-build.ps1",
     "build:dev-signed": "node scripts/msvc-env.mjs npx tauri build && powershell -ExecutionPolicy Bypass -File scripts/sign-build.ps1",
     "verify:signatures": "powershell -ExecutionPolicy Bypass -File scripts/verify-signatures.ps1 -RunNegativeTests",
     "verify:metadata": "powershell -ExecutionPolicy Bypass -File scripts/verify-windows-metadata.ps1",
     "updater:manifest": "node scripts/generate-updater-manifest.mjs",
-    "verify:updater": "node scripts/verify-updater-artifacts.mjs"
+    "verify:updater": "node scripts/verify-updater-artifacts.mjs",
+    "verify:legacy-feed": "node scripts/verify-legacy-updater-feed.mjs --tag v0.2.10"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

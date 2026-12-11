@@ -43,11 +43,12 @@ npm run typecheck          # TypeScript check (0 errors)
 npm test                   # Frontend Vitest suite
 npm run test:desktop       # Real Tauri/WebView2 desktop E2E (10 journeys)
 npm run docs:check         # Verify documentation integrity
-npm run build:unsigned     # cargo release build + NSIS & MSI from packaging/windows (needs NSIS 3, WiX 5)
-npm run build:release      # Same, plus the updater .sig for the setup (requires TAURI_SIGNING_PRIVATE_KEY)
+npm run build:unsigned     # cargo release build + NSIS & MSI for "Cyron Uninstaller GPUI" (needs NSIS 3, WiX 5)
+npm run build:release      # Same; GPUI releases make no updater .sig
 npm run build:signed       # Build and sign with Chryypt Organization certificate
-npm run updater:manifest   # Generate latest.json from the NSIS setup signature
-npm run verify:updater     # Verify updater setup, signature and latest.json agree
+npm run updater:manifest   # Tauri-era only: generate latest.json from the NSIS setup signature
+npm run verify:updater     # Tauri-era only: verify updater setup, signature and latest.json agree
+npm run verify:legacy-feed # Check the downloaded v0.2.10 latest.json that GPUI releases attach unchanged
 npm run verify:signatures  # Authenticode signature & negative checks
 npm run verify:metadata    # Windows PE VERSIONINFO & MSI audit
 node scripts/msvc-env.mjs cargo test --manifest-path src-tauri/Cargo.toml
