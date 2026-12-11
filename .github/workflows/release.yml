@@ -80,12 +80,31 @@ jobs:
             throw "TAURI_SIGNING_PRIVATE_KEY is not configured. Add the Cyron updater private key as a repository secret before releasing."
           }
 
-      - name: Build Tauri Release Bundles With Updater Artifacts
+      # The Tauri bundler made the setup and MSI before the GPUI move. They are
+      # now built from packaging/windows with NSIS 3 and WiX Toolset v5.
+      - name: Install NSIS and WiX
+        shell: pwsh
+        run: |
+          $makensis = Get-Command makensis -ErrorAction SilentlyContinue
+          if (-not $makensis -and -not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "choco install nsis failed" }
+          }
+          dotnet tool install --global wix --version 5.0.2
+          if ($LASTEXITCODE -ne 0) { throw "dotnet tool install wix failed" }
+          $toolDir = Join-Path $env:USERPROFILE ".dotnet\tools"
+          & (Join-Path $toolDir "wix.exe") extension add -g WixToolset.UI.wixext/5.0.2
+          if ($LASTEXITCODE -ne 0) { throw "wix extension add failed" }
+          $toolDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Build the GPUI release executable
+        run: cargo build -p cyron --release --locked
+
+      - name: Package NSIS setup, MSI and updater signature
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: |
-          npm run build:release
+        run: node scripts/package-windows.mjs --sign-updater
 
       - name: Verify Release Bundles & Packaging
         run: |
@@ -112,18 +131,18 @@ jobs:
 
       - name: Generate SHA-256 Checksums
         run: |
-          node scripts/generate-checksums.mjs --output src-tauri/target/release/bundle/SHA256SUMS.txt --require-updater
+          node scripts/generate-checksums.mjs --output target/release/bundle/SHA256SUMS.txt --require-updater
 
       - name: Publish Release Assets
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         if: startsWith(github.ref, 'refs/tags/v')
         with:
           files: |
-            src-tauri/target/release/bundle/nsis/*.exe
-            src-tauri/target/release/bundle/msi/*.msi
-            src-tauri/target/release/cyron.exe
-            src-tauri/target/release/bundle/latest.json
-            src-tauri/target/release/bundle/SHA256SUMS.txt
+            target/release/bundle/nsis/*.exe
+            target/release/bundle/msi/*.msi
+            target/release/cyron.exe
+            target/release/bundle/latest.json
+            target/release/bundle/SHA256SUMS.txt
           draft: false
           prerelease: ${{ contains(github.ref_name, '-') }}
           name: "Cyron Uninstaller ${{ github.ref_name }}"

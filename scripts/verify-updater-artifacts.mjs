@@ -27,7 +27,7 @@ const match = repository.match(/github\.com[/:]([^/]+)\/([^/]+?)(?:\.git)?\/?$/)
 if (!match) fail(`cannot derive a GitHub repository from "${repository}"`);
 const slug = `${match[1]}/${match[2]}`;
 
-const bundleDir = path.join(root, "src-tauri", "target", "release", "bundle");
+const bundleDir = path.join(root, "target", "release", "bundle");
 const manifestPath = path.join(bundleDir, "latest.json");
 const nsisDir = path.join(bundleDir, "nsis");
 
@@ -83,13 +83,6 @@ if (signature !== platform.signature.trim()) {
 const expectedAsset = installerName.replace(/ /g, ".");
 if (path.basename(platform.url) !== expectedAsset) {
   fail(`latest.json URL ends in "${path.basename(platform.url)}", expected "${expectedAsset}"`);
-}
-
-const releaseConfig = JSON.parse(
-  readFileSync(path.join(root, "src-tauri", "tauri.release.conf.json"), "utf8"),
-);
-if (releaseConfig.bundle?.createUpdaterArtifacts !== true) {
-  fail("tauri.release.conf.json does not set bundle.createUpdaterArtifacts=true");
 }
 
 console.log("UPDATER_ARTIFACTS_OK");

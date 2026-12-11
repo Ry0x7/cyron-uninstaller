@@ -43,8 +43,8 @@ npm run typecheck          # TypeScript check (0 errors)
 npm test                   # Frontend Vitest suite
 npm run test:desktop       # Real Tauri/WebView2 desktop E2E (10 journeys)
 npm run docs:check         # Verify documentation integrity
-npm run build:unsigned     # Unsigned release bundles (NSIS & MSI)
-npm run build:release      # Bundles + signed updater artifacts (requires TAURI_SIGNING_PRIVATE_KEY)
+npm run build:unsigned     # cargo release build + NSIS & MSI from packaging/windows (needs NSIS 3, WiX 5)
+npm run build:release      # Same, plus the updater .sig for the setup (requires TAURI_SIGNING_PRIVATE_KEY)
 npm run build:signed       # Build and sign with Chryypt Organization certificate
 npm run updater:manifest   # Generate latest.json from the NSIS setup signature
 npm run verify:updater     # Verify updater setup, signature and latest.json agree
