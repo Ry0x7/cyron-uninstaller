@@ -20,7 +20,6 @@ use crate::theme::{PaletteExt, Tone};
 use crate::ui;
 
 enum Kind {
-    Storage,
     Leftovers,
     History,
 }
@@ -33,15 +32,6 @@ pub struct PlaceholderView {
 }
 
 impl PlaceholderView {
-    pub fn storage() -> Self {
-        Self {
-            kind: Kind::Storage,
-            batches: None,
-            restoring: None,
-            last_restore: None,
-        }
-    }
-
     pub fn leftovers() -> Self {
         Self {
             kind: Kind::Leftovers,
@@ -91,13 +81,6 @@ impl PlaceholderView {
 
     fn missing_tools(&self, cx: &Context<Self>) -> impl IntoElement {
         let (title, tools): (&str, &[(&str, &str)]) = match self.kind {
-            Kind::Storage => (
-                "Coming to this screen",
-                &[
-                    ("AI tools, Coding projects, Browsers, Windows", "Space you can safely remove, in four groups, each with a Review step before anything moves."),
-                    ("Disk map and file list", "With Show advanced tools on: what takes space, the largest files, duplicates and file types."),
-                ],
-            ),
             Kind::Leftovers => (
                 "Coming to this screen",
                 &[
@@ -263,10 +246,6 @@ impl PlaceholderView {
 impl Render for PlaceholderView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (title, subtitle) = match self.kind {
-            Kind::Storage => (
-                "Free up space",
-                "See what you can safely remove. Nothing changes until you review it.",
-            ),
             Kind::Leftovers => ("Leftovers", "What removed programs left behind."),
             Kind::History => (
                 "Recently removed",
