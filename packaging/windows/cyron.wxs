@@ -34,7 +34,7 @@
     <Icon Id="ProductIcon" SourceFile="$(var.IconPath)" />
     <Property Id="ARPPRODUCTICON" Value="ProductIcon" />
     <Property Id="ARPNOREPAIR" Value="yes" Secure="yes" />
-    <Property Id="ARPNOMODIFY" Value="1" />
+    <!-- ARPNOMODIFY is set by WixUI_InstallDir; declaring it here too fails the link (WIX0091). -->
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/Ry0x7/cyron-uninstaller" />
     <Property Id="ARPHELPLINK" Value="https://github.com/Ry0x7/cyron-uninstaller" />
     <Property Id="ARPURLUPDATEINFO" Value="https://github.com/Ry0x7/cyron-uninstaller" />
@@ -58,7 +58,6 @@
     <StandardDirectory Id="ProgramMenuFolder">
       <Directory Id="ApplicationProgramsFolder" Name="Cyron Uninstaller GPUI" />
     </StandardDirectory>
-    <StandardDirectory Id="DesktopFolder" />
 
     <DirectoryRef Id="INSTALLDIR">
       <Component Id="MainExecutable" Bitness="always64">
@@ -89,7 +88,7 @@
       </Component>
     </DirectoryRef>
 
-    <DirectoryRef Id="DesktopFolder">
+    <StandardDirectory Id="DesktopFolder">
       <Component Id="ApplicationShortcutDesktop" Condition="NOT WIX_UPGRADE_DETECTED OR DESKTOPSHORTCUTEXISTS">
         <Shortcut Id="ApplicationDesktopShortcut"
                   Name="Cyron Uninstaller GPUI"
@@ -99,7 +98,7 @@
         <RegistryValue Root="HKCU" Key="Software\Chryypt\Cyron Uninstaller GPUI" Name="Desktop Shortcut"
                        Type="integer" Value="1" KeyPath="yes" />
       </Component>
-    </DirectoryRef>
+    </StandardDirectory>
 
     <Feature Id="MainProgram" Title="Application" Level="1" AllowAbsent="no" AllowAdvertise="no"
              ConfigurableDirectory="INSTALLDIR">
