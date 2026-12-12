@@ -24,12 +24,14 @@ $nsisScript = Get-Content $nsisScriptPath -Raw -Encoding UTF8
 $wixSource = Get-Content $wixSourcePath -Raw -Encoding UTF8
 
 $expectedVersion = $pkg.version
-$expectedProductName = "Cyron Uninstaller"
+# The GPUI app is a separate product from the Tauri-era "Cyron Uninstaller"
+# (UpgradeCode C2BCD648-205F-5904-9E5C-85726E376EC2) and installs beside it.
+$expectedProductName = "Cyron Uninstaller GPUI"
 $expectedPublisher = "Chryypt"
 $expectedExeName = "cyron.exe"
-$expectedUpgradeCode = "{C2BCD648-205F-5904-9E5C-85726E376EC2}"
+$expectedUpgradeCode = "{1B682DAD-2AD3-44B7-8461-BA5B96E6896E}"
 $expectedHomepage = "https://github.com/Ry0x7/cyron-uninstaller"
-$expectedInstallerInternalName = "CyronUninstallerSetup"
+$expectedInstallerInternalName = "CyronUninstallerGPUISetup"
 
 $installerIconPath = Join-Path $root "assets\icons\icon.ico"
 $releaseDir = Join-Path $root "target\release"

@@ -1,24 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Cyron Uninstaller per-machine MSI (WiX Toolset v5).
+  Cyron Uninstaller GPUI per-machine MSI (WiX Toolset v5).
 
   Built by scripts/package-windows.mjs:
     wix build -arch x64 -ext WixToolset.UI.wixext
       -d Version=0.2.10 -d MainBinary=target\release\cyron.exe
       -d IconPath=assets\icons\icon.ico
-      packaging\windows\cyron.wxs -o "target\release\bundle\msi\Cyron Uninstaller_0.2.10_x64_en-US.msi"
+      packaging\windows\cyron.wxs -o "target\release\bundle\msi\Cyron Uninstaller GPUI_0.2.10_x64_en-US.msi"
 
-  This replaces the Tauri bundler's WiX template. The UpgradeCode, product name,
-  install folder and registry key are unchanged, so this MSI upgrades an MSI
-  install made by any earlier Tauri build. MSI installs are not offered in-app
-  updates; the updater feed lists only the per-user NSIS setup.
+  The GPUI app is a separate product from the Tauri-era "Cyron Uninstaller"
+  MSI and installs beside it: it has its own UpgradeCode, product name,
+  install folder, shortcuts and registry key, so it never upgrades or removes
+  the old MSI. The old UpgradeCode was C2BCD648-205F-5904-9E5C-85726E376EC2.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
-  <Package Name="Cyron Uninstaller"
+  <Package Name="Cyron Uninstaller GPUI"
            Manufacturer="Chryypt"
            Version="$(var.Version)"
-           UpgradeCode="C2BCD648-205F-5904-9E5C-85726E376EC2"
+           UpgradeCode="1B682DAD-2AD3-44B7-8461-BA5B96E6896E"
            Language="1033"
            Scope="perMachine"
            Compressed="yes"
@@ -28,7 +28,7 @@
 
     <MajorUpgrade Schedule="afterInstallInitialize"
                   AllowSameVersionUpgrades="yes"
-                  DowngradeErrorMessage="A newer version of Cyron Uninstaller is already installed." />
+                  DowngradeErrorMessage="A newer version of Cyron Uninstaller GPUI is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
     <Icon Id="ProductIcon" SourceFile="$(var.IconPath)" />
@@ -41,22 +41,22 @@
 
     <!-- Reuse the folder an earlier MSI install recorded. -->
     <Property Id="INSTALLDIR">
-      <RegistrySearch Id="PrevInstallDir" Root="HKCU" Key="Software\Chryypt\Cyron Uninstaller"
+      <RegistrySearch Id="PrevInstallDir" Root="HKCU" Key="Software\Chryypt\Cyron Uninstaller GPUI"
                       Name="InstallDir" Type="raw" />
     </Property>
 
     <!-- Only re-create the desktop shortcut on upgrade if the person kept it. -->
     <Property Id="DESKTOPSHORTCUTEXISTS" Secure="yes">
       <DirectorySearch Id="DesktopShortcutSearch" Path="[DesktopFolder]" Depth="0">
-        <FileSearch Id="DesktopShortcutFile" Name="Cyron Uninstaller.lnk" />
+        <FileSearch Id="DesktopShortcutFile" Name="Cyron Uninstaller GPUI.lnk" />
       </DirectorySearch>
     </Property>
 
     <StandardDirectory Id="ProgramFiles64Folder">
-      <Directory Id="INSTALLDIR" Name="Cyron Uninstaller" />
+      <Directory Id="INSTALLDIR" Name="Cyron Uninstaller GPUI" />
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder">
-      <Directory Id="ApplicationProgramsFolder" Name="Cyron Uninstaller" />
+      <Directory Id="ApplicationProgramsFolder" Name="Cyron Uninstaller GPUI" />
     </StandardDirectory>
     <StandardDirectory Id="DesktopFolder" />
 
@@ -65,7 +65,7 @@
         <File Id="MainExecutable" Source="$(var.MainBinary)" Name="cyron.exe" KeyPath="yes" Checksum="yes" />
       </Component>
       <Component Id="RegistryEntries" Bitness="always64">
-        <RegistryValue Root="HKCU" Key="Software\Chryypt\Cyron Uninstaller" Name="InstallDir"
+        <RegistryValue Root="HKCU" Key="Software\Chryypt\Cyron Uninstaller GPUI" Name="InstallDir"
                        Type="string" Value="[INSTALLDIR]" KeyPath="yes" />
       </Component>
     </DirectoryRef>
@@ -73,18 +73,18 @@
     <DirectoryRef Id="ApplicationProgramsFolder">
       <Component Id="ApplicationShortcut">
         <Shortcut Id="ApplicationStartMenuShortcut"
-                  Name="Cyron Uninstaller"
-                  Description="Runs Cyron Uninstaller"
+                  Name="Cyron Uninstaller GPUI"
+                  Description="Runs Cyron Uninstaller GPUI"
                   Target="[#MainExecutable]"
                   Icon="ProductIcon"
                   WorkingDirectory="INSTALLDIR" />
         <Shortcut Id="UninstallShortcut"
-                  Name="Uninstall Cyron Uninstaller"
-                  Description="Uninstalls Cyron Uninstaller"
+                  Name="Uninstall Cyron Uninstaller GPUI"
+                  Description="Uninstalls Cyron Uninstaller GPUI"
                   Target="[System64Folder]msiexec.exe"
                   Arguments="/x [ProductCode]" />
         <RemoveFolder Id="RemoveApplicationProgramsFolder" On="uninstall" />
-        <RegistryValue Root="HKCU" Key="Software\Chryypt\Cyron Uninstaller" Name="Start Menu Shortcut"
+        <RegistryValue Root="HKCU" Key="Software\Chryypt\Cyron Uninstaller GPUI" Name="Start Menu Shortcut"
                        Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </DirectoryRef>
@@ -92,11 +92,11 @@
     <DirectoryRef Id="DesktopFolder">
       <Component Id="ApplicationShortcutDesktop" Condition="NOT WIX_UPGRADE_DETECTED OR DESKTOPSHORTCUTEXISTS">
         <Shortcut Id="ApplicationDesktopShortcut"
-                  Name="Cyron Uninstaller"
-                  Description="Runs Cyron Uninstaller"
+                  Name="Cyron Uninstaller GPUI"
+                  Description="Runs Cyron Uninstaller GPUI"
                   Target="[#MainExecutable]"
                   WorkingDirectory="INSTALLDIR" />
-        <RegistryValue Root="HKCU" Key="Software\Chryypt\Cyron Uninstaller" Name="Desktop Shortcut"
+        <RegistryValue Root="HKCU" Key="Software\Chryypt\Cyron Uninstaller GPUI" Name="Desktop Shortcut"
                        Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </DirectoryRef>
@@ -110,7 +110,7 @@
     </Feature>
 
     <!-- Launch checkbox on the last page, as the Tauri MSI had. -->
-    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch Cyron Uninstaller" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch Cyron Uninstaller GPUI" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
     <Property Id="LAUNCHAPPARGS" Secure="yes" />
     <CustomAction Id="LaunchApplication" Impersonate="yes" FileRef="MainExecutable"

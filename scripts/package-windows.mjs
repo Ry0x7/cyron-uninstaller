@@ -3,17 +3,16 @@
  * Package the GPUI build of Cyron for Windows.
  *
  * Replaces `tauri build`. Produces, under target/release/bundle:
- *   nsis/Cyron Uninstaller_<version>_x64-setup.exe        per-user NSIS setup
- *   nsis/Cyron Uninstaller_<version>_x64-setup.exe.sig    updater signature (--sign-updater)
- *   msi/Cyron Uninstaller_<version>_x64_en-US.msi         per-machine WiX MSI
+ *   nsis/Cyron Uninstaller GPUI_<version>_x64-setup.exe   per-user NSIS setup
+ *   msi/Cyron Uninstaller GPUI_<version>_x64_en-US.msi    per-machine WiX MSI
  * from target/release/cyron.exe, which `cargo build -p cyron --release --locked`
  * writes (pass --build to run that first).
  *
- * The file names match what the Tauri bundler produced, so the release assets,
- * SHA256SUMS.txt and latest.json keep the same shape.
+ * The GPUI app is a separate product from the Tauri-era "Cyron Uninstaller"
+ * and installs beside it (see packaging/windows). Its setup is not signed for
+ * the old app's in-app updater, so 0.2.x installs are never updated onto it.
  *
  *   node scripts/package-windows.mjs --build
- *   node scripts/package-windows.mjs --sign-updater          # needs TAURI_SIGNING_PRIVATE_KEY
  *   node scripts/package-windows.mjs --no-msi                # NSIS only (makensis also runs on Linux)
  *
  * Tools: makensis (NSIS 3) on PATH or in Program Files; wix (WiX Toolset v5
@@ -47,7 +46,7 @@ function run(command, commandArgs, options = {}) {
 }
 
 // The workspace version is the release version; package.json must agree
-// because the updater and checksum scripts read it.
+// because the checksum and bundle scripts read it.
 function workspaceVersion() {
   const cargo = readFileSync(path.join(root, "Cargo.toml"), "utf8");
   const section = cargo.split(/^\[workspace\.package\]\s*$/m)[1];
@@ -82,7 +81,8 @@ if (statSync(mainExe).size < 1024 * 1024) {
 const bundleDir = path.join(releaseDir, "bundle");
 const nsisDir = path.join(bundleDir, "nsis");
 const msiDir = path.join(bundleDir, "msi");
-const productName = "Cyron Uninstaller";
+// Must match PRODUCTNAME in cyron.nsi and the Package Name in cyron.wxs.
+const productName = "Cyron Uninstaller GPUI";
 const setupPath = path.join(nsisDir, `${productName}_${version}_x64-setup.exe`);
 const msiPath = path.join(msiDir, `${productName}_${version}_x64_en-US.msi`);
 
@@ -119,21 +119,6 @@ if (!args.has("--no-nsis")) {
   ]);
   if (!existsSync(setupPath)) fail(`makensis did not write ${setupPath}`);
   console.log(`NSIS_OK ${setupPath}`);
-
-  if (args.has("--sign-updater")) {
-    if (!process.env.TAURI_SIGNING_PRIVATE_KEY && !process.env.TAURI_SIGNING_PRIVATE_KEY_PATH) {
-      fail("TAURI_SIGNING_PRIVATE_KEY is not set; the updater signature cannot be made");
-    }
-    // Same minisign signer and trusted comment `tauri build` used, so 0.2.x
-    // installs verify it against the public key they already carry.
-    // The CLI is run with node directly, not through npx, so the setup's path
-    // (it contains a space) reaches the signer as one argument on Windows.
-    const tauriCli = path.join(root, "node_modules", "@tauri-apps", "cli", "tauri.js");
-    if (!existsSync(tauriCli)) fail(`${tauriCli} not found; run npm ci first`);
-    run(process.execPath, [tauriCli, "signer", "sign", "--app-version", version, setupPath]);
-    if (!existsSync(`${setupPath}.sig`)) fail(`signer did not write ${setupPath}.sig`);
-    console.log(`UPDATER_SIGNATURE_OK ${setupPath}.sig`);
-  }
 }
 
 if (!args.has("--no-msi")) {

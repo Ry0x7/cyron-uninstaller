@@ -11,7 +11,9 @@ fn main() {
         .set("OriginalFilename", "cyron.exe")
         .set("InternalName", "cyron.exe")
         .set("FileDescription", "Windows Application Uninstaller, Disk Analyzer & Cleaner")
-        .set("ProductName", "Cyron Uninstaller")
+        // The GPUI app is its own product, installed beside the Tauri-era app;
+        // packaging/windows uses the same name.
+        .set("ProductName", "Cyron Uninstaller GPUI")
         .set("CompanyName", "Chryypt")
         .set("LegalCopyright", "Copyright © 2026 Chryypt");
     if let Err(error) = resource.compile() {

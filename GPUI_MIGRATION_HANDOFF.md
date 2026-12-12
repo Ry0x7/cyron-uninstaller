@@ -83,7 +83,7 @@ Files:
 ## Regressions to resolve or document before merge
 
 - In-app **signed updater** (`tauri-plugin-updater`) is gone. Plan: add a "releases" URL to `open_supported_tool` as a stopgap, or build a minisign-verified updater. AGENTS.md invariant 10 must be updated either way.
-- **Installer packaging** (NSIS/MSI via the Tauri bundler) is gone. Ported: `packaging/windows/cyron.nsi` and `cyron.wxs`, built by `scripts/package-windows.mjs`.
+- **Installer packaging** (NSIS/MSI via the Tauri bundler) is gone. Ported: `packaging/windows/cyron.nsi` and `cyron.wxs`, built by `scripts/package-windows.mjs`. The GPUI app ships as a separate product, "Cyron Uninstaller GPUI", that installs beside the Tauri-era app; GPUI releases attach the v0.2.10 `latest.json` unchanged so 0.2.x installs are never updated onto it.
 - **Desktop E2E** (WebDriver/UIA, `tests/desktop`) no longer applies. GPUI's UI Automation and screen-reader support is limited, which is an accessibility regression compared with WebView2.
 - Not yet ported: Storage & Cleanup (Cleaner, Analyzer, Duplicates, Search), Activity, Hunter Mode, the Explorer modals (force delete, find locks, kill process), the Startup tab and Diagnose.
 - Docs to rewrite: AGENTS.md (stack, IPC invariant 1, commands, gotchas such as the WebView2 cache), ARCHITECTURE, BUILD_AND_SIGNING, DESIGN (components), README, and CI workflows. Also remove `package.json` and React once nothing depends on them.

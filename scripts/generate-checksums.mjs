@@ -54,7 +54,7 @@ const updaterManifest = path.join(bundleDir, "latest.json");
 if (fs.existsSync(updaterManifest)) files.push(updaterManifest);
 const updaterSignature = path.join(nsisDir, `${path.basename(files[0])}.sig`);
 if (requireUpdater && (!fs.existsSync(updaterManifest) || !fs.existsSync(updaterSignature))) {
-  fail("latest.json or the NSIS updater signature is missing; build with npm run build:release (scripts/package-windows.mjs --sign-updater)");
+  fail("latest.json or the NSIS updater signature is missing; --require-updater applies only to Tauri-era (0.2.x) builds");
 }
 
 const lines = files.map((file) => {
