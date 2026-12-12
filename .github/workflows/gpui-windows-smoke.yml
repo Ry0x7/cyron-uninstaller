@@ -1,0 +1,195 @@
+# Temporary smoke test for the GPUI installers. Runs only on pushes to the
+# test/gpui-windows-smoke branch and publishes nothing: no release, no tag,
+# no Pages deploy. The branch is deleted after the run.
+name: GPUI Windows smoke test
+
+on:
+  push:
+    branches:
+      - test/gpui-windows-smoke
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Build, install beside 0.2.10, launch, uninstall
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
+      LEGACY_TAG: v0.2.10
+      OLD_NAME: Cyron Uninstaller
+      NEW_NAME: Cyron Uninstaller GPUI
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Install the published 0.2.10 Tauri app silently
+        run: |
+          New-Item -ItemType Directory -Force smoke | Out-Null
+          gh release download $env:LEGACY_TAG --repo "${{ github.repository }}" --pattern "Cyron.Uninstaller_0.2.10_x64-setup.exe" --pattern SHA256SUMS.txt --dir smoke/legacy --clobber
+          if ($LASTEXITCODE -ne 0) { throw "download failed" }
+          $setup = "smoke/legacy/Cyron.Uninstaller_0.2.10_x64-setup.exe"
+          $expected = (Get-Content smoke/legacy/SHA256SUMS.txt | Where-Object { $_ -match 'Cyron\.Uninstaller_0\.2\.10_x64-setup\.exe$' }).Split(' ')[0]
+          $actual = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "0.2.10 setup hash $actual != $expected" }
+          $p = Start-Process -FilePath (Resolve-Path $setup) -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "0.2.10 setup exited $($p.ExitCode)" }
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$env:OLD_NAME"
+          $props = Get-ItemProperty $key
+          Write-Host "0.2.10 installed: $($props.DisplayName) $($props.DisplayVersion) at $($props.InstallLocation)"
+          if ($props.DisplayVersion -ne '0.2.10') { throw "unexpected old version $($props.DisplayVersion)" }
+          $oldExe = Join-Path $env:LOCALAPPDATA "$env:OLD_NAME\cyron.exe"
+          if (-not (Test-Path $oldExe)) { throw "$oldExe missing" }
+          "OLD_EXE=$oldExe" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "OLD_EXE_HASH=$((Get-FileHash $oldExe).Hash)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "OLD_KEY_JSON=$((Get-ItemProperty $key | Select-Object DisplayName,DisplayVersion,InstallLocation,UninstallString | ConvertTo-Json -Compress))" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build the GPUI release executable
+        run: cargo build -p cyron --release --locked
+
+      - name: Install NSIS and WiX
+        run: |
+          $makensis = Get-Command makensis -ErrorAction SilentlyContinue
+          if (-not $makensis -and -not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "choco install nsis failed" }
+          }
+          dotnet tool install --global wix --version 5.0.2
+          if ($LASTEXITCODE -ne 0) { throw "dotnet tool install wix failed" }
+          $toolDir = Join-Path $env:USERPROFILE ".dotnet\tools"
+          & (Join-Path $toolDir "wix.exe") extension add -g WixToolset.UI.wixext/5.0.2
+          if ($LASTEXITCODE -ne 0) { throw "wix extension add failed" }
+          $toolDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Package NSIS setup and MSI (same command as the release job)
+        run: |
+          node scripts/package-windows.mjs
+          if ($LASTEXITCODE -ne 0) { throw "packaging failed" }
+
+      - name: Release-job checks on the real bundles
+        run: |
+          node scripts/verify-release-bundles.mjs
+          if ($LASTEXITCODE -ne 0) { throw "bundle check failed" }
+          powershell -ExecutionPolicy Bypass -File scripts/verify-windows-metadata.ps1
+          if ($LASTEXITCODE -ne 0) { throw "metadata audit failed" }
+          gh release download $env:LEGACY_TAG --repo "${{ github.repository }}" --pattern latest.json --dir target/release/bundle --clobber
+          if ($LASTEXITCODE -ne 0) { throw "latest.json download failed" }
+          node scripts/verify-legacy-updater-feed.mjs --tag $env:LEGACY_TAG
+          if ($LASTEXITCODE -ne 0) { throw "legacy feed check failed" }
+          node scripts/generate-checksums.mjs --output target/release/bundle/SHA256SUMS.txt
+          if ($LASTEXITCODE -ne 0) { throw "checksums failed" }
+
+      - name: Install the GPUI setup silently beside 0.2.10
+        run: |
+          $setup = Get-ChildItem target/release/bundle/nsis -Filter "*-setup.exe" | Select-Object -First 1
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "GPUI setup exited $($p.ExitCode)" }
+          $newKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$env:NEW_NAME"
+          $props = Get-ItemProperty $newKey
+          Write-Host "GPUI installed: $($props.DisplayName) $($props.DisplayVersion) at $($props.InstallLocation)"
+          if ($props.DisplayName -ne $env:NEW_NAME) { throw "DisplayName is $($props.DisplayName)" }
+          $newExe = Join-Path $env:LOCALAPPDATA "$env:NEW_NAME\cyron.exe"
+          if (-not (Test-Path $newExe)) { throw "$newExe missing" }
+          if (-not (Test-Path (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$env:NEW_NAME.lnk"))) { throw "Start menu shortcut missing" }
+          "NEW_EXE=$newExe" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          (Get-Item $newExe).VersionInfo | Format-List ProductName,FileDescription,ProductVersion,CompanyName
+
+      - name: Check the 0.2.10 install is untouched
+        run: |
+          if ((Get-FileHash $env:OLD_EXE).Hash -ne $env:OLD_EXE_HASH) { throw "the 0.2.10 cyron.exe changed" }
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$env:OLD_NAME"
+          $now = Get-ItemProperty $key | Select-Object DisplayName,DisplayVersion,InstallLocation,UninstallString | ConvertTo-Json -Compress
+          if ($now -ne $env:OLD_KEY_JSON) { throw "the 0.2.10 uninstall entry changed: $now" }
+          Write-Host "0.2.10 untouched"
+
+      - name: Launch both apps side by side
+        continue-on-error: true
+        run: |
+          New-Item -ItemType Directory -Force smoke/screens | Out-Null
+          $old = Start-Process -FilePath $env:OLD_EXE -PassThru
+          $new = Start-Process -FilePath $env:NEW_EXE -PassThru
+          Start-Sleep -Seconds 25
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+          $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+          $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+          $bitmap.Save("smoke/screens/both-apps.png")
+          Get-Process cyron -ErrorAction SilentlyContinue | Select-Object Id, Path, MainWindowTitle, Responding | Format-Table -AutoSize | Out-String -Width 300 | Write-Host
+          $old.Refresh(); $new.Refresh()
+          Write-Host "0.2.10 running: $(-not $old.HasExited)  GPUI running: $(-not $new.HasExited)"
+          if ($new.HasExited) { Write-Host "GPUI exit code: $($new.ExitCode)" }
+          Get-Process cyron -ErrorAction SilentlyContinue | Stop-Process -Force
+          if ($new.HasExited -and $new.ExitCode -ne 0) { throw "the GPUI app exited early" }
+
+      - name: Run the GPUI setup again over itself (update path)
+        run: |
+          $setup = Get-ChildItem target/release/bundle/nsis -Filter "*-setup.exe" | Select-Object -First 1
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "second GPUI setup exited $($p.ExitCode)" }
+          if (-not (Test-Path $env:NEW_EXE)) { throw "$env:NEW_EXE missing after reinstall" }
+          Write-Host "reinstall OK"
+
+      - name: Uninstall the GPUI app silently
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA $env:NEW_NAME
+          Start-Process -FilePath (Join-Path $dir "uninstall.exe") -ArgumentList '/S' -Wait
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$env:NEW_NAME"
+          for ($i = 0; $i -lt 60 -and (Test-Path $key); $i++) { Start-Sleep -Seconds 1 }
+          for ($i = 0; $i -lt 30 -and (Test-Path (Join-Path $dir "cyron.exe")); $i++) { Start-Sleep -Seconds 1 }
+          if (Test-Path $key) { throw "GPUI uninstall entry still present" }
+          if (Test-Path (Join-Path $dir "cyron.exe")) { throw "GPUI cyron.exe still present" }
+          if (Test-Path "HKCU:\Software\Chryypt\$env:NEW_NAME") { Write-Host "note: HKCU\Software\Chryypt\$env:NEW_NAME remains" }
+          if (Test-Path (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$env:NEW_NAME.lnk")) { throw "Start menu shortcut remains" }
+          Write-Host "GPUI uninstalled"
+          if ((Get-FileHash $env:OLD_EXE).Hash -ne $env:OLD_EXE_HASH) { throw "the 0.2.10 cyron.exe changed" }
+          if (-not (Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$env:OLD_NAME")) { throw "the 0.2.10 uninstall entry is gone" }
+          Write-Host "0.2.10 still installed"
+
+      - name: Install and remove the GPUI MSI silently
+        run: |
+          New-Item -ItemType Directory -Force smoke/logs | Out-Null
+          $msi = (Get-ChildItem target/release/bundle/msi -Filter "*.msi" | Select-Object -First 1).FullName
+          $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart /l*v `"$PWD\smoke\logs\msi-install.log`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "msiexec install exited $($p.ExitCode)" }
+          $entry = Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" | Where-Object { $_.DisplayName -eq $env:NEW_NAME } | Select-Object -First 1
+          if (-not $entry) { throw "no HKLM uninstall entry for the MSI" }
+          $exe = Join-Path $env:ProgramFiles "$env:NEW_NAME\cyron.exe"
+          if (-not (Test-Path $exe)) { throw "$exe missing" }
+          Write-Host "MSI installed: $($entry.DisplayName) $($entry.DisplayVersion) $($entry.PSChildName)"
+          if ((Get-FileHash $env:OLD_EXE).Hash -ne $env:OLD_EXE_HASH) { throw "the 0.2.10 cyron.exe changed" }
+          $p = Start-Process msiexec.exe -ArgumentList "/x $($entry.PSChildName) /qn /norestart /l*v `"$PWD\smoke\logs\msi-remove.log`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "msiexec remove exited $($p.ExitCode)" }
+          if (Test-Path $exe) { throw "$exe still present after removal" }
+          if ((Get-FileHash $env:OLD_EXE).Hash -ne $env:OLD_EXE_HASH) { throw "the 0.2.10 cyron.exe changed" }
+          Write-Host "MSI removed; 0.2.10 untouched"
+
+      - name: Upload screenshots, logs and installers
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gpui-smoke
+          retention-days: 7
+          path: |
+            smoke/screens
+            smoke/logs
+            target/release/bundle/nsis/*.exe
+            target/release/bundle/msi/*.msi
+            target/release/bundle/SHA256SUMS.txt
