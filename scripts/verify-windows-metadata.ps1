@@ -73,12 +73,12 @@ if ($workspaceVersion -ne $expectedVersion) {
     $failures += "Cargo workspace version ('$workspaceVersion') != package.json version '$expectedVersion'"
 }
 foreach ($pair in @(
-    @('!define PRODUCTNAME "' + $expectedProductName + '"', "PRODUCTNAME"),
-    @('!define MANUFACTURER "' + $expectedPublisher + '"', "MANUFACTURER"),
-    @('!define HOMEPAGE "' + $expectedHomepage + '"', "HOMEPAGE"),
+    @(('!define PRODUCTNAME "' + $expectedProductName + '"'), "PRODUCTNAME"),
+    @(('!define MANUFACTURER "' + $expectedPublisher + '"'), "MANUFACTURER"),
+    @(('!define HOMEPAGE "' + $expectedHomepage + '"'), "HOMEPAGE"),
     @('!define MAINBINARYNAME "cyron"', "MAINBINARYNAME"),
     @('VIAddVersionKey "CompanyName" "${MANUFACTURER}"', "CompanyName version key"),
-    @('VIAddVersionKey "InternalName" "' + $expectedInstallerInternalName + '"', "InternalName version key")
+    @(('VIAddVersionKey "InternalName" "' + $expectedInstallerInternalName + '"'), "InternalName version key")
 )) {
     if (-not $nsisScript.Contains($pair[0])) {
         $failures += "packaging/windows/cyron.nsi does not declare $($pair[1]) as expected ($($pair[0]))"
