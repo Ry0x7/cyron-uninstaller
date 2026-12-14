@@ -1,23 +1,20 @@
-; Cyron Uninstaller GPUI per-user NSIS setup.
+; Cyron Uninstaller per-user NSIS setup.
 ;
 ; Built by scripts/package-windows.mjs, which passes these defines:
 ;   VERSION            0.2.10              (workspace version)
 ;   VERSIONWITHBUILD   0.2.10.0            (numeric four-part version)
 ;   MAINBINARYSRCPATH  ..\..\target\release\cyron.exe
-;   OUTFILE            ..\..\target\release\bundle\nsis\Cyron Uninstaller GPUI_0.2.10_x64-setup.exe
+;   OUTFILE            ..\..\target\release\bundle\nsis\Cyron Uninstaller_0.2.10_x64-setup.exe
 ;
-; The GPUI app is a separate product from the Tauri-era "Cyron Uninstaller"
-; and installs beside it. Its name, install folder, uninstall entry,
-; shortcuts and HKCU keys all use PRODUCTNAME below, so installing,
-; updating or uninstalling one never touches the other. The old app's
-; in-app updater is not pointed at this setup.
-;
-; The /P (passive), /S (silent), /UPDATE, /R and /ARGS flags work as they
-; did in the Tauri template.
+; This replaces the Tauri bundler's NSIS template. It keeps the same install
+; location, registry keys and command-line flags so that:
+;   - a copy installed by any earlier Tauri setup is upgraded in place,
+;   - the 0.2.x in-app updater (tauri-plugin-updater) can run this setup with
+;     its usual arguments: /P (passive), /S (silent), /UPDATE, /R and /ARGS,
+;   - uninstall.exe from this setup removes a Tauri-era install cleanly.
 ;
 ; App data in %APPDATA%\dev.cyron.uninstaller (history, cleanup log,
-; quarantine) is shared with the old app on purpose and is never touched
-; by install, update or uninstall.
+; quarantine) is never touched by install, update or uninstall.
 
 Unicode true
 ManifestDPIAware true
@@ -37,7 +34,7 @@ RequestExecutionLevel user
   !error "OUTFILE is not defined."
 !endif
 
-!define PRODUCTNAME "Cyron Uninstaller GPUI"
+!define PRODUCTNAME "Cyron Uninstaller"
 !define MANUFACTURER "Chryypt"
 !define HOMEPAGE "https://github.com/Ry0x7/cyron-uninstaller"
 !define COPYRIGHT "Copyright © 2026 Chryypt"
@@ -45,8 +42,7 @@ RequestExecutionLevel user
 !define MAINBINARYNAME "cyron"
 !define ICONPATH "..\..\assets\icons\icon.ico"
 
-; Same layout of keys the Tauri template wrote for installMode "currentUser"
-; (HKCU), under this product's own name.
+; Same keys the Tauri template wrote for installMode "currentUser" (HKCU).
 !define WINDOWSUNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall"
 !define UNINSTKEY "${WINDOWSUNINSTKEY}\${PRODUCTNAME}"
 !define MANUKEY "Software\${MANUFACTURER}"
@@ -72,8 +68,8 @@ VIAddVersionKey "LegalCopyright" "${COPYRIGHT}"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "CompanyName" "${MANUFACTURER}"
-VIAddVersionKey "InternalName" "CyronUninstallerGPUISetup"
-VIAddVersionKey "OriginalFilename" "CyronUninstallerGPUISetup.exe"
+VIAddVersionKey "InternalName" "CyronUninstallerSetup"
+VIAddVersionKey "OriginalFilename" "CyronUninstallerSetup.exe"
 
 Var PassiveMode     ; /P
 Var UpdateMode      ; /UPDATE
@@ -215,8 +211,8 @@ Function .onInit
     StrCpy $NoShortcutMode 1
   ${EndIf}
 
-  ; A /D= path wins. Otherwise reuse the folder an earlier install of this
-  ; product recorded.
+  ; A /D= path wins. Otherwise reuse the folder an earlier install recorded,
+  ; which is where a Tauri-era copy lives.
   ${If} $INSTDIR == "$LOCALAPPDATA\${PRODUCTNAME}"
     ReadRegStr $R3 HKCU "${MANUPRODUCTKEY}" ""
     ${If} $R3 != ""

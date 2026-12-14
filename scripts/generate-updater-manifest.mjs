@@ -3,8 +3,7 @@
  * Build the static updater manifest (Tauri updater format) for a GitHub release.
  *
  * Installed 0.2.x copies read this feed through tauri-plugin-updater.
- * Tauri-era (0.2.10 and earlier) only; GPUI releases attach the v0.2.10 feed
- * unchanged instead. The Tauri-era `npm run build:release` signed
+ * `npm run build:release` (scripts/package-windows.mjs --sign-updater) signs
  * the NSIS setup executable as `*-setup.exe.sig` with TAURI_SIGNING_PRIVATE_KEY. This script embeds
  * that signature and the matching GitHub release download URL into
  * `latest.json`. The per-user NSIS setup is the preferred update package.
