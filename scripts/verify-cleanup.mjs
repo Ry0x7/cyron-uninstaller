@@ -17,7 +17,7 @@ const args = [
   "run",
   "--quiet",
   "--manifest-path",
-  "crates/cyron-core/Cargo.toml",
+  "src-tauri/Cargo.toml",
   "--example",
   "cleanup_fixture",
 ];
