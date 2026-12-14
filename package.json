@@ -74,7 +74,7 @@
     "@wdio/mocha-framework": "^9.33.1",
     "@wdio/spec-reporter": "^9.33.1",
     "@wdio/tauri-service": "^1.5.1",
-    "jsdom": "^31.0.1",
+    "jsdom": "^31.2.0",
     "typescript": "~7.0.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2",
