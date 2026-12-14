@@ -1,15 +1,9 @@
 // Prevents an additional console window on Windows in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod assets;
-mod category;
-mod components;
 mod format;
 mod instance;
-mod review_sheet;
 mod runtime;
-mod safety;
-mod scan_summary;
 mod shell;
 mod theme;
 mod ui;
@@ -64,7 +58,7 @@ fn main() {
     }
 
     gpui_kit::application()
-        .with_assets(assets::CyronAssets)
+        .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
             shell::bind_keys(cx);

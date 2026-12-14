@@ -87,9 +87,6 @@ pub fn run<V, T, F>(
 pub struct Preferences {
     pub theme: ThemePreference,
     pub sidebar_collapsed: bool,
-    /// Settings > Safety > Show advanced tools. Off by default: expert tools
-    /// (disk map, processes, hardware, activity log) stay one level down.
-    pub show_advanced: bool,
 }
 
 impl Global for Preferences {}
