@@ -38,14 +38,14 @@ Cleanup starts in read-only mode. Nothing is cleaned until you turn that off and
 
 There is no telemetry. **Settings → About → Software updates** checks the signed GitHub release feed only when you click. Version 0.2.1 needs one manual 0.2.2 install first, and MSI installs update from the release page.
 
-Elevated tracing and some real-world uninstall paths are still unverified. See the [release audit](docs/RELEASE_AUDIT_2026-11-17.md).
+Elevated tracing and some real-world uninstall paths are still unverified. See [implementation status](docs/IMPLEMENTATION_STATUS.md).
 
 ## Documentation
 
 - [User guide](docs/USER_GUIDE.md), [search and performance](docs/SEARCH_AND_PERFORMANCE.md)
 - [Contributing](CONTRIBUTING.md), [build and signing](docs/BUILD_AND_SIGNING.md)
 - [Architecture](docs/ARCHITECTURE.md), [security design](docs/SECURITY.md), [MCP interface](docs/MCP.md), [desktop design](docs/DESIGN.md)
-- [Roadmap](ROADMAP.md), [release checklist](docs/RELEASE_CHECKLIST.md), [evidence](docs/evidence/README.md)
+- [Roadmap](ROADMAP.md), [release checklist](docs/RELEASE_CHECKLIST.md)
 
 ## Support
 

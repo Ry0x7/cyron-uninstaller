@@ -4,7 +4,7 @@ Last updated 2026-12-10, for v0.2.10.
 
 ## Release readiness
 
-The [2026-11-17 release audit](RELEASE_AUDIT_2026-11-17.md) says **not production ready, release blocked**. The blockers are unsigned binaries and native paths that have not been exercised, not a data-loss defect found by the tests. No competitor was installed or run; [the comparison](COMPETITOR_COMPARISON.md) is from documentation only.
+The 2026-11-17 release audit says **not production ready, release blocked**. The blockers are unsigned binaries and native paths that have not been exercised, not a data-loss defect found by the tests. No competitor was installed or run; [the comparison](COMPETITOR_COMPARISON.md) is from documentation only.
 
 ## Done
 
@@ -17,8 +17,8 @@ The [2026-11-17 release audit](RELEASE_AUDIT_2026-11-17.md) says **not productio
 | Cleanup | Cache catalog and providers, project artifacts, read-only default, journaled quarantine, no-overwrite restore |
 | Windows | Explorer verbs, Hunter Mode, startup toggles, version metadata, NSIS and MSI packaging |
 | Performance | Live metrics, 20-second capture, driver evidence, task list, baselines, recommendations |
-| Updates | In-app NSIS update, run live from 0.2.7 to 0.2.8 with history and quarantine intact ([receipt](evidence/2026-12-10-in-app-update-0.2.7-to-0.2.8.md)) |
-| Testing | WebDriver journeys against the real window ([receipt](evidence/2026-11-17-desktop-e2e.md)) |
+| Updates | In-app NSIS update, run live from 0.2.7 to 0.2.8 with history and quarantine intact |
+| Testing | WebDriver journeys against the real window |
 
 ## Not verified
 
@@ -49,5 +49,3 @@ The [2026-11-17 release audit](RELEASE_AUDIT_2026-11-17.md) says **not productio
 - Performance figures are short samples. Per-process I/O includes network traffic, and DPC/ISR time isn't tied to a driver. Before/after baselines show association only.
 - Desktop tests don't cover cache cleanup, project cleanup, duplicates, treemap drill-down or Store removal.
 - Three scan-index IPC commands are registered but unused.
-
-Early history is in [the phase archive](archive/PHASE_HISTORY.md).

@@ -83,8 +83,6 @@ The standalone exe is `src-tauri/target/release/cyron.exe`.
 
 Product `Cyron Uninstaller`, publisher `Chryypt`, identifier `dev.cyron.uninstaller`, MSI UpgradeCode `{C2BCD648-205F-5904-9E5C-85726E376EC2}`. `scripts/verify-windows-metadata.ps1` checks them.
 
-Past hashes and installer runs are in [the 2026-11-17 receipt](evidence/2026-11-17-installer-release.md).
-
 ## Testing trust in a VM
 
 Only in a disposable VM, then revert the snapshot:

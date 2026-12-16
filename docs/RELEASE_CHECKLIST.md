@@ -20,7 +20,7 @@ Setup and signing are in [build and signing](BUILD_AND_SIGNING.md).
 - [ ] `npm run verify:updater` → `UPDATER_ARTIFACTS_OK` (after the steps below)
 - [ ] `npm run verify:metadata` → `WINDOWS_METADATA_OK`
 - [ ] `npm run verify:signatures` → `SIGNATURES_VERIFIED_OK` for signed releases. Unsigned builds fail here and must not be presented as trusted.
-- [ ] NSIS `/S`: install, relaunch, repair, uninstall, reinstall. Check the HKCU uninstall entry, install folder and app data ([2026-11-17 run](evidence/2026-11-17-installer-release.md)).
+- [ ] NSIS `/S`: install, relaunch, repair, uninstall, reinstall. Check the HKCU uninstall entry, install folder and app data.
 - [ ] MSI: an unelevated `/qn` run returns 1603 / 1925 as expected. Run an elevated install and uninstall before claiming MSI support.
 
 ## Updater files and assets
@@ -55,7 +55,7 @@ An upgrade must not touch `%APPDATA%\dev.cyron.uninstaller\` (`history.json`, `a
 Evidence so far:
 
 - NSIS repair and upgrade kept app data; a downgrade passed (G135).
-- In-app update from 0.2.7 to 0.2.8 passed with history and quarantine intact ([receipt](evidence/2026-12-10-in-app-update-0.2.7-to-0.2.8.md)).
+- In-app update from 0.2.7 to 0.2.8 passed with history and quarantine intact.
 - **Still open:** install and update on a clean VM, and an elevated MSI install and uninstall.
 - 0.2.1 installs need one manual 0.2.2 install before in-app updates work.
 
