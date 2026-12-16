@@ -22,7 +22,7 @@ const target: CacheTarget = {
   id: "npm-cache",
   tool: "npm",
   label: "Package cache",
-  path: "C:\\Users\\Pahente\\AppData\\Local\\npm-cache",
+  path: "C:\\Users\\Example\\AppData\\Local\\npm-cache",
   exists: true,
   size: 2048,
   allocated: 4096,
@@ -59,7 +59,7 @@ const preview: CleanupPreview = {
   files: [
     {
       lastModified: 1_765_000_000,
-      path: "C:\\Users\\Pahente\\AppData\\Local\\npm-cache\\index.json",
+      path: "C:\\Users\\Example\\AppData\\Local\\npm-cache\\index.json",
       size: 2048,
       targetId: target.id,
     },
