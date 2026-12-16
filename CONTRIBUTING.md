@@ -59,7 +59,9 @@ Run the [release checklist](docs/RELEASE_CHECKLIST.md) for release, installer or
 
 Only claim verification, signing or benchmarks that actually ran. Record platform limits in [architecture](docs/ARCHITECTURE.md).
 
-Keep docs short and plain: README up to 400 words, other pages up to 800, not counting code and tables. Edit or cut instead of appending. Release notes, audits and legal text are exempt.
+Agent files (`AGENTS.md`, `HANDOFF.md`, `.agents/` and the like) stay on your machine. The Docs check rejects them, along with private paths in docs.
+
+Keep docs short and plain: README up to 400 words, other pages up to 800, not counting code and tables. Edit or cut instead of appending. Release notes and legal text are exempt.
 
 ## License and credits
 

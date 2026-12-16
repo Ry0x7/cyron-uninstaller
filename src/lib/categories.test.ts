@@ -38,7 +38,7 @@ describe("file categories", () => {
     expect(categoryForExtension("PNG")).toBe("image");
     expect(categoryForExtension(".PNG")).toBe("other");
     expect(categoryForFile("Holiday.MOV")).toBe("video");
-    expect(categoryForFile("C:\\Users\\Pahente\\Photo.JPEG")).toBe("image");
+    expect(categoryForFile("C:\\Users\\Example\\Photo.JPEG")).toBe("image");
   });
 
   it("falls back to other for unknown, missing or dotfile names", () => {

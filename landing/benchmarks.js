@@ -19,7 +19,7 @@ export const BENCHMARKS = [
   },
   {
     "label": "node_modules",
-    "full": "E:\\Github\\cyron-uninstaller\\node_modules",
+    "full": ".\\node_modules",
     "median": 0.36,
     "files": 17511,
     "size": "163.7 MiB",
@@ -27,7 +27,7 @@ export const BENCHMARKS = [
   },
   {
     "label": "src",
-    "full": "E:\\Github\\cyron-uninstaller\\src",
+    "full": ".\\src",
     "median": 0.001,
     "files": 72,
     "size": "871.2 KiB",

@@ -121,19 +121,19 @@ describe("formatDate", () => {
 
 describe("path helpers", () => {
   it("finds the basename for Windows and POSIX paths", () => {
-    expect(basename("C:\\Users\\Pahente\\file.txt")).toBe("file.txt");
-    expect(basename("C:/Users/Pahente/archive.zip")).toBe("archive.zip");
-    expect(basename("C:\\Users\\Pahente\\Downloads\\")).toBe("Downloads");
+    expect(basename("C:\\Users\\Example\\file.txt")).toBe("file.txt");
+    expect(basename("C:/Users/Example/archive.zip")).toBe("archive.zip");
+    expect(basename("C:\\Users\\Example\\Downloads\\")).toBe("Downloads");
     expect(basename("C:\\")).toBe("C:");
     expect(basename("")).toBe("");
   });
 
   it("finds the parent folder of a nested path", () => {
-    expect(parentPath("C:\\Users\\Pahente\\Downloads\\file.zip")).toBe(
-      "C:\\Users\\Pahente\\Downloads",
+    expect(parentPath("C:\\Users\\Example\\Downloads\\file.zip")).toBe(
+      "C:\\Users\\Example\\Downloads",
     );
-    expect(parentPath("C:/Users/Pahente/Downloads/file.zip")).toBe(
-      "C:/Users/Pahente/Downloads",
+    expect(parentPath("C:/Users/Example/Downloads/file.zip")).toBe(
+      "C:/Users/Example/Downloads",
     );
     expect(parentPath("C:\\Users")).toBe("C:\\");
     expect(parentPath("C:/Users")).toBe("C:/");
@@ -144,7 +144,7 @@ describe("path helpers", () => {
   });
 
   it("shortens the middle of long paths to the requested length", () => {
-    const path = "C:\\Users\\Pahente\\AppData\\Local\\Programs\\Some\\Very\\Deep\\Folder\\file.bin";
+    const path = "C:\\Users\\Example\\AppData\\Local\\Programs\\Some\\Very\\Deep\\Folder\\file.bin";
     expect(truncateMiddle("short", 20)).toBe("short");
     const shortened = truncateMiddle(path, 30);
     expect(shortened).toHaveLength(30);

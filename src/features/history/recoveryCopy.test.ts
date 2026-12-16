@@ -9,7 +9,7 @@ function batch(overrides: Partial<QuarantineBatch> = {}): QuarantineBatch {
     expiresAt: 1_765_604_800,
     bytes: 908_288,
     fileCount: 21,
-    dir: "C:\\Users\\Pahente\\AppData\\Roaming\\dev.cyron.uninstaller\\quarantine\\run-1",
+    dir: "C:\\Users\\Example\\AppData\\Roaming\\dev.cyron.uninstaller\\quarantine\\run-1",
     targetIds: ["npm-cache"],
     hasRegistryBackup: false,
     ...overrides,
