@@ -6,7 +6,7 @@
 use cyron_core::cleanup::{QuarantineBatch, RestoreReport};
 use cyron_core::commands;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::Sizable;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
@@ -120,6 +120,7 @@ impl PlaceholderView {
             .child(
                 Button::new("reload-quarantine")
                     .label("Refresh")
+                    .ghost()
                     .small()
                     .on_click(cx.listener(|this, _, _, cx| this.reload(cx))),
             );

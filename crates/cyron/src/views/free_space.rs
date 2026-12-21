@@ -513,6 +513,8 @@ impl FreeSpaceView {
                 .label("Review and clean")
                 .primary()
                 .large()
+                .h(px(40.))
+                .px_5()
                 .loading(matches!(self.run, Run::Measuring))
                 .disabled(ticked == 0 || busy || self.scanned_at.is_none())
                 .on_click(cx.listener(|view, _, _, cx| view.review(cx)))
