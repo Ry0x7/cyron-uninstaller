@@ -1005,6 +1005,7 @@ fn leftover_cleanup_creates_registry_backup_before_deletion() {
         size: 0,
         file_count: 0,
         selected: true,
+        ..Default::default()
     }];
 
     let plan = leftovers::StoredLeftoverPlan {
@@ -1017,6 +1018,7 @@ fn leftover_cleanup_creates_registry_backup_before_deletion() {
             .unwrap()
             .as_secs()
             + 600,
+        ..Default::default()
     };
 
     // Attempting cleanup on nonexistent key creates backup file or handles safely

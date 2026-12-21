@@ -14,11 +14,17 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use winreg::enums::*;
 use winreg::{RegKey, RegValue};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+use crate::leftover_cleanup::{ChosenItem, CleanupRequest, ItemState, RunningProgram, SeenObject};
+use crate::leftover_guard::{self, Places, RemovedProgram};
+use crate::{leftover_system, secure_fs, secure_reg};
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LeftoverCandidate {
     pub id: String,
-    pub kind: String, // "directory", "file", "registry_key"
+    /// "directory", "file", "registry_key", "registry_value", "service" or
+    /// "scheduled_task".
+    pub kind: String,
     pub path: String,
     pub confidence: String, // "high", "medium", "low"
     pub risk: String,       // "safe", "caution", "protected"
@@ -26,15 +32,30 @@ pub struct LeftoverCandidate {
     pub size: u64,
     pub file_count: u64,
     pub selected: bool,
+    /// What people call it, for services and startup entries.
+    #[serde(default)]
+    pub label: Option<String>,
+    /// Windows will ask for an administrator's permission to remove this.
+    #[serde(default)]
+    pub needs_admin: bool,
+    /// Part of it can't be read, so `size` and `file_count` are a minimum.
+    #[serde(default)]
+    pub unreadable: bool,
+    #[serde(skip)]
+    pub seen: Option<crate::leftover_cleanup::SeenObject>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct StoredLeftoverPlan {
     pub plan_id: String,
     pub app_id: String,
     pub app_name: String,
     pub candidates: Vec<LeftoverCandidate>,
     pub expires_at: u64,
+    pub program: RemovedProgram,
+    /// Programs from the leftover folders that are running right now. The
+    /// review names them, and only these may be closed.
+    pub running: Vec<RunningProgram>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -48,6 +69,9 @@ pub struct LeftoverScanReport {
     pub total_files: u64,
     pub registry_keys_count: u64,
     pub expires_at: u64,
+    /// Names of programs Cyron closes before it removes their folder.
+    #[serde(default)]
+    pub running: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -332,180 +356,327 @@ pub fn scan_app_leftovers_expanded(
     display_icon: Option<&str>,
     hive: &str,
 ) -> (StoredLeftoverPlan, LeftoverScanReport) {
-    let mut candidates = Vec::new();
-    let mut total_size = 0u64;
-    let mut total_files = 0u64;
-    let mut reg_count = 0u64;
-
     let clean_app_name = sanitize_for_path(app_name);
     let clean_pub = publisher.map(sanitize_for_path);
+    let mut found = Found { places: Places::read(), candidates: Vec::new() };
 
-    // 1. Check install location and candidate roots
+    // 1. The install location, and folders its uninstaller and icon were in.
     let candidate_dirs = crate::process::extract_candidate_roots(
         install_location,
         uninstall_string,
         display_icon,
     );
-
     let install_root = install_location
         .map(|value| value.trim().trim_matches('"'))
         .filter(|value| !value.is_empty())
         .map(|value| normalize_key(Path::new(value)));
-
-    for path in candidate_dirs {
-        if path.exists() && guard_leftover_path(&path).is_ok() {
-            let (size, files) = measure_directory_shallow(&path);
-            if files > 0 && !candidates.iter().any(|c: &LeftoverCandidate| c.path == path.to_string_lossy()) {
-                // Only the exact recorded install location is owned evidence.
-                // A folder inferred from an uninstaller or icon path can be a
-                // shared vendor directory, so it stays caution and unselected.
-                let exact_install = install_root
-                    .as_deref()
-                    .is_some_and(|root| normalize_key(&path) == root);
-                total_size += size;
-                total_files += files;
-                candidates.push(LeftoverCandidate {
-                    id: format!("cand-{}", candidates.len()),
-                    kind: "directory".into(),
-                    path: path.to_string_lossy().to_string(),
-                    confidence: "high".into(),
-                    risk: if exact_install { "safe".into() } else { "caution".into() },
-                    reason: if exact_install {
-                        "Exact application installation folder recorded by the installer.".into()
-                    } else {
-                        "Folder derived from uninstaller or icon metadata; ownership is not proven and it may be shared.".into()
-                    },
-                    size,
-                    file_count: files,
-                    selected: exact_install,
-                });
-            }
+    for path in &candidate_dirs {
+        // Only the exact recorded install location is owned evidence. A folder
+        // inferred from an uninstaller or icon path can be a shared vendor
+        // directory, so it stays caution and unselected.
+        let exact_install = install_root
+            .as_deref()
+            .is_some_and(|root| normalize_key(path) == root);
+        if exact_install {
+            found.folder(path, "high", true, "Exact application installation folder recorded by the installer.");
+        } else {
+            found.folder(
+                path,
+                "high",
+                false,
+                "Folder derived from uninstaller or icon metadata; ownership is not proven and it may be shared.",
+            );
         }
     }
 
-    // 2. Check AppData and ProgramData folders
-    let base_folders = [
-        std::env::var("APPDATA").ok(),
-        std::env::var("LOCALAPPDATA").ok(),
-        std::env::var("PROGRAMDATA").ok(),
-    ];
-
-    for base_opt in base_folders.into_iter().flatten() {
-        let base_path = PathBuf::from(base_opt);
-
-        // Subfolder: <base>\<Publisher>\<AppName>
+    // 2. AppData and ProgramData folders
+    for variable in ["APPDATA", "LOCALAPPDATA", "PROGRAMDATA"] {
+        let Ok(base) = std::env::var(variable) else { continue };
+        let base = PathBuf::from(base);
         if let Some(ref pub_name) = clean_pub {
-            let vendor_folder = base_path.join(pub_name);
+            let vendor_folder = base.join(pub_name);
             let is_shared_vendor = SHARED_VENDORS
                 .iter()
                 .any(|&v| pub_name.to_ascii_lowercase().contains(v));
-
             let candidate_dir = vendor_folder.join(&clean_app_name);
             if candidate_dir.exists() && guard_leftover_path(&candidate_dir).is_ok() {
-                let (size, files) = measure_directory_shallow(&candidate_dir);
-                if files > 0 {
-                    total_size += size;
-                    total_files += files;
-                    candidates.push(LeftoverCandidate {
-                        id: format!("cand-{}", candidates.len()),
-                        kind: "directory".into(),
-                        path: candidate_dir.to_string_lossy().to_string(),
-                        confidence: "high".into(),
-                        risk: "caution".into(),
-                        reason: "Application configuration and data under AppData/ProgramData. Name match only; ownership is not proven.".into(),
-                        size,
-                        file_count: files,
-                        selected: false,
-                    });
-                }
-            } else if !is_shared_vendor && vendor_folder.exists() && guard_leftover_path(&vendor_folder).is_ok() {
-                // If the entire vendor directory belongs solely to this product
-                if vendor_folder.to_string_lossy().to_ascii_lowercase().contains(&clean_app_name.to_ascii_lowercase()) {
-                    let (size, files) = measure_directory_shallow(&vendor_folder);
-                    if files > 0 {
-                        total_size += size;
-                        total_files += files;
-                        candidates.push(LeftoverCandidate {
-                            id: format!("cand-{}", candidates.len()),
-                            kind: "directory".into(),
-                            path: vendor_folder.to_string_lossy().to_string(),
-                            confidence: "medium".into(),
-                            risk: "caution".into(),
-                            reason: "Publisher data directory matching this application.".into(),
-                            size,
-                            file_count: files,
-                            selected: false,
-                        });
-                    }
-                }
+                found.folder(
+                    &candidate_dir,
+                    "high",
+                    false,
+                    "Application configuration and data under AppData/ProgramData. Name match only; ownership is not proven.",
+                );
+            } else if !is_shared_vendor
+                && vendor_folder
+                    .to_string_lossy()
+                    .to_ascii_lowercase()
+                    .contains(&clean_app_name.to_ascii_lowercase())
+            {
+                // The entire vendor directory belongs solely to this product
+                found.folder(
+                    &vendor_folder,
+                    "medium",
+                    false,
+                    "Publisher data directory matching this application.",
+                );
             }
         }
-
-        // Subfolder: <base>\<AppName>
-        let direct_dir = base_path.join(&clean_app_name);
-        if direct_dir.exists() && guard_leftover_path(&direct_dir).is_ok() {
-            if !candidates.iter().any(|c| c.path == direct_dir.to_string_lossy()) {
-                let (size, files) = measure_directory_shallow(&direct_dir);
-                if files > 0 {
-                    total_size += size;
-                    total_files += files;
-                    candidates.push(LeftoverCandidate {
-                        id: format!("cand-{}", candidates.len()),
-                        kind: "directory".into(),
-                        path: direct_dir.to_string_lossy().to_string(),
-                        confidence: "high".into(),
-                        risk: "caution".into(),
-                        reason: "Application data directory. Name match only; ownership is not proven.".into(),
-                        size,
-                        file_count: files,
-                        selected: false,
-                    });
-                }
-            }
-        }
+        found.folder(
+            &base.join(&clean_app_name),
+            "high",
+            false,
+            "Application data directory. Name match only; ownership is not proven.",
+        );
     }
 
-    // 3. Check Shortcuts (Start Menu and Desktop)
-    check_shortcut_candidates(&clean_app_name, &mut candidates, &mut total_size, &mut total_files);
+    // 3. Shortcuts (Start Menu and Desktop)
+    check_shortcut_candidates(&clean_app_name, &mut found);
 
-    // 4. Check Registry settings
+    // 4. Services, scheduled tasks and startup entries that run something from
+    // the recorded install folder. A name match alone never counts here.
+    let program_folders: Vec<String> = found
+        .candidates
+        .iter()
+        .filter(|candidate| candidate.kind == "directory" && candidate.risk == "safe")
+        .map(|candidate| leftover_guard::long_key(Path::new(&candidate.path)))
+        .collect();
+    check_system_candidates(&program_folders, &mut found.candidates);
+
+    // 5. Registry settings and the uninstall registration
     check_registry_candidates(
         &clean_app_name,
         clean_pub.as_deref(),
-        &mut candidates,
-        &mut reg_count,
+        &mut found.candidates,
     );
+    check_uninstall_key_candidate(app_id, hive, &mut found.candidates);
+    let elevated = crate::mft::is_elevated();
+    for candidate in &mut found.candidates {
+        candidate.needs_admin = !elevated
+            && match candidate.kind.as_str() {
+                "registry_key" => !secure_reg::can_delete(&candidate.path),
+                _ => candidate.needs_admin,
+            };
+    }
+    let candidates = found.candidates;
 
-    // 5. Check Uninstall registry registration key
-    check_uninstall_key_candidate(app_id, hive, &mut candidates, &mut reg_count);
+    // 6. Programs still running from the install folder keep it in use.
+    let roots: Vec<PathBuf> = candidates
+        .iter()
+        .filter(|candidate| candidate.kind == "directory")
+        .map(|candidate| PathBuf::from(&candidate.path))
+        .collect();
+    let running: Vec<RunningProgram> = if roots.is_empty() {
+        Vec::new()
+    } else {
+        crate::process::discover_app_processes_with_candidates(app_id, &roots)
+            .1
+            .into_iter()
+            .filter(|process| !process.is_critical && process.pid != std::process::id())
+            .map(|process| RunningProgram {
+                pid: process.pid,
+                creation_time: process.creation_time,
+                name: process.name,
+            })
+            .collect()
+    };
 
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
-    let plan_id = format!("leftover-{}-{}-{}", now, std::process::id(), app_id.replace(|c: char| !c.is_ascii_alphanumeric(), "_"));
-    let expires_at = now + 600;
-
     let plan = StoredLeftoverPlan {
-        plan_id: plan_id.clone(),
-        app_id: app_id.to_string(),
-        app_name: app_name.to_string(),
-        candidates: candidates.clone(),
-        expires_at,
-    };
-
-    let report = LeftoverScanReport {
-        plan_id,
+        plan_id: generate_collision_resistant_plan_id("leftover"),
         app_id: app_id.to_string(),
         app_name: app_name.to_string(),
         candidates,
-        total_size,
-        total_files,
-        registry_keys_count: reg_count,
-        expires_at,
+        expires_at: now + 600,
+        program: RemovedProgram {
+            app_id: app_id.to_string(),
+            name: app_name.to_string(),
+            publisher: publisher.map(str::to_string),
+            install_location: install_location.map(str::to_string),
+            folders: candidate_dirs
+                .iter()
+                .map(|folder| folder.to_string_lossy().into_owned())
+                .collect(),
+        },
+        running,
     };
-
+    let report = report_for(&plan);
     (plan, report)
+}
+
+/// What the window sees of a plan.
+pub fn report_for(plan: &StoredLeftoverPlan) -> LeftoverScanReport {
+    let mut running: Vec<String> = Vec::new();
+    for program in &plan.running {
+        if !running.contains(&program.name) {
+            running.push(program.name.clone());
+        }
+    }
+    LeftoverScanReport {
+        plan_id: plan.plan_id.clone(),
+        app_id: plan.app_id.clone(),
+        app_name: plan.app_name.clone(),
+        total_size: plan.candidates.iter().map(|candidate| candidate.size).sum(),
+        total_files: plan.candidates.iter().map(|candidate| candidate.file_count).sum(),
+        registry_keys_count: plan
+            .candidates
+            .iter()
+            .filter(|candidate| candidate.kind == "registry_key")
+            .count() as u64,
+        candidates: plan.candidates.clone(),
+        expires_at: plan.expires_at,
+        running,
+    }
+}
+
+struct Found {
+    places: Places,
+    candidates: Vec<LeftoverCandidate>,
+}
+
+impl Found {
+    /// Adds a folder when it exists, holds something and passes the guards.
+    /// One that can't be read is added too: that is a leftover Windows is
+    /// blocking, not an empty folder.
+    fn folder(&mut self, path: &Path, confidence: &str, exact_install: bool, reason: &str) {
+        let Some(measured) = Measured::read(path) else { return };
+        if (measured.files == 0 && !measured.unreadable)
+            || guard_leftover_path(&measured.path).is_err()
+            || leftover_guard::check_folder(&measured.path, &self.places).is_err()
+        {
+            return;
+        }
+        self.push(LeftoverCandidate {
+            kind: "directory".into(),
+            confidence: confidence.into(),
+            risk: if exact_install { "safe".into() } else { "caution".into() },
+            reason: reason.into(),
+            selected: exact_install,
+            ..measured.into_candidate()
+        });
+    }
+
+    fn push(&mut self, mut candidate: LeftoverCandidate) {
+        let key = normalize_key(Path::new(&candidate.path));
+        let known = self
+            .candidates
+            .iter()
+            .any(|existing| normalize_key(Path::new(&existing.path)) == key);
+        if !known {
+            candidate.id = format!("cand-{}", self.candidates.len());
+            self.candidates.push(candidate);
+        }
+    }
+}
+
+struct Measured {
+    /// With links in parent folders resolved and short names expanded.
+    path: PathBuf,
+    size: u64,
+    files: u64,
+    needs_admin: bool,
+    unreadable: bool,
+    seen: Option<SeenObject>,
+}
+
+impl Measured {
+    fn read(path: &Path) -> Option<Self> {
+        let meta = fs::symlink_metadata(path).ok()?;
+        if is_reparse(&meta) {
+            return None;
+        }
+        // Resolving needs read access to the folder itself, so a blocked one
+        // is resolved through its parent.
+        let real = fs::canonicalize(path).ok().or_else(|| {
+            Some(fs::canonicalize(path.parent()?).ok()?.join(path.file_name()?))
+        })?;
+        let text = real.to_string_lossy();
+        let real = PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text));
+        let survey = secure_fs::survey(&real).ok()?;
+        let seen = secure_fs::open(&real, 0)
+            .and_then(|handle| handle.stat(&real))
+            .ok()
+            .map(SeenObject::from);
+        Some(Self {
+            path: real,
+            size: survey.bytes,
+            files: survey.files,
+            needs_admin: survey.needs_permission,
+            unreadable: survey.unreadable || survey.partial,
+            seen,
+        })
+    }
+
+    fn into_candidate(self) -> LeftoverCandidate {
+        LeftoverCandidate {
+            path: self.path.to_string_lossy().into_owned(),
+            size: self.size,
+            file_count: self.files,
+            needs_admin: self.needs_admin,
+            unreadable: self.unreadable,
+            seen: self.seen,
+            ..Default::default()
+        }
+    }
+}
+
+/// Services, tasks and startup entries that belong to the removed folders.
+fn check_system_candidates(folders: &[String], candidates: &mut Vec<LeftoverCandidate>) {
+    if folders.is_empty() {
+        return;
+    }
+    let mut add = |kind: &str, path: String, label: String, needs_admin: bool, reason: &str| {
+        candidates.push(LeftoverCandidate {
+            id: format!("cand-{}", candidates.len()),
+            kind: kind.into(),
+            path,
+            confidence: "high".into(),
+            risk: "safe".into(),
+            reason: reason.into(),
+            selected: true,
+            label: Some(label),
+            needs_admin,
+            ..Default::default()
+        });
+    };
+    for service in leftover_system::find_services(folders) {
+        add(
+            "service",
+            service.name,
+            service.display_name,
+            true,
+            "Background service that runs from the removed program's folder.",
+        );
+    }
+    for task in leftover_system::find_tasks(folders) {
+        let label = task.rsplit('\\').next().unwrap_or_default().to_string();
+        add(
+            "scheduled_task",
+            task,
+            label,
+            true,
+            "Scheduled task that runs a program from the removed program's folder.",
+        );
+    }
+    for item in crate::system::list_startup_items() {
+        let Some((key, name)) = crate::health::startup_registry_target(&item) else { continue };
+        let runs_from_folder = leftover_system::command_target(&item.command).is_some_and(|target| {
+            let target = leftover_guard::long_key(&target);
+            folders.iter().any(|folder| is_within_key(&target, folder))
+        });
+        if runs_from_folder && !item.is_protected {
+            let needs_admin = !secure_reg::can_write(&key);
+            add(
+                "registry_value",
+                format!("{key}|{name}"),
+                name,
+                needs_admin,
+                "Starts a program from the removed program's folder with Windows.",
+            );
+        }
+    }
 }
 
 /// Explicit scan for an application removed before Cyron was installed. Only
@@ -517,39 +688,24 @@ pub fn scan_named_leftovers(
     install_location: Option<&str>,
 ) -> (StoredLeftoverPlan, LeftoverScanReport) {
     let clean_name = sanitize_for_path(app_name);
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    let empty = || {
-        let app_id = format!("manual|{clean_name}");
-        let plan_id = format!("leftover-{now}-{}-manual", std::process::id());
-        let expires_at = now + 600;
+    let app_id = format!("manual|{clean_name}");
+    if clean_name.trim().is_empty() {
         let plan = StoredLeftoverPlan {
-            plan_id: plan_id.clone(),
-            app_id: app_id.clone(),
-            app_name: app_name.to_string(),
-            candidates: Vec::new(),
-            expires_at,
-        };
-        let report = LeftoverScanReport {
-            plan_id,
+            plan_id: generate_collision_resistant_plan_id("leftover"),
             app_id,
             app_name: app_name.to_string(),
-            candidates: Vec::new(),
-            total_size: 0,
-            total_files: 0,
-            registry_keys_count: 0,
-            expires_at,
+            expires_at: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs()
+                + 600,
+            ..Default::default()
         };
-        (plan, report)
-    };
-    if clean_name.trim().is_empty() {
-        return empty();
+        let report = report_for(&plan);
+        return (plan, report);
     }
 
-    let app_id = format!("manual|{clean_name}");
-    let (mut plan, mut report) = scan_app_leftovers_expanded(
+    let (mut plan, _) = scan_app_leftovers_expanded(
         &app_id,
         app_name,
         publisher,
@@ -559,7 +715,7 @@ pub fn scan_named_leftovers(
         "",
     );
     let caveat = " Explicit name/path match only; ownership is not proven.";
-    for candidate in &mut report.candidates {
+    for candidate in &mut plan.candidates {
         candidate.risk = "caution".into();
         candidate.selected = false;
         if candidate.confidence == "high" {
@@ -569,7 +725,7 @@ pub fn scan_named_leftovers(
             candidate.reason.push_str(caveat);
         }
     }
-    plan.candidates = report.candidates.clone();
+    let report = report_for(&plan);
     (plan, report)
 }
 
@@ -577,7 +733,6 @@ fn check_registry_candidates(
     app_name: &str,
     publisher: Option<&str>,
     candidates: &mut Vec<LeftoverCandidate>,
-    reg_count: &mut u64,
 ) {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
@@ -596,8 +751,8 @@ fn check_registry_candidates(
                 size: 0,
                 file_count: 0,
                 selected: false,
+                ..Default::default()
             });
-            *reg_count += 1;
         }
 
         let hklm_path = format!("Software\\{pub_name}\\{app_name}");
@@ -612,8 +767,8 @@ fn check_registry_candidates(
                 size: 0,
                 file_count: 0,
                 selected: false,
+                ..Default::default()
             });
-            *reg_count += 1;
         }
 
         let wow_path = format!("Software\\WOW6432Node\\{pub_name}\\{app_name}");
@@ -628,8 +783,8 @@ fn check_registry_candidates(
                 size: 0,
                 file_count: 0,
                 selected: false,
+                ..Default::default()
             });
-            *reg_count += 1;
         }
 
         if !is_shared && hkcu.open_subkey(format!("Software\\{pub_name}")).is_ok() {
@@ -644,8 +799,8 @@ fn check_registry_candidates(
                     size: 0,
                     file_count: 0,
                     selected: false,
+                    ..Default::default()
                 });
-                *reg_count += 1;
             }
         }
     }
@@ -663,111 +818,73 @@ fn check_registry_candidates(
                 size: 0,
                 file_count: 0,
                 selected: false,
+                ..Default::default()
             });
-            *reg_count += 1;
         }
     }
 }
 
-fn check_shortcut_candidates(
-    clean_app_name: &str,
-    candidates: &mut Vec<LeftoverCandidate>,
-    total_size: &mut u64,
-    total_files: &mut u64,
-) {
-    let mut shortcut_dirs = Vec::new();
-    if let Ok(appdata) = std::env::var("APPDATA") {
-        shortcut_dirs.push(PathBuf::from(appdata).join(r"Microsoft\Windows\Start Menu\Programs"));
-    }
-    if let Ok(progdata) = std::env::var("PROGRAMDATA") {
-        shortcut_dirs.push(PathBuf::from(progdata).join(r"Microsoft\Windows\Start Menu\Programs"));
-    }
-    if let Ok(userprof) = std::env::var("USERPROFILE") {
-        shortcut_dirs.push(PathBuf::from(userprof).join("Desktop"));
-    }
-    if let Ok(pubprof) = std::env::var("PUBLIC") {
-        shortcut_dirs.push(PathBuf::from(pubprof).join("Desktop"));
-    }
-
+fn check_shortcut_candidates(clean_app_name: &str, found: &mut Found) {
     let needle = clean_app_name.to_ascii_lowercase();
-
-    for dir in shortcut_dirs {
-        if !dir.exists() {
-            continue;
-        }
-        scan_shortcuts_in_dir(&dir, &needle, candidates, total_size, total_files, 0);
+    if needle.trim().is_empty() {
+        return;
+    }
+    let base = |variable: &str, rest: &str| {
+        std::env::var(variable).ok().map(|base| PathBuf::from(base).join(rest))
+    };
+    const START_MENU: &str = r"Microsoft\Windows\Start Menu\Programs";
+    for dir in [
+        base("APPDATA", START_MENU),
+        base("PROGRAMDATA", START_MENU),
+        base("USERPROFILE", "Desktop"),
+        base("PUBLIC", "Desktop"),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        scan_shortcuts_in_dir(&dir, &needle, found, 0);
     }
 }
 
-fn scan_shortcuts_in_dir(
-    dir: &Path,
-    needle: &str,
-    candidates: &mut Vec<LeftoverCandidate>,
-    total_size: &mut u64,
-    total_files: &mut u64,
-    depth: usize,
-) {
+fn scan_shortcuts_in_dir(dir: &Path, needle: &str, found: &mut Found, depth: usize) {
     if depth > 2 {
         return;
     }
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
-
     for entry in entries.flatten() {
         let path = entry.path();
-        let meta = match entry.metadata() {
-            Ok(m) => m,
-            Err(_) => continue,
-        };
+        let Ok(meta) = entry.metadata() else { continue };
         if is_reparse(&meta) {
             continue;
         }
+        let name = |part: Option<&std::ffi::OsStr>| {
+            part.unwrap_or_default().to_string_lossy().to_ascii_lowercase()
+        };
         if meta.is_dir() {
-            let dir_name = path.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
-            if dir_name.contains(needle) {
-                if guard_leftover_path(&path).is_ok() {
-                    let (size, files) = measure_directory_shallow(&path);
-                    if files > 0 && !candidates.iter().any(|c| c.path == path.to_string_lossy()) {
-                        *total_size += size;
-                        *total_files += files;
-                        candidates.push(LeftoverCandidate {
-                            id: format!("cand-{}", candidates.len()),
-                            kind: "directory".into(),
-                            path: path.to_string_lossy().to_string(),
-                            confidence: "high".into(),
-                            risk: "caution".into(),
-                            reason: "Start menu shortcut group for application. Name match only; ownership is not proven.".into(),
-                            size,
-                            file_count: files,
-                            selected: false,
-                        });
-                    }
-                }
+            if name(path.file_name()).contains(needle) {
+                found.folder(
+                    &path,
+                    "high",
+                    false,
+                    "Start menu shortcut group for application. Name match only; ownership is not proven.",
+                );
             } else {
-                scan_shortcuts_in_dir(&path, needle, candidates, total_size, total_files, depth + 1);
+                scan_shortcuts_in_dir(&path, needle, found, depth + 1);
             }
-        } else if meta.is_file() {
-            let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-            if ext == "lnk" {
-                let stem = path.file_stem().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
-                if stem.contains(needle) && !candidates.iter().any(|c| c.path == path.to_string_lossy()) {
-                    let size = meta.len();
-                    *total_size += size;
-                    *total_files += 1;
-                    candidates.push(LeftoverCandidate {
-                        id: format!("cand-{}", candidates.len()),
-                        kind: "file".into(),
-                        path: path.to_string_lossy().to_string(),
-                        confidence: "high".into(),
-                        risk: "caution".into(),
-                        reason: "Application shortcut (.lnk). Name match only; ownership is not proven.".into(),
-                        size,
-                        file_count: 1,
-                        selected: false,
-                    });
-                }
+        } else if name(path.extension()) == "lnk" && name(path.file_stem()).contains(needle) {
+            let Some(measured) = Measured::read(&path) else { continue };
+            if leftover_guard::check_file(&measured.path, &found.places).is_err() {
+                continue;
             }
+            found.push(LeftoverCandidate {
+                kind: "file".into(),
+                confidence: "high".into(),
+                risk: "caution".into(),
+                reason: "Application shortcut (.lnk). Name match only; ownership is not proven.".into(),
+                ..measured.into_candidate()
+            });
         }
     }
 }
@@ -776,7 +893,6 @@ fn check_uninstall_key_candidate(
     app_id: &str,
     hive: &str,
     candidates: &mut Vec<LeftoverCandidate>,
-    reg_count: &mut u64,
 ) {
     if app_id.is_empty() {
         return;
@@ -799,9 +915,7 @@ fn check_uninstall_key_candidate(
     }
 
     let key_exists = if let Ok((root, sub)) = parse_reg_path(&subkey_path) {
-        root.open_subkey_with_flags(&sub, winreg::enums::KEY_READ | winreg::enums::KEY_WOW64_64KEY).is_ok()
-            || root.open_subkey_with_flags(&sub, winreg::enums::KEY_READ | winreg::enums::KEY_WOW64_32KEY).is_ok()
-            || root.open_subkey(&sub).is_ok()
+        root.open_subkey(&sub).is_ok()
     } else {
         false
     };
@@ -817,66 +931,44 @@ fn check_uninstall_key_candidate(
             size: 0,
             file_count: 0,
             selected: true,
+            ..Default::default()
         });
-        *reg_count += 1;
     }
 }
 
-/// Appends one durable journal line and returns the previous file length so a
-/// failed move can remove the phantom entry instead of leaving recovery data
-/// that points at a file still in its original place.
-fn append_leftover_journal(
-    journal_file: &mut Option<fs::File>,
-    journal_path: &Path,
-    line: &str,
-) -> Result<u64, String> {
-    use std::io::Write;
-    let previous_len = match journal_file {
-        Some(file) => file
-            .metadata()
-            .map_err(|error| format!("Could not read the recovery journal length: {error}"))?
-            .len(),
-        None => fs::metadata(journal_path).map(|meta| meta.len()).unwrap_or(0),
-    };
-    let write = |file: &mut fs::File| -> std::io::Result<()> {
-        writeln!(file, "{line}")?;
-        file.flush()?;
-        file.sync_all()
-    };
-    match journal_file {
-        Some(file) => write(file),
-        None => {
-            let mut file = fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(journal_path)
-                .map_err(|error| format!("Could not open the recovery journal: {error}"))?;
-            write(&mut file)
+impl StoredLeftoverPlan {
+    /// The chosen part of this plan. Ids that aren't in it are ignored, and so
+    /// is anything marked protected.
+    pub fn request(&self, selected_ids: &[String]) -> CleanupRequest {
+        let mut program = self.program.clone();
+        if program.app_id.is_empty() {
+            program.app_id = self.app_id.clone();
+            program.name = self.app_name.clone();
+        }
+        CleanupRequest {
+            program,
+            items: self
+                .candidates
+                .iter()
+                .filter(|candidate| candidate.risk != "protected")
+                .filter(|candidate| selected_ids.contains(&candidate.id))
+                .map(|candidate| ChosenItem {
+                    id: candidate.id.clone(),
+                    kind: candidate.kind.clone(),
+                    path: candidate.path.clone(),
+                    seen: candidate.seen,
+                })
+                .collect(),
+            close: self.running.clone(),
+            without_uninstaller: false,
         }
     }
-    .map_err(|error| format!("Could not write the recovery journal: {error}"))?;
-    Ok(previous_len)
 }
 
-fn rollback_leftover_journal(
-    journal_file: &mut Option<fs::File>,
-    journal_path: &Path,
-    previous_len: u64,
-) {
-    if let Some(file) = journal_file.as_mut() {
-        let _ = file.set_len(previous_len);
-        let _ = file.sync_all();
-    } else if let Ok(file) = fs::OpenOptions::new().write(true).open(journal_path) {
-        let _ = file.set_len(previous_len);
-        let _ = file.sync_all();
-    }
-}
-
-/// Cleans approved leftover candidates from a backend-verified single-use plan:
-/// 1. Revalidates every candidate against safety guards.
-/// 2. Exports selected registry keys to a complete, verified .reg backup file.
-/// 3. Quarantines selected directories and files with durable write-ahead journal.
-/// 4. Deletes approved registry keys only after the backup is verified.
+/// Cleans approved candidates of a plan with this process's own rights, in
+/// one batch under `quarantine_root`. The window uses
+/// `commands::remove_leftovers`, which also asks Windows for permission; this
+/// is the same engine for fixtures and callers that manage their own folder.
 pub fn clean_leftovers(
     plan: &StoredLeftoverPlan,
     selected_ids: &[String],
@@ -886,232 +978,38 @@ pub fn clean_leftovers(
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
-
     if now > plan.expires_at {
         return Err("The residual cleanup plan has expired. Please scan again.".into());
     }
-
-    let run_id = format!("uninstall-{now}-{}", std::process::id());
-    let batch = quarantine_root.join(&run_id);
-    fs::create_dir_all(&batch).map_err(|e| format!("Could not create quarantine folder: {e}"))?;
-
-    let mut errors = Vec::new();
-    let mut quarantined_files = 0u64;
-    let mut quarantined_bytes = 0u64;
-    let mut deleted_registry_keys = 0u64;
-
-    // Filter candidates strictly against the server-generated plan
-    let selected_dirs: Vec<&LeftoverCandidate> = plan
-        .candidates
-        .iter()
-        .filter(|c| selected_ids.iter().any(|id| id == &c.id) && c.kind == "directory")
-        .collect();
-    let selected_files: Vec<&LeftoverCandidate> = plan
-        .candidates
-        .iter()
-        .filter(|c| selected_ids.iter().any(|id| id == &c.id) && c.kind == "file")
-        .collect();
-    let selected_regs: Vec<&LeftoverCandidate> = plan
-        .candidates
-        .iter()
-        .filter(|c| selected_ids.iter().any(|id| id == &c.id) && c.kind == "registry_key")
-        .collect();
-
-    // Step 1: Backup registry entries to .reg file
-    let mut backup_path = None;
-    if !selected_regs.is_empty() {
-        let reg_backup_file = batch.join("registry_backup.reg");
-        match export_registry_backup(&selected_regs, &reg_backup_file) {
-            Ok(()) => match verify_registry_backup(&reg_backup_file) {
-                Ok(()) => {
-                    backup_path = Some(reg_backup_file.to_string_lossy().to_string());
-                }
-                Err(e) => {
-                    errors.push(format!("Registry backup integrity verification failed: {e}"));
-                    return Err(format!(
-                        "Registry backup verification failed ({e}). Residual cleanup was aborted to protect your registry."
-                    ));
-                }
-            },
-            Err(e) => {
-                errors.push(format!("Failed to create registry backup: {e}"));
-                return Err(format!(
-                    "Registry backup failed ({e}). Residual cleanup was aborted to protect your registry."
-                ));
-            }
+    let mut request = plan.request(selected_ids);
+    request.without_uninstaller = true;
+    for item in &request.items {
+        if item.kind == "registry_key" && !secure_reg::exists(&item.path) {
+            return Err(format!("{} no longer exists. Please scan again.", item.path));
         }
     }
-
-    // Step 2: Quarantine filesystem directories
-    let journal_path = batch.join(crate::cleanup::JOURNAL_FILE);
-    let mut journal_file = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&journal_path)
-        .ok();
-    let mut manifest_items = Vec::new();
-    let mut index = 0usize;
-
-    for dir_cand in selected_dirs {
-        let dir_path = PathBuf::from(&dir_cand.path);
-        if guard_leftover_path(&dir_path).is_err() {
-            errors.push(format!("Refused protected folder: {}", dir_cand.path));
-            continue;
-        }
-
-        // Check if root of candidate is a reparse point or link
-        if let Ok(meta) = fs::symlink_metadata(&dir_path) {
-            if is_reparse(&meta) {
-                errors.push(format!("Refused junction or symlink root: {}", dir_cand.path));
-                continue;
-            }
-        }
-
-        let files = collect_files_bounded(&dir_path, 500_000);
-        let canonical_root = fs::canonicalize(&dir_path).unwrap_or_else(|_| dir_path.clone());
-
-        for file in files {
-            index += 1;
-            let meta = match fs::symlink_metadata(&file) {
-                Ok(m) => m,
-                Err(_) => continue,
-            };
-            if !meta.file_type().is_file() || is_reparse(&meta) {
-                continue;
-            }
-
-            // Verify canonical parent is within canonical target root
-            let Some(parent) = file.parent() else {
-                continue;
-            };
-            let Ok(parent_canonical) = fs::canonicalize(parent) else {
-                continue;
-            };
-            if !is_within_key(&normalize_key(&parent_canonical), &normalize_key(&canonical_root)) {
-                errors.push(format!("Skipped file outside target boundary: {}", file.display()));
-                continue;
-            }
-
-            let size = meta.len();
-            let dest_name = format!("{index}-{}", file.file_name().unwrap_or_default().to_string_lossy());
-            let dest = batch.join(dest_name);
-
-            // Record in durable write-ahead journal before the move.
-            let item = serde_json::json!({
-                "originalPath": file.to_string_lossy(),
-                "storedPath": dest.to_string_lossy(),
-                "size": size
-            });
-            let line = serde_json::to_string(&item).unwrap_or_default();
-            let previous_len = match append_leftover_journal(&mut journal_file, &journal_path, &line) {
-                Ok(offset) => offset,
-                Err(error) => {
-                    errors.push(format!("Journal write failed for {}: {error}; skipped moving to preserve recoverability", file.display()));
-                    continue; // fail closed: never move a file without a durable entry
-                }
-            };
-
-            match crate::cleanup::move_to_quarantine(&file, &dest) {
-                Ok(()) => {
-                    quarantined_files += 1;
-                    quarantined_bytes += size;
-                    manifest_items.push(item);
-                }
-                Err(error) => {
-                    rollback_leftover_journal(&mut journal_file, &journal_path, previous_len);
-                    errors.push(format!(
-                        "Could not move {} to quarantine: {error}",
-                        file.display()
-                    ));
-                }
-            }
-        }
-
-        remove_empty_dir_tree(&dir_path);
-    }
-
-    for file_cand in selected_files {
-        let file_path = PathBuf::from(&file_cand.path);
-        if !file_path.exists() {
-            continue;
-        }
-        let meta = match fs::symlink_metadata(&file_path) {
-            Ok(m) => m,
-            Err(_) => continue,
-        };
-        if !meta.file_type().is_file() || is_reparse(&meta) {
-            errors.push(format!("Refused non-regular or link file: {}", file_cand.path));
-            continue;
-        }
-        let size = meta.len();
-        index += 1;
-        let dest_name = format!("{index}-{}", file_path.file_name().unwrap_or_default().to_string_lossy());
-        let dest = batch.join(dest_name);
-
-        let item = serde_json::json!({
-            "originalPath": file_path.to_string_lossy(),
-            "storedPath": dest.to_string_lossy(),
-            "size": size
-        });
-        let line = serde_json::to_string(&item).unwrap_or_default();
-        let previous_len = match append_leftover_journal(&mut journal_file, &journal_path, &line) {
-            Ok(offset) => offset,
-            Err(error) => {
-                errors.push(format!("Journal write failed for {}: {error}; skipped moving", file_path.display()));
-                continue;
-            }
-        };
-
-        match crate::cleanup::move_to_quarantine(&file_path, &dest) {
-            Ok(()) => {
-                quarantined_files += 1;
-                quarantined_bytes += size;
-                manifest_items.push(item);
-            }
-            Err(error) => {
-                rollback_leftover_journal(&mut journal_file, &journal_path, previous_len);
-                errors.push(format!(
-                    "Could not move {} to quarantine: {error}",
-                    file_path.display()
-                ));
-            }
-        }
-    }
-
-    // Write quarantine manifest
-    let manifest = serde_json::json!({
-        "runId": run_id,
-        "createdAt": now,
-        "expiresAt": now + 7 * 86_400,
-        "targetIds": [plan.app_id],
-        "items": manifest_items
-    });
-    let _ = fs::write(batch.join("manifest.json"), serde_json::to_string_pretty(&manifest).unwrap_or_default());
-
-    // Step 3: Delete backed-up registry keys only if backup succeeded and was verified
-    if backup_path.is_some() {
-        for reg_cand in selected_regs {
-            if is_safe_to_delete_reg_key(&reg_cand.path) {
-                if delete_registry_key(&reg_cand.path) {
-                    deleted_registry_keys += 1;
-                } else {
-                    errors.push(format!("Could not remove registry key: {}", reg_cand.path));
-                }
-            } else {
-                errors.push(format!("Refusing deletion of shared or protected registry key: {}", reg_cand.path));
-            }
-        }
-    }
-
+    let outcome = crate::leftover_cleanup::run(
+        &request,
+        quarantine_root,
+        false,
+        &leftover_guard::Installed::read(),
+        &|_| {},
+    )?;
+    let run_id = outcome.run_ids.first().cloned().unwrap_or_default();
     Ok(LeftoverCleanReport {
-        run_id,
         app_id: plan.app_id.clone(),
-        quarantined_files,
-        quarantined_bytes,
-        deleted_registry_keys,
-        registry_backup_path: backup_path,
-        quarantine_dir: Some(batch.to_string_lossy().to_string()),
-        errors,
+        quarantined_files: outcome.files_removed(),
+        quarantined_bytes: outcome.bytes_removed(),
+        deleted_registry_keys: outcome
+            .items
+            .iter()
+            .filter(|item| item.kind == "registry_key" && item.state == ItemState::Removed)
+            .count() as u64,
+        registry_backup_path: None,
+        quarantine_dir: (!run_id.is_empty())
+            .then(|| quarantine_root.join(&run_id).to_string_lossy().into_owned()),
+        run_id,
+        errors: outcome.items.iter().filter_map(|item| item.detail.clone()).collect(),
     })
 }
 
@@ -1793,6 +1691,7 @@ fn execute_entry_removal_internal(
         size: 0,
         file_count: 0,
         selected: true,
+        ..Default::default()
     };
 
     export_registry_backup(&[&candidate], &reg_backup_file)?;
@@ -1892,79 +1791,6 @@ pub fn execute_forced_entry_removal(
     quarantine_root: &Path,
 ) -> Result<LeftoverCleanReport, String> {
     execute_entry_removal_internal(plan, quarantine_root, false)
-}
-
-fn measure_directory_shallow(path: &Path) -> (u64, u64) {
-    let mut size = 0u64;
-    let mut count = 0u64;
-    let mut stack = vec![(path.to_path_buf(), 0usize)];
-
-    while let Some((dir, depth)) = stack.pop() {
-        if depth > 32 || count > 100_000 {
-            break;
-        }
-        if let Ok(entries) = fs::read_dir(&dir) {
-            for entry in entries.flatten() {
-                let entry_path = entry.path();
-                if let Ok(meta) = fs::symlink_metadata(&entry_path) {
-                    if is_reparse(&meta) {
-                        continue;
-                    }
-                    if meta.is_dir() {
-                        stack.push((entry_path, depth + 1));
-                    } else if meta.is_file() {
-                        count += 1;
-                        size += meta.len();
-                    }
-                }
-            }
-        }
-    }
-    (size, count)
-}
-
-fn collect_files_bounded(path: &Path, max_files: usize) -> Vec<PathBuf> {
-    let mut files = Vec::new();
-    let mut stack = vec![(path.to_path_buf(), 0usize)];
-
-    while let Some((dir, depth)) = stack.pop() {
-        if depth > 32 || files.len() >= max_files {
-            break;
-        }
-        if let Ok(entries) = fs::read_dir(&dir) {
-            for entry in entries.flatten() {
-                let entry_path = entry.path();
-                if let Ok(meta) = fs::symlink_metadata(&entry_path) {
-                    if is_reparse(&meta) {
-                        continue;
-                    }
-                    if meta.is_dir() {
-                        stack.push((entry_path, depth + 1));
-                    } else if meta.is_file() {
-                        files.push(entry_path);
-                        if files.len() >= max_files {
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    files
-}
-
-fn remove_empty_dir_tree(path: &Path) {
-    if let Ok(entries) = fs::read_dir(path) {
-        for entry in entries.flatten() {
-            let p = entry.path();
-            if let Ok(meta) = fs::symlink_metadata(&p) {
-                if meta.is_dir() && !is_reparse(&meta) {
-                    remove_empty_dir_tree(&p);
-                }
-            }
-        }
-    }
-    let _ = fs::remove_dir(path);
 }
 
 fn sanitize_for_path(value: &str) -> String {
@@ -2082,6 +1908,7 @@ mod tests {
             size: 0,
             file_count: 0,
             selected: true,
+            ..Default::default()
         };
 
         export_registry_backup(&[&cand], &temp_reg).expect("export registry");
@@ -2444,8 +2271,7 @@ mod tests {
         drop(key);
 
         let mut candidates = Vec::new();
-        let mut count = 0;
-        check_registry_candidates(&unique, None, &mut candidates, &mut count);
+        check_registry_candidates(&unique, None, &mut candidates);
         let candidate = candidates
             .iter()
             .find(|candidate| candidate.path.eq_ignore_ascii_case(&format!("HKCU\\Software\\{unique}")))

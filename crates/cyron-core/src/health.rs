@@ -135,7 +135,7 @@ pub(crate) fn startup_target_path(command: &str) -> Option<String> {
 /// Maps a startup item to the exact registry value that owns it. Startup-folder
 /// shortcuts are intentionally excluded: resolving their shell-link target is a
 /// different operation, so they are never reported as dead by this scanner.
-fn startup_registry_target(item: &crate::system::StartupItem) -> Option<(String, String)> {
+pub(crate) fn startup_registry_target(item: &crate::system::StartupItem) -> Option<(String, String)> {
     let key = match item.location.as_str() {
         "HKCU\\Run" => r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
         "HKCU\\RunOnce" => r"HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce",

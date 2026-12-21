@@ -186,8 +186,15 @@ pub struct QuarantineBatch {
     pub file_count: u64,
     pub dir: String,
     pub target_ids: Vec<String>,
-    /// The batch holds a `registry_backup.reg` that Restore must also apply.
+    /// The batch holds registry settings that Put back must also apply.
     pub has_registry_backup: bool,
+    /// The program these leftovers came from, when it was a leftover cleanup.
+    pub app_name: Option<String>,
+    /// Services and scheduled tasks that Put back registers again.
+    pub system_entries: u64,
+    /// Kept where only administrators can change it, so putting it back or
+    /// deleting it asks Windows for permission.
+    pub needs_admin: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1102,8 +1109,10 @@ pub fn list_quarantine(root: &Path) -> Vec<QuarantineBatch> {
         let Some(manifest) = read_manifest(&dir) else {
             continue;
         };
+        let undo = crate::leftover_store::UndoRecord::read(&dir);
         let has_reg_backup = dir.join("registry_backup.reg").exists() || manifest.registry_backup.is_some();
-        if manifest.items.is_empty() && !has_reg_backup {
+        let settings = undo.as_ref().map_or(0, |undo| undo.settings());
+        if manifest.items.is_empty() && !has_reg_backup && settings == 0 {
             continue;
         }
         let reg_bytes = if has_reg_backup {
@@ -1115,7 +1124,15 @@ pub fn list_quarantine(root: &Path) -> Vec<QuarantineBatch> {
         };
         let items_bytes: u64 = manifest.items.iter().map(|item| item.size).sum();
         let total_bytes = items_bytes + reg_bytes;
-        let file_count = (manifest.items.len() + if has_reg_backup { 1 } else { 0 }) as u64;
+        // A leftover batch can hold a whole folder as one entry.
+        let files_in = |item: &ManifestItem| {
+            let name = Path::new(&item.stored_path).file_name().unwrap_or_default().to_string_lossy();
+            undo.as_ref()
+                .and_then(|undo| undo.counts.get(name.as_ref()).copied())
+                .unwrap_or(1)
+        };
+        let file_count =
+            manifest.items.iter().map(files_in).sum::<u64>() + u64::from(has_reg_backup);
 
         batches.push(QuarantineBatch {
             run_id: manifest.run_id,
@@ -1125,7 +1142,16 @@ pub fn list_quarantine(root: &Path) -> Vec<QuarantineBatch> {
             file_count,
             dir: dir.to_string_lossy().to_string(),
             target_ids: manifest.target_ids,
-            has_registry_backup: has_reg_backup,
+            has_registry_backup: has_reg_backup
+                || undo.as_ref().is_some_and(|undo| !undo.keys.is_empty() || !undo.values.is_empty()),
+            app_name: undo
+                .as_ref()
+                .map(|undo| undo.program.name.clone())
+                .filter(|name| !name.is_empty()),
+            system_entries: undo
+                .as_ref()
+                .map_or(0, |undo| (undo.services.len() + undo.tasks.len()) as u64),
+            needs_admin: false,
         });
     }
     batches.sort_by(|left, right| right.created_at.cmp(&left.created_at));
@@ -1136,6 +1162,9 @@ pub fn list_quarantine(root: &Path) -> Vec<QuarantineBatch> {
 /// overwritten; they are reported and stay quarantined.
 pub fn restore_batch(root: &Path, run_id: &str) -> Result<RestoreReport, String> {
     let dir = batch_dir(root, run_id)?;
+    if crate::leftover_store::UndoRecord::exists(&dir) {
+        return crate::leftover_cleanup::put_back(root, run_id, false);
+    }
     let mut manifest = read_manifest(&dir)
         .ok_or_else(|| format!("No quarantine batch named {run_id} was found."))?;
     let canonical_dir = fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
@@ -1275,6 +1304,9 @@ pub fn restore_batch(root: &Path, run_id: &str) -> Result<RestoreReport, String>
 /// If any file fails to delete, the manifest is preserved so the user can safely retry.
 pub fn purge_batch(root: &Path, run_id: &str) -> Result<PurgeReport, String> {
     let dir = batch_dir(root, run_id)?;
+    if crate::leftover_store::UndoRecord::exists(&dir) {
+        return crate::leftover_cleanup::purge(root, run_id, false);
+    }
     let mut manifest = read_manifest(&dir)
         .ok_or_else(|| format!("No quarantine batch named {run_id} was found."))?;
     let canonical_dir = fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
