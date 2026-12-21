@@ -2603,11 +2603,38 @@ pub fn open_supported_tool(page: &str) -> Result<(), String> {
         .map_err(|error| format!("Windows could not open {page}: {error}"))
 }
 
+/// Asks Steam to uninstall one game. Steam shows its own confirmation and
+/// owns the files, so this only opens Steam's page for that game. The id must
+/// be a plain Steam app number: nothing else can reach the command line.
+pub fn open_steam_uninstall(app_id: &str) -> Result<(), String> {
+    let number = steam_game_number(app_id)
+        .ok_or_else(|| "That isn't a Steam game Cyron found.".to_string())?;
+    windows_command("explorer.exe")?
+        .arg(format!("steam://uninstall/{number}"))
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| format!("Windows could not open Steam: {error}"))
+}
+
+fn steam_game_number(app_id: &str) -> Option<&str> {
+    let number = app_id.strip_prefix("steam|")?;
+    (!number.is_empty() && number.len() <= 12 && number.bytes().all(|byte| byte.is_ascii_digit()))
+        .then_some(number)
+}
+
 /* ---------------------------------------------------------------------- tests */
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn steam_uninstall_takes_only_a_game_number() {
+        assert_eq!(steam_game_number("steam|730"), Some("730"));
+        for id in ["730", "steam|", "steam|73a", "steam|730/validate", "steam|730 -x", "win|730"] {
+            assert_eq!(steam_game_number(id), None, "{id}");
+        }
+    }
 
     #[test]
     fn supported_pages_are_fixed_and_unknown_pages_are_refused() {

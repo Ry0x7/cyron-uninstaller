@@ -28,6 +28,7 @@ pub mod storage;
 pub mod store;
 pub mod system;
 pub mod uninstall;
+mod uninstall_process;
 pub mod volumes;
 
 use std::collections::HashMap;

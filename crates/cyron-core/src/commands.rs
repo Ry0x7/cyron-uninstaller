@@ -1408,10 +1408,14 @@ fn reconcile_uninstall_result(
     if result.status == "cancelled" {
         return;
     }
-    // An incomplete inventory is not evidence of absence. Treat it as
-    // still-registered so a failed read can never become a removal claim.
-    let still_registered = !inventory.warnings.is_empty()
-        || inventory.apps.iter().any(|app| app.id == result.app_id);
+    // The program's own entry in Windows' list settles it. Only when that
+    // can't be read does the whole inventory decide, and then an incomplete
+    // one is not evidence of absence: a failed read must never become a
+    // removal claim.
+    let still_registered = apps::registration_present(&result.app_id).unwrap_or_else(|| {
+        !inventory.warnings.is_empty()
+            || inventory.apps.iter().any(|app| app.id == result.app_id)
+    });
     let (status, message) = uninstall::reconcile_status(
         result.exit_code,
         still_registered,
@@ -2153,6 +2157,11 @@ pub async fn stop_performance_trace(
 
 pub fn open_performance_settings(page: String) -> Result<(), String> {
     perf::open_supported_tool(&page)
+}
+
+/// Opens Steam's own uninstall page for a game from the inventory.
+pub fn open_steam_uninstall(app_id: String) -> Result<(), String> {
+    perf::open_steam_uninstall(app_id.trim())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

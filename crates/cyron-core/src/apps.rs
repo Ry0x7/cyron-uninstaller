@@ -876,6 +876,31 @@ fn read_dword(key: &RegKey, name: &str) -> Option<u32> {
         .and_then(|value| value.trim().parse::<u32>().ok())
 }
 
+/// Whether one program from the registry inventory is still listed, read
+/// straight from its own entry. `None` when the id isn't a registry one, or
+/// Windows wouldn't answer, so nobody can mistake silence for "gone".
+pub fn registration_present(app_id: &str) -> Option<bool> {
+    let (hive, key_name) = app_id.split_once('|')?;
+    let (root, path) = match hive {
+        "machine-64" => (HKEY_LOCAL_MACHINE, UNINSTALL_PATH),
+        "machine-32" => (HKEY_LOCAL_MACHINE, UNINSTALL_WOW_PATH),
+        "user-64" => (HKEY_CURRENT_USER, UNINSTALL_PATH),
+        "user-32" => (HKEY_CURRENT_USER, UNINSTALL_WOW_PATH),
+        _ => return None,
+    };
+    if key_name.is_empty() || key_name.contains('\\') {
+        return None;
+    }
+    let read = RegKey::predef(root)
+        .open_subkey_with_flags(format!("{path}\\{key_name}"), KEY_READ | KEY_WOW64_64KEY)
+        .and_then(|key| key.get_value::<String, _>("DisplayName"));
+    match read {
+        Ok(name) => Some(!name.trim().is_empty()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(false),
+        Err(_) => None,
+    }
+}
+
 fn push_warning(warnings: &mut Vec<String>, message: String) {
     if warnings.len() < MAX_WARNINGS {
         warnings.push(message);
@@ -1183,6 +1208,17 @@ mod tests {
             Some("C:\\Program Files\\Mozilla Firefox"),
             Some("C:\\Windows"),
         ));
+    }
+
+    #[test]
+    fn only_registry_ids_can_be_confirmed_gone() {
+        for id in ["fixture", "store|Family", "steam|730", "portable|abc", "machine-64|", r"user-64|a\b"] {
+            assert_eq!(registration_present(id), None, "{id}");
+        }
+        assert_eq!(
+            registration_present("user-64|Cyron test entry that never exists"),
+            Some(false)
+        );
     }
 
     #[test]
