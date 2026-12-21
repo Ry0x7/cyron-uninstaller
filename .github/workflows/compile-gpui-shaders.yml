@@ -1,0 +1,33 @@
+name: Compile GPUI shaders (temporary test helper)
+on:
+  push:
+    branches: [test/gpui-shaders]
+permissions:
+  contents: write
+jobs:
+  fxc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile shaders with fxc
+        shell: pwsh
+        run: |
+          $fxc = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter fxc.exe | Where-Object FullName -match '\\x64\\' | Sort-Object FullName | Select-Object -Last 1
+          Write-Host "Using $($fxc.FullName)"
+          New-Item -ItemType Directory -Force cso | Out-Null
+          $modules = 'quad','opaque_quad','shadow','path_tile','underline','monochrome_sprite','subpixel_sprite','polychrome_sprite'
+          foreach ($m in $modules) {
+            foreach ($s in @(@('vertex','vs'), @('fragment','ps'))) {
+              & $fxc.FullName /nologo /T "$($s[1])_4_1" /E "$($m)_$($s[0])" /Fo "cso\$($m)_$($s[1]).cso" /O3 hlsl\shaders.hlsl
+              if ($LASTEXITCODE -ne 0) { throw "fxc failed for $m $($s[0])" }
+            }
+          }
+          Get-ChildItem cso
+      - name: Commit compiled shaders back to this branch
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add cso
+          git commit -m "Add compiled shaders"
+          git push origin HEAD:test/gpui-shaders
