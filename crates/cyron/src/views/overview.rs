@@ -15,8 +15,8 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::Sizable;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    div, px, AnyElement, App, Context, Entity, FontWeight, InteractiveElement,
-    IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window,
+    div, px, AnyElement, App, Context, Entity, FontWeight,
+    IntoElement, ParentElement, Render, SharedString, Styled, Window,
 };
 
 use crate::components::{self, CardState};
@@ -744,18 +744,7 @@ impl Render for OverviewView {
             cx,
         );
 
-        div()
-            .id("overview-scroll")
-            .size_full()
-            .overflow_y_scroll()
-            .p(metrics::PAGE_PAD)
-            .child(
-                div()
-                    .max_w(px(960.))
-                    .mx_auto()
-                    .flex()
-                    .flex_col()
-                    .gap_6()
+        ui::page("overview-scroll", div()
                     .child(ui::page_header("Overview", "Here's how your PC is doing.", None, cx))
                     .when_some(self.notice.clone(), |this, notice| {
                         this.child(ui::banner(Tone::Accent, "That screen isn't here", notice, cx))

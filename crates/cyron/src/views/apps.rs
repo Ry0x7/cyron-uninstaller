@@ -1,5 +1,7 @@
 use gpui_kit::{div, Context, IntoElement, ParentElement, Render, Window};
 
+use crate::ui;
+
 pub struct AppsView;
 
 impl AppsView {
@@ -9,8 +11,20 @@ impl AppsView {
 }
 
 impl Render for AppsView {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div().child("AppsView")
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        ui::page(
+            "appsview-scroll",
+            div()
+                .child(ui::page_header("Apps", "Programs, Store apps and games on this PC.", None, cx))
+                .child(ui::coming_soon(
+                    "Coming to this screen",
+                    &[
+                    ("Uninstall programs", "Desktop apps, Store apps, Steam games and portable apps, with leftovers checked afterwards."),
+                    ("Find an app by its window", "Point at a window to see which program it belongs to."),
+                    ],
+                    cx,
+                )),
+        )
     }
 }
 

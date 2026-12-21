@@ -10,8 +10,8 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::Sizable;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    div, px, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
-    StatefulInteractiveElement, Styled, Window,
+    div, Context, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
+    Styled, Window,
 };
 
 use crate::format;
@@ -80,52 +80,24 @@ impl PlaceholderView {
     }
 
     fn missing_tools(&self, cx: &Context<Self>) -> impl IntoElement {
-        let (title, tools): (&str, &[(&str, &str)]) = match self.kind {
-            Kind::Leftovers => (
+        match self.kind {
+            Kind::Leftovers => ui::coming_soon(
                 "Coming to this screen",
                 &[
                     ("Removed programs", "Folders and settings that programs left behind after they were removed."),
                     ("Broken entries", "Startup and uninstall entries that point at programs that are gone."),
                 ],
+                cx,
             ),
-            Kind::History => (
-                "Coming with Show advanced tools",
+            Kind::History => ui::coming_soon(
+                "Coming later",
                 &[
                     ("Activity", "A timeline of scans, cleanups and removals."),
                     ("Cleanup log", "Every file Cyron moved or deleted, with its checksum."),
                 ],
-            ),
-        };
-        let p = *cx.palette();
-        ui::card(cx)
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(ui::section_title(title, cx))
-            .child(ui::muted(
-                "These parts haven't been rebuilt for the new window yet. Your data is untouched, and they'll pick it up when they arrive.",
                 cx,
-            ))
-            .children(tools.iter().map(|(name, detail)| {
-                div()
-                    .flex()
-                    .gap_3()
-                    .items_start()
-                    .py_1()
-                    .child(ui::icon(IconName::Clock, p.text_faint))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .child(
-                                div()
-                                    .text_color(p.text_strong)
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(*name),
-                            )
-                            .child(ui::muted(*detail, cx)),
-                    )
-            }))
+            ),
+        }
     }
 
     fn recovery(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -253,18 +225,7 @@ impl Render for PlaceholderView {
             ),
         };
         let is_history = matches!(self.kind, Kind::History);
-        div()
-            .id("placeholder-scroll")
-            .size_full()
-            .overflow_y_scroll()
-            .px_8()
-            .py_6()
-            .child(
-                div()
-                    .max_w(px(880.))
-                    .flex()
-                    .flex_col()
-                    .gap_4()
+        ui::page("placeholder-scroll", div()
                     .child(ui::page_header(title, subtitle, None, cx))
                     .when(is_history, |this| this.child(self.recovery(cx)))
                     .child(self.missing_tools(cx)),

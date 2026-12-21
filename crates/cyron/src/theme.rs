@@ -106,11 +106,11 @@ impl Palette {
             text_strong: c(0x1d1d1f),
             text: c(0x3a3a3c),
             text_muted: c(0x5f5f64),
-            text_faint: c(0x6c6c72),
-            accent: c(0x0a6ee0),
+            text_faint: c(0x66666c),
+            accent: c(0x0866d6),
             accent_soft: c(0xe9f2fd),
-            accent_fill: c(0x0a6ee0),
-            accent_fill_hover: c(0x0661c7),
+            accent_fill: c(0x0866d6),
+            accent_fill_hover: c(0x0558b8),
             on_accent: c(0xffffff),
             safe: c(0x1a7f37),
             safe_soft: c(0xe9f6ec),
@@ -272,7 +272,11 @@ pub fn apply(preference: ThemePreference, window: Option<&mut Window>, cx: &mut 
         theme.button_foreground = palette.text_strong;
         theme.danger = palette.danger;
         theme.button_danger = palette.danger;
-        theme.switch = palette.fill_strong;
+        // The off track needs more weight in light mode so the white knob
+        // still stands out on it.
+        theme.switch = if palette.dark { palette.fill_strong } else { rgba(0x78788052).into() };
+        // A white knob reads on both the grey off track and the blue on track.
+        theme.switch_thumb = palette.on_accent;
         theme.popover = palette.surface;
         theme.popover_foreground = palette.text;
         theme.list_hover = palette.surface_hover;
@@ -284,5 +288,6 @@ pub fn apply(preference: ThemePreference, window: Option<&mut Window>, cx: &mut 
         theme.scrollbar_thumb_hover = palette.text_faint;
         theme.link = palette.accent;
         theme.overlay = palette.scrim;
+        theme.sheet.margin_top = px(0.);
     });
 }

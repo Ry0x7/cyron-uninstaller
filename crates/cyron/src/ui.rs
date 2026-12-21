@@ -9,13 +9,73 @@ use gpui_kit::component::{Icon, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     div, px, relative, AnyElement, App, Div, ElementId, FontWeight, Hsla, InteractiveElement,
-    IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window,
+    IntoElement, ParentElement, Pixels, SharedString, StatefulInteractiveElement, Styled, Window,
 };
 
 use crate::theme::{metrics, Palette, PaletteExt, Tone, FONT_MONO};
 
 pub fn icon(name: IconName, color: Hsla) -> Icon {
     Icon::new(name).text_color(color).small()
+}
+
+/// The widest a page's content grows. Wider windows centre it, so every
+/// destination keeps the same left edge and line length.
+pub const PAGE_MAX_W: Pixels = px(960.);
+
+/// The scrolling frame every destination sits in: one padding, one width,
+/// one gap between blocks.
+pub fn page(id: &'static str, content: Div) -> gpui_kit::Stateful<Div> {
+    div()
+        .id(id)
+        .size_full()
+        .overflow_y_scroll()
+        .p(metrics::PAGE_PAD)
+        .child(
+            content
+                .w_full()
+                .max_w(PAGE_MAX_W)
+                .mx_auto()
+                .flex()
+                .flex_col()
+                .gap_6(),
+        )
+}
+
+/// A card for a part of a screen that hasn't been rebuilt yet: says so
+/// plainly and lists what is coming, instead of showing an empty page.
+pub fn coming_soon(title: &'static str, tools: &[(&'static str, &'static str)], cx: &App) -> Div {
+    let p = cx.palette();
+    card(cx)
+        .flex()
+        .flex_col()
+        .gap_3()
+        .child(section_title(title, cx))
+        .child(muted(
+            "These parts haven't been rebuilt for the new window yet. Your data is untouched, and they'll pick it up when they arrive.",
+            cx,
+        ))
+        .children(tools.iter().map(|(name, detail)| {
+            div()
+                .flex()
+                .gap_3()
+                .items_start()
+                .py_1()
+                .child(div().pt(px(2.)).child(icon(IconName::Clock, p.text_faint)))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(
+                            div()
+                                .text_size(metrics::TEXT_BODY)
+                                .text_color(p.text_strong)
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(*name),
+                        )
+                        .child(muted(*detail, cx)),
+                )
+        }))
 }
 
 /// The title block at the top of every destination.
@@ -31,7 +91,7 @@ pub fn page_header(
         .items_end()
         .justify_between()
         .gap_4()
-        .pb_5()
+        .pb_1()
         .child(
             div()
                 .flex()

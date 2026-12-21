@@ -97,10 +97,10 @@ impl ReviewSheet {
         }
     }
 
-    /// Opens `sheet` from the bottom of the window.
+    /// Opens `sheet` from the right, like the group sheets it follows.
     pub fn open(sheet: Entity<Self>, window: &mut Window, cx: &mut App) {
-        window.open_sheet_at(Placement::Bottom, cx, move |base, _, _| {
-            base.size(px(540.)).resizable(false).child(sheet.clone())
+        window.open_sheet_at(Placement::Right, cx, move |base, _, _| {
+            base.size(px(560.)).pb_4().resizable(false).child(sheet.clone())
         });
     }
 
@@ -213,9 +213,10 @@ impl Render for ReviewSheet {
                             this.child(ui::inline_error(error, cx))
                         })
                         .child(
-                            div().pt_1().child(
+                            div().pt_1().flex().child(
                                 Button::new("review-allow")
                                     .label("Allow cleaning")
+                                    .primary()
                                     .on_click(cx.listener(|this, _, _, cx| this.allow(cx))),
                             ),
                         ),

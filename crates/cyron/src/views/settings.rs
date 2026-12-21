@@ -6,7 +6,7 @@
 use cyron_core::commands;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::{
-    div, px, AnyElement, App, Context, FontWeight, InteractiveElement, IntoElement,
+    div, px, AnyElement, App, Context, FontWeight, IntoElement,
     ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window,
 };
 
@@ -96,7 +96,7 @@ impl Render for SettingsView {
         let labels: Vec<SharedString> = THEMES.iter().map(|t| t.label().into()).collect();
 
         let appearance = vec![setting_row(
-            "Appearance",
+            "Theme",
             "Light, dark, or the same as Windows.",
             ui::segmented(
                 "theme",
@@ -176,17 +176,7 @@ impl Render for SettingsView {
             ),
         ];
 
-        div()
-            .id("settings-scroll")
-            .size_full()
-            .overflow_y_scroll()
-            .p(metrics::PAGE_PAD)
-            .child(
-                div()
-                    .max_w(px(760.))
-                    .flex()
-                    .flex_col()
-                    .gap_6()
+        ui::page("settings-scroll", div()
                     .child(ui::page_header(
                         "Settings",
                         "How Cyron looks and how careful it is.",

@@ -361,7 +361,9 @@ impl Workspace {
                 "Find a file by name  (Ctrl+K)",
                 cx,
             )
-            .bg(p.fill)
+            .bg(p.surface)
+            .border_1()
+            .border_color(p.line)
             .when(!collapsed, |this| {
                 this.child(div().flex_1()).child(
                     div()

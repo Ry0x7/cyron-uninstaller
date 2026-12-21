@@ -162,7 +162,7 @@ impl FindFile {
             })
             .when(!busy, |this| {
                 this.child(
-                    div().pt_1().child(
+                    div().pt_1().flex().child(
                         Button::new("find-build-index")
                             .label("Read file lists")
                             .small()

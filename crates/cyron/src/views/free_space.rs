@@ -228,7 +228,7 @@ impl FreeSpaceView {
         let view = cx.entity();
         let sheet = cx.new(|cx| GroupSheet::new(view, category, cx));
         window.open_sheet_at(Placement::Right, cx, move |base, _, _| {
-            base.size(px(560.)).child(sheet.clone())
+            base.size(px(560.)).pb_4().child(sheet.clone())
         });
     }
 
@@ -479,7 +479,7 @@ impl FreeSpaceView {
                         div()
                             .text_size(metrics::TEXT_BODY)
                             .text_color(p.text_muted)
-                            .child(if check_first > 0 {
+                            .child(if check_first > 0 || ticked == 0 {
                                 "selected"
                             } else {
                                 "safe to remove"
@@ -712,8 +712,10 @@ impl FreeSpaceView {
                 "Checking…".into()
             } else if summary.listed == 0 {
                 "Nothing found".into()
-            } else if summary.removable == 0 {
+            } else if summary.removable == 0 && summary.kept_bytes > 0 {
                 "Nothing to clean. What's here is kept safe.".into()
+            } else if summary.removable == 0 {
+                "Nothing to clean right now.".into()
             } else {
                 category.explanation().into()
             };
@@ -895,18 +897,7 @@ impl Render for FreeSpaceView {
         );
         let left_behind = self.left_behind;
 
-        div()
-            .id("free-space-scroll")
-            .size_full()
-            .overflow_y_scroll()
-            .p(metrics::PAGE_PAD)
-            .child(
-                div()
-                    .max_w(px(960.))
-                    .mx_auto()
-                    .flex()
-                    .flex_col()
-                    .gap_5()
+        ui::page("free-space-scroll", div()
                     .child(ui::page_header(
                         "Free up space",
                         "Files your apps can make again, sorted into four groups.",

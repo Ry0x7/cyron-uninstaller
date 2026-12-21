@@ -307,9 +307,12 @@ pub fn result_card(
         CardState::Failed(reason) => Some(reason.clone()),
         _ => None,
     };
+    // One height in every state, so the page doesn't jump while a scan
+    // runs, and the links sit on one line across the row of cards.
     ui::card(cx)
         .flex_1()
         .min_w(px(200.))
+        .min_h(px(172.))
         .flex()
         .flex_col()
         .gap_3()
@@ -338,7 +341,7 @@ pub fn result_card(
             )
         })
         .when_some(link.zip(on_action), |this, (label, on_action)| {
-            this.child(
+            this.child(div().flex_1()).child(
                 text_link(
                     ElementId::Name(SharedString::from(format!("{id}-action"))),
                     label,
