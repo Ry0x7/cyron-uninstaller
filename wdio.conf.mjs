@@ -65,6 +65,19 @@ export const config = {
     // The external driver uses a single webview. Select it explicitly so the
     // service does not probe for the optional Tauri test plugin on every element lookup.
     await browser.switchToWindow(await browser.getWindowHandle());
+    // The session can attach while the window is still on its blank first
+    // document, where reading localStorage throws. Wait for Cyron's own page.
+    await browser.waitUntil(
+      () =>
+        browser.execute(() => {
+          try {
+            return localStorage.length >= 0 && document.readyState === "complete";
+          } catch {
+            return false;
+          }
+        }),
+      { timeoutMsg: "Cyron's page did not finish loading" },
+    );
     if (isolated) {
       const identifier = await browser.execute(() => window.__TAURI_INTERNALS__.invoke("plugin:app|identifier"));
       if (identifier !== "dev.cyron.uninstaller.e2e") throw new Error(`Unexpected desktop test identifier: ${identifier}`);
