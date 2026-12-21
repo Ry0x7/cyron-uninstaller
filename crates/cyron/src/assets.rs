@@ -30,7 +30,6 @@ gpui_kit::assets::icon_assets!(
         RotateCcwClock,
         ScanSearch,
         ShieldCheck,
-        Sparkles,
         Trash,
         Unplug,
         Zap,

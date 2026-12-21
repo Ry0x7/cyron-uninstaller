@@ -74,7 +74,7 @@ pub fn category_colors(category: Category, p: &Palette) -> (Hsla, Hsla) {
 
 pub fn category_icon(category: Category) -> IconName {
     match category {
-        Category::AiTools => IconName::Sparkles,
+        Category::AiTools => IconName::Bot,
         Category::CodingProjects => IconName::CodeXml,
         Category::Browsers => IconName::Globe,
         Category::Windows => IconName::Monitor,
