@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 1024 1024">
+  <!-- Cyron logo for 26 px and below: wider gap, larger and lighter offcut. Used in the sidebar and for the small icon.ico sizes. -->
+  <defs>
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="512" y1="0" x2="512" y2="1024">
+      <stop offset="0" stop-color="#2F8BFF"/>
+      <stop offset="1" stop-color="#0558B8"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="230" fill="url(#g)"/>
+  <path fill="#FFFFFF" d="M419.63 334.45L565.22 160.93A15.25 15.25 0 0 0 556.06 136.09A381.14 381.14 0 0 0 405.17 882.85A381.05 381.05 0 0 0 756.63 787.36A15.25 15.25 0 0 0 756.12 765.95L640.79 654.58A15.25 15.25 0 0 0 620.03 654.19A190.57 190.57 0 0 1 356.78 378.88A191.37 191.37 0 0 1 415.04 338.14A15.25 15.25 0 0 0 419.63 334.45Z"/>
+  <path fill="#CFE3FF" d="M731.85 172.56L628.19 296.09A15.27 15.27 0 0 0 632.79 319.42A190.73 190.73 0 0 1 722.49 449.85A15.25 15.25 0 0 0 738.9 461.4L898.35 444.64A15.26 15.26 0 0 0 911.78 426.83A381 381 0 0 0 751.61 169.43A15.25 15.25 0 0 0 731.85 172.56Z"/>
+</svg>
