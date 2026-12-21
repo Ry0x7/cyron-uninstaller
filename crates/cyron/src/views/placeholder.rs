@@ -52,7 +52,7 @@ impl PlaceholderView {
         view
     }
 
-    fn reload(&mut self, cx: &mut Context<Self>) {
+    pub fn reload(&mut self, cx: &mut Context<Self>) {
         let core = core(cx);
         run(
             cx,

@@ -114,6 +114,11 @@ impl Selection {
         if !item.level.selectable() {
             return false;
         }
+        // An empty folder has nothing to clean: ticking it would show
+        // "1 ticked · 0 B" here while the main screen says nothing is ticked.
+        if on && item.size == 0 {
+            return false;
+        }
         if on {
             self.ticked.insert(item.id.clone())
         } else {
@@ -124,7 +129,7 @@ impl Selection {
     /// Ticks every selectable item in a group, or clears the group.
     pub fn set_group(&mut self, items: &[CleanItem], category: Category, on: bool) {
         for item in items.iter().filter(|item| item.category == category) {
-            if !item.level.selectable() {
+            if !item.level.selectable() || (on && item.size == 0) {
                 continue;
             }
             if on {
@@ -392,6 +397,17 @@ mod tests {
         assert!(!selection.ids(&items).contains(&"ollama-models"));
         // The group's "check first" item is ticked too; kept safe is not.
         assert_eq!(selection.group_bytes(&items, Category::AiTools), 500);
+    }
+
+    #[test]
+    fn empty_items_cannot_be_ticked() {
+        let items = sample();
+        let mut selection = Selection::defaults(&items);
+        assert!(!selection.set(&items, "user-temp", true));
+        assert!(!selection.is_ticked("user-temp"));
+        selection.set_group(&items, Category::Windows, true);
+        assert!(!selection.is_ticked("user-temp"));
+        assert!(selection.is_ticked("chrome-cache"));
     }
 
     #[test]

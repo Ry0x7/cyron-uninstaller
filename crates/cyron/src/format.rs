@@ -135,10 +135,11 @@ pub fn relative_time(unix_secs: u64, now_secs: u64) -> String {
     }
     let delta = now_secs.saturating_sub(unix_secs);
     match delta {
-        0..=59 => "Just now".into(),
+        0..=59 => "just now".into(),
         60..=3_599 => format!("{} min ago", delta / 60),
         3_600..=86_399 => format!("{} h ago", delta / 3_600),
-        86_400..=604_799 => format!("{} days ago", delta / 86_400),
+        86_400..=172_799 => "1 day ago".into(),
+        172_800..=604_799 => format!("{} days ago", delta / 86_400),
         _ => utc_date(unix_secs),
     }
 }
@@ -205,7 +206,8 @@ mod tests {
     fn utc_dates_and_relative_phrases() {
         assert_eq!(utc_date(0), "1970-01-01");
         assert_eq!(utc_date(1_780_000_000), "2026-05-28");
-        assert_eq!(relative_time(1_000, 1_030), "Just now");
+        assert_eq!(relative_time(1_000, 1_030), "just now");
+        assert_eq!(relative_time(1_000, 1_000 + 90_000), "1 day ago");
         assert_eq!(relative_time(1_000, 1_000 + 7_200), "2 h ago");
     }
 }

@@ -262,8 +262,10 @@ impl Workspace {
                 }
             }
             Destination::History => {
-                if self.history.is_none() {
-                    self.history = Some(cx.new(PlaceholderView::history));
+                // A clean may have added a batch since the last visit.
+                match self.history.clone() {
+                    Some(history) => history.update(cx, |view, cx| view.reload(cx)),
+                    None => self.history = Some(cx.new(PlaceholderView::history)),
                 }
             }
         }
@@ -389,6 +391,7 @@ impl Workspace {
         let p = *cx.palette();
         let width = if self.collapsed { px(64.) } else { metrics::SIDEBAR_W };
         let admin = cyron_core::mft::is_elevated();
+        let collapsed = self.collapsed;
         div()
             .w(width)
             .flex_none()
@@ -471,9 +474,13 @@ impl Workspace {
                             .cursor_pointer()
                             .hover(|style| style.bg(p.fill))
                             .child(Icon::new(IconName::PanelLeft).text_color(p.text_faint))
-                            .tooltip(|window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new("Collapse sidebar  (Ctrl+B)")
-                                    .build(window, cx)
+                            .tooltip(move |window, cx| {
+                                let label = if collapsed {
+                                    "Expand sidebar  (Ctrl+B)"
+                                } else {
+                                    "Collapse sidebar  (Ctrl+B)"
+                                };
+                                gpui_kit::component::tooltip::Tooltip::new(label).build(window, cx)
                             })
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
                     ),

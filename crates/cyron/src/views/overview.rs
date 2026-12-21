@@ -60,6 +60,9 @@ impl<T> Slot<T> {
     fn is_running(&self) -> bool {
         matches!(self, Slot::Running)
     }
+    fn is_waiting(&self) -> bool {
+        matches!(self, Slot::Waiting)
+    }
     fn failed(&self) -> Option<&str> {
         match self {
             Slot::Failed(reason) => Some(reason),
@@ -330,6 +333,10 @@ impl OverviewView {
         if self.caches.is_running() || self.projects.is_running() {
             return CardState::Scanning;
         }
+        // A stopped scan leaves parts unchecked; don't count them as zero.
+        if self.caches.is_waiting() || self.projects.is_waiting() {
+            return CardState::Idle;
+        }
         let failed: Vec<&str> = [self.caches.failed(), self.projects.failed()]
             .into_iter()
             .flatten()
@@ -364,6 +371,9 @@ impl OverviewView {
         if self.caches.is_running() || self.gone.is_running() {
             return CardState::Scanning;
         }
+        if self.caches.is_waiting() || self.gone.is_waiting() {
+            return CardState::Idle;
+        }
         let bytes = self.cache_facts().map(|caches| scan_summary::leftover_bytes(&caches));
         let gone = self.gone.done();
         if bytes.is_none() && gone.is_none() {
@@ -395,7 +405,10 @@ impl OverviewView {
         if partly {
             detail.push("part of this couldn't be checked".into());
         }
-        let detail = sentence(&detail);
+        let mut detail = sentence(&detail);
+        if bytes > 0 && detail.is_empty() {
+            detail = "From programs that are no longer installed.".into();
+        }
         if bytes > 0 {
             CardState::Ready { value: format::bytes(bytes).into(), detail: detail.into() }
         } else if broken > 0 {
@@ -475,6 +488,16 @@ impl OverviewView {
         if !self.has_results() {
             return "A scan looks for space you can free, leftovers and slow startup. It \
                     changes nothing."
+                .into();
+        }
+        let unchecked = [
+            self.caches.is_waiting(),
+            self.projects.is_waiting(),
+            self.gone.is_waiting(),
+            self.startup.is_waiting(),
+        ];
+        if unchecked.contains(&true) {
+            return "The scan was stopped before it finished. Scan again to check everything."
                 .into();
         }
         match scan_summary::headline(self.free_space(), self.any_failed()) {
@@ -622,7 +645,7 @@ impl OverviewView {
                 rows = rows
                     .child(ui::key_value(
                         "Windows",
-                        format!("{} (build {})", specs.os_name, specs.os_build),
+                        format!("{} ({})", specs.os_name, specs.os_build),
                         cx,
                     ))
                     .child(ui::key_value("Processor", specs.cpu_brand.clone(), cx))

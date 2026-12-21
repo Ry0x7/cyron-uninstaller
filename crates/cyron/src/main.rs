@@ -87,10 +87,36 @@ fn main() {
                 }),
                 ..Default::default()
             };
-            gpui_kit::open_window(options, cx, move |window, cx| {
+            let opened = gpui_kit::open_window(options, cx, move |window, cx| {
                 theme::apply(theme_preference, Some(window), cx);
                 cx.new(|cx| shell::Workspace::new(events_out, window, cx))
+            });
+            // Without a window the app would keep running with nothing on
+            // screen, so report why and quit instead.
+            cx.spawn(async move |cx| {
+                if let Err(error) = opened.await {
+                    report_startup_failure(&format!("{error:#}"));
+                    cx.update(|cx| cx.quit());
+                }
             })
             .detach();
         });
+}
+
+/// Tells the user the main window could not open. The console only exists in
+/// debug builds, so release builds also show a message box.
+fn report_startup_failure(reason: &str) {
+    eprintln!("Cyron could not open its window: {reason}");
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+        let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+        let text = wide(&format!(
+            "Cyron could not open its window.\n\n{reason}\n\nUpdating your graphics driver may help."
+        ));
+        let title = wide("Cyron Uninstaller");
+        unsafe {
+            MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONERROR);
+        }
+    }
 }

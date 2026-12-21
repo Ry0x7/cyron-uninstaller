@@ -101,13 +101,42 @@ impl FindFile {
         let core = core(cx);
         self.building = true;
         match commands::build_search_index(core.host.clone(), &core.state) {
-            Ok(status) => self.status = status,
+            Ok(status) => {
+                self.status = status;
+                self.watch_build(cx);
+            }
             Err(error) => {
                 self.building = false;
                 self.status.message = error;
             }
         }
         cx.notify();
+    }
+
+    /// The index builds in the background. Check on it until it's ready,
+    /// then run whatever the user already typed, so the dialog doesn't stay
+    /// on "reading" until the next keystroke.
+    fn watch_build(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(500))
+                .await;
+            let finished = this.update(cx, |view, cx| {
+                let status = commands::search_index_status(&core(cx).state);
+                let finished = !status.building && status.state != "loading";
+                view.status = status;
+                if finished {
+                    view.building = false;
+                    view.search(cx);
+                }
+                cx.notify();
+                finished
+            });
+            if finished.unwrap_or(true) {
+                break;
+            }
+        })
+        .detach();
     }
 
     fn not_ready(&self, cx: &mut Context<Self>) -> impl IntoElement {
