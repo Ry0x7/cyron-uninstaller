@@ -1,8 +1,5 @@
 node_modules/
-dist/
 target/
-src-tauri/target/
-*.tsbuildinfo
 .env
 .env.*
 !.env.example
@@ -15,7 +12,7 @@ src-tauri/target/
 /tmp/
 /screenshots/
 /test-results/
-src-tauri/*-bench.txt
+/*-bench.txt
 
 # Generated local release checksums
 /SHA256SUMS.txt

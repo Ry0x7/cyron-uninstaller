@@ -15,8 +15,6 @@ const ALLOWED_COMMANDS = new Map([
   ["cargo", "cargo"],
   ["rustc", "rustc"],
   ["rustup", "rustup"],
-  ["npm", "npm"],
-  ["npx", "npx"],
 ]);
 const [requested, ...args] = process.argv.slice(2);
 const command = ALLOWED_COMMANDS.get(requested);
@@ -141,25 +139,8 @@ function withToolchain(base) {
 }
 
 const environment = withToolchain(process.env);
-// npm-style launchers are .cmd shims on Windows. Run their JavaScript entry
-// point with this Node binary instead, so no argument is reparsed by cmd.exe.
-const npmEntry = {
-  npm: "npm-cli.js",
-  npx: "npx-cli.js",
-}[command];
-const npmScript = isWindows && npmEntry
-  ? path.join(path.dirname(process.execPath), "node_modules", "npm", "bin", npmEntry)
-  : undefined;
-
-if (npmScript && !existsSync(npmScript)) {
-  console.error(`Could not find ${npmEntry} next to ${process.execPath}; run ${command} from a standard Node.js install.`);
-  process.exit(1);
-}
-
 // No shell is involved on any path: every argument reaches the child as-is.
-const result = npmScript
-  ? spawnSync(process.execPath, [npmScript, ...args], { stdio: "inherit", env: environment })
-  : spawnSync(command, args, { stdio: "inherit", env: environment });
+const result = spawnSync(command, args, { stdio: "inherit", env: environment });
 
 if (result.error) {
   console.error(result.error.message);

@@ -17,7 +17,7 @@ const buildRes = spawnSync(process.execPath, [
   "build",
   "--quiet",
   "--manifest-path",
-  "src-tauri/Cargo.toml",
+  "crates/cyron-core/Cargo.toml",
   "--example",
   "disposable_gui_target",
   "--example",
@@ -40,7 +40,7 @@ const args = [
   "run",
   "--quiet",
   "--manifest-path",
-  "src-tauri/Cargo.toml",
+  "crates/cyron-core/Cargo.toml",
   "--example",
   "rc1_e2e_fixture",
 ];

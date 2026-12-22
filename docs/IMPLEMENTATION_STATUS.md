@@ -1,10 +1,10 @@
 # Implementation status
 
-Last updated 2026-12-10, for v0.2.10.
+Last updated 2026-12-23, for the 0.3.0 beta.
 
 ## Release readiness
 
-The 2026-11-17 release audit says **not production ready, release blocked**. The blockers are unsigned binaries and native paths that have not been exercised, not a data-loss defect found by the tests. No competitor was installed or run; [the comparison](COMPETITOR_COMPARISON.md) is from documentation only.
+**Beta: for testing, not production.** The binaries are unsigned, and some paths below have not been exercised. No competitor was installed or run; [the comparison](COMPETITOR_COMPARISON.md) is from documentation only.
 
 ## Done
 
@@ -12,13 +12,13 @@ The 2026-11-17 release audit says **not production ready, release blocked**. The
 | --- | --- |
 | Inventory | Win32, Store/MSIX, Steam and portable discovery; MSI detection; installed/removed history |
 | Uninstall | Server-held plans, exit-code checks, batch queue for Win32 uninstallers, guarded process ending |
-| Leftovers | Risk ratings, `.reg` backup, quarantine, broken-entry removal |
+| Leftovers | Risk ratings, `.reg` backup, quarantine, broken-entry removal, items Windows blocks (after its permission prompt), scheduled tasks and services |
 | Disk | Directory walk, treemap and tree, duplicates, categories, reviewed recycle and permanent delete |
 | Cleanup | Cache catalog and providers, project artifacts, read-only default, journaled quarantine, no-overwrite restore |
 | Windows | Explorer verbs, Hunter Mode, startup toggles, version metadata, NSIS and MSI packaging |
 | Performance | Live metrics, 20-second capture, driver evidence, task list, baselines, recommendations |
-| Updates | In-app NSIS update, run live from 0.2.7 to 0.2.8 with history and quarantine intact |
-| Testing | WebDriver journeys against the real window |
+| Updates | Check, signed download and restart, proven with the 0.2.10 setup on a test machine. Releases are not signed for it yet, so the button opens the download page |
+| Testing | All Rust tests on real Windows; every screen clicked through in light and dark |
 
 ## Not verified
 
@@ -26,14 +26,11 @@ The 2026-11-17 release audit says **not production ready, release blocked**. The
 | --- | --- |
 | Store/MSIX removal | Built; real removal not run |
 | Vendor and MSI uninstall | Tested with harmless fixtures only |
-| MFT scan, boot impact, WPR trace | Need administrator rights; not run live |
-| Full-drive search index | Unit tested; no full build or UI click-through |
-| System health tab | No desktop click-through |
-| End Task and Hardware tabs | Not verified natively |
+| Windows permission prompt | Test machines are always administrator, so the prompt was never seen |
+| Boot impact, WPR trace | Need administrator rights; not run live |
 | MSI install | Needs elevation; not run |
 | Clean-VM install and update | Not run |
 | 125% and 150% scaling, screen readers | Not checked |
-| Explorer verbs | Not covered by desktop tests |
 | Public code signing | Not available; local self-signed only |
 
 ## Known limits
@@ -47,5 +44,4 @@ The 2026-11-17 release audit says **not production ready, release blocked**. The
 - Moved cache locations (`UV_CACHE_DIR`, `PIP_CACHE_DIR`, `HF_HOME`, `OLLAMA_MODELS`, per-drive pnpm stores) are not found.
 - Quarantine is capped at 20 GB, and cleanup stops below 512 MB free.
 - Performance figures are short samples. Per-process I/O includes network traffic, and DPC/ISR time isn't tied to a driver. Before/after baselines show association only.
-- Desktop tests don't cover cache cleanup, project cleanup, duplicates, treemap drill-down or Store removal.
-- Three scan-index IPC commands are registered but unused.
+- When Recently removed is on another drive, a folder that comes back has ordinary permissions. Its files keep theirs.

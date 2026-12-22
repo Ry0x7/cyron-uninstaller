@@ -1,0 +1,12 @@
+# Link the MSVC C runtime statically into cyron.exe.
+#
+# The Tauri build did this through tauri-build (build.windows.staticVCRuntime
+# defaults to true), so every published cyron.exe ran on a clean Windows install
+# without the Visual C++ Redistributable. The GPUI workspace has no tauri-build,
+# so without this flag cyron.exe would import vcruntime140.dll and fail to start
+# on machines that lack the redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
