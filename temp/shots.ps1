@@ -48,8 +48,8 @@ function Answer($title, $button) { $d = [W]::FindWindow("#32770", $title); "answ
 function Park { $o = Origin; $c = New-Object W+P; [W]::GetCursorPos([ref]$c) | Out-Null; foreach ($d in 1, 2) { [W]::SetCursorPos($c.x + $d, $c.y) | Out-Null; Start-Sleep -Milliseconds 80 }; foreach ($x in 860, 880, 900) { [W]::SetCursorPos($o.x + $x, $o.y + 8) | Out-Null; Start-Sleep -Milliseconds 60 }; Start-Sleep -Milliseconds 700 }
 function Open-Route($flag, $path, $wait = 4) { Start-Process $exe -ArgumentList $flag, "`"$path`"" -Wait; Start-Sleep $wait }
 function Keys($k, $wait = 1.5) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep $wait }
-./temp/seed.ps1
-. ./temp/steps.ps1
+function Wheel($down) { $o = Origin; [W]::SetCursorPos($o.x + 900, $o.y + 700) | Out-Null; foreach ($i in 1..$down) { [W]::mouse_event(0x0800, 0, 0, -120, 0); Start-Sleep -Milliseconds 40 }; Start-Sleep 1 }
+if ($env:STEPS) { . "./temp/$env:STEPS.ps1" } else { ./temp/seed.ps1; . ./temp/steps.ps1 }
 Get-Process cyron -ErrorAction SilentlyContinue | Stop-Process -Force
 Get-Content shots\stderr-*.txt | Select-Object -First 40
 

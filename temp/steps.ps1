@@ -1,8 +1,35 @@
-Start-App light true
-$t = Get-Date
-Keys "^k" 3; Click 367 208 2; Keys "beach" 1
-foreach ($i in 1..9) { Start-Sleep 45; Shot "search-$i-light"; "after $([int]((Get-Date) - $t).TotalSeconds) s"; if (Test-Path "$prefs\search-index*") { "index saved"; Get-ChildItem $prefs | Format-Table Name, Length | Out-String; Start-Sleep 6; break } }
-Get-ChildItem $prefs | Format-Table Name, Length | Out-String
-Keys "{BACKSPACE}" 1; Keys "h" 3; Shot find-a-file-light
-Start-App dark true
-Start-Sleep 8; Keys "^k" 3; Keys "beach" 4; Shot find-a-file-dark
+$u = $env:USERPROFILE
+function Tour($theme) {
+  $script:n = $theme
+  function S($name) { Shot "$name-$script:n" }
+  Start-App $theme true
+  foreach ($f in "Documents\thesis draft.docx", "Pictures\Phone backup") { Open-Route "--force-delete" "$u\$f" 4; Click 846 221 4; Click 895 264 1; Keys "{ESC}" 1 }
+  Keys "^6" 3; S removed
+  Click 1215 187 1; Click 500 240 0.7; Click 500 300 1; S removed-several
+  Click 1220 187 5; S removed-several-back
+  "back: $(Test-Path "$u\Documents\thesis draft.docx") $(Test-Path "$u\Pictures\Phone backup\IMG_0412.jpg")"
+  Keys "^5" 15; S speed-check
+  Click 885 180 1.5; S speed-symptom
+  Click 420 135 3; Click 1210 178 1; Click 500 230 0.7; Click 500 290 1; S speed-startup-several
+  Click 1210 178 3; S speed-startup-several-off
+  Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" | Out-String
+  Open-Route "--analyze" "$u" 15
+  Click 1072 123 3; Keys "$u\map-$theme.csv{ENTER}" 3; S disk-map-saved
+  Get-Content "$u\map-$theme.csv" -TotalCount 4; (Get-Content "$u\map-$theme.csv").Count
+  Keys "^2" 2; Open-Route "--analyze" "$u\Videos" 6
+  Click 400 173 2; S disk-map-largest
+  Click 1220 215 1; Click 500 277 0.7; Click 500 330 1; S disk-map-several
+  Click 1170 215 4; S disk-map-several-confirm
+  Click 833 170 6; S disk-map-several-done
+  "videos left: $((Get-ChildItem "$u\Videos" -Recurse -File).Count)"
+  Keys "^k" 3
+  if ($theme -eq "light") { Click 367 208 6; S find-a-file-reading; Start-Sleep 60; Click 350 233 6; Click 350 237 1; Click 600 138 0.5 }
+  Keys "beach" 5; Click 445 210 2; S find-a-file
+  Keys "{ESC}" 1; Keys "^," 2; S settings; Wheel 40; S settings-about
+  Click 1180 625 8; S settings-update-page
+  Click 1215 795 2; S settings-reset
+  Click 833 203 3; S settings-after-reset; Get-Content "$prefs\ui-preferences.json"
+}
+Tour light
+./temp/seed.ps1
+Tour dark

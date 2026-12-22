@@ -53,6 +53,37 @@ jobs:
         with:
           name: shots
           path: shots
+  update:
+    if: ${{ !contains(github.event.head_commit.message, '[hunt]') }}
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+          key: app-release
+      - name: Point a copy at the last public setup
+        shell: pwsh
+        run: |
+          $f = "crates/cyron-core/src/updates.rs"; (Get-Content $f -Raw).Replace("latest-gpui.json", "latest.json") | Set-Content $f -NoNewline
+          $f = "crates/cyron-core/src/commands.rs"; (Get-Content $f -Raw).Replace('updates::check(env!("CARGO_PKG_VERSION"))', 'updates::check("0.2.9")') | Set-Content $f -NoNewline
+          git diff --stat
+      - run: cargo build -p cyron --release --locked
+      - name: Use the app
+        timeout-minutes: 25
+        shell: pwsh
+        env:
+          STEPS: update
+        run: ./temp/shots.ps1
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: shots-update
+          path: shots
   hunt:
     if: ${{ !contains(github.event.head_commit.message, '[shots]') }}
     runs-on: windows-latest
