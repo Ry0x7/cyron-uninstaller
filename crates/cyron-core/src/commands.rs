@@ -2247,10 +2247,12 @@ fn leftover_log(outcome: &leftover_cleanup::CleanupOutcome, at: u64) -> cleanup:
             _ => "partial",
         }
         .into(),
-        detail: format!(
-            "{removed} removed · {waiting} waiting · {kept} kept · {}",
-            human_bytes(outcome.bytes_removed())
-        ),
+        detail: [(removed, "removed"), (waiting, "waiting"), (kept, "kept")]
+            .iter()
+            .filter(|(count, _)| *count > 0)
+            .map(|(count, word)| format!("{count} {word} · "))
+            .chain([human_bytes(outcome.bytes_removed())])
+            .collect(),
     }
 }
 
