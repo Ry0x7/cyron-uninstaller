@@ -960,10 +960,8 @@ mod wmi {
 
     pub fn query(namespace: &str, query: &str, properties: &[&str]) -> Result<Vec<Row>, String> {
         use windows::core::BSTR;
-        use windows::Win32::Foundation::RPC_E_TOO_LATE;
         use windows::Win32::System::Com::{
-            CoCreateInstance, CoInitializeEx, CoInitializeSecurity, CoUninitialize,
-            CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, EOAC_NONE,
+            CoCreateInstance, CoInitializeSecurity, CLSCTX_INPROC_SERVER, EOAC_NONE,
             RPC_C_AUTHN_LEVEL_DEFAULT, RPC_C_IMP_LEVEL_IMPERSONATE,
         };
         use windows::Win32::System::Variant::VARIANT;
@@ -973,27 +971,20 @@ mod wmi {
         };
 
         unsafe {
-            let initialized = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
-            if initialized {
-                // WMI requires a process security policy. A host that already
-                // set one keeps it (RPC_E_TOO_LATE); this is not an error.
-                let security = CoInitializeSecurity(
-                    None,
-                    -1,
-                    None,
-                    None,
-                    RPC_C_AUTHN_LEVEL_DEFAULT,
-                    RPC_C_IMP_LEVEL_IMPERSONATE,
-                    None,
-                    EOAC_NONE,
-                    None,
-                );
-                if let Err(error) = &security {
-                    if error.code() != RPC_E_TOO_LATE {
-                        let _ = error;
-                    }
-                }
-            }
+            crate::system::keep_com_on();
+            // WMI requires a process security policy. A host that already set
+            // one keeps it (RPC_E_TOO_LATE); this is not an error.
+            let _ = CoInitializeSecurity(
+                None,
+                -1,
+                None,
+                None,
+                RPC_C_AUTHN_LEVEL_DEFAULT,
+                RPC_C_IMP_LEVEL_IMPERSONATE,
+                None,
+                EOAC_NONE,
+                None,
+            );
             let result = (|| -> windows::core::Result<Vec<Row>> {
                 let locator: IWbemLocator =
                     CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER)?;
@@ -1068,9 +1059,6 @@ mod wmi {
                 }
                 Ok(rows)
             })();
-            if initialized {
-                CoUninitialize();
-            }
             result.map_err(|error| error.to_string())
         }
     }
