@@ -471,6 +471,8 @@ fn destructive_calls_stay_inside_reviewed_modules() {
         // application data folder. Indexed user files are opened read-only and
         // are never renamed, removed or written by this module.
         "searchindex.rs",
+        // Replaces Cyron's own downloaded setup from the update before.
+        "updates.rs",
         // Leftover removal: moves and deletes by checked handle only, after
         // the guard, and only inside Cyron's own batches by path.
         "secure_fs.rs",
@@ -554,6 +556,8 @@ fn destructive_calls_stay_inside_reviewed_modules() {
                 ("NtSetInformationFile(", "secure_fs.rs"),
                 ("NtDeleteKey(", "secure_reg.rs"),
                 ("DeleteService(", "leftover_system.rs"),
+                // Cyron goes online in one place, when asked to update.
+                ("WinHttpOpen(", "updates.rs"),
             ] {
                 assert!(!code.contains(call) || name == home, "{call} belongs in {home}, found in {name}");
             }
@@ -602,17 +606,23 @@ fn destructive_calls_stay_inside_reviewed_modules() {
         }
     }
 
-    // Two reviewed process execution paths:
+    // Three reviewed process execution paths:
     // 1. Validated uninstaller binary: uninstall.rs checks the command and
     //    uninstall_process.rs starts it.
     // 2. Fixed Windows binaries in perf.rs, resolved under %SystemRoot% by
     //    windows_binary() and launched through one helper. Explorer (to reveal
     //    folders) goes through the same helper from commands.rs, so it is
     //    never looked up on the search path.
+    // 3. Cyron's own setup in updates.rs, which only exists as a `Ready` after
+    //    its signature and signed name were checked.
     assert_eq!(
         command_invocations.len(),
-        2,
-        "only the validated uninstaller and fixed %SystemRoot% binaries may be launched: {command_invocations:?}"
+        3,
+        "only the validated uninstaller, fixed %SystemRoot% binaries and a checked update may be launched: {command_invocations:?}"
+    );
+    assert!(
+        command_invocations.iter().any(|(f, _, cmd)| f == "updates.rs" && cmd.contains("Command::new(&ready.path)")),
+        "updates.rs must launch only a checked setup"
     );
     let commands_source = without_test_modules(
         &std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/commands.rs"))

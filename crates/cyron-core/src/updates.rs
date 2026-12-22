@@ -133,10 +133,11 @@ pub fn start(ready: &Ready) -> Result<(), String> {
 fn keep_genuine(setup: &[u8], update: &Update, key: &str, folder: &Path) -> Result<Ready, String> {
     let failed = |error: std::io::Error| format!("The new version couldn't be saved: {error}");
     verify(setup, update, key)?;
-    // Nothing in here outlives the update it was saved for.
-    let _ = std::fs::remove_dir_all(folder);
     std::fs::create_dir_all(folder).map_err(failed)?;
-    let path = folder.join(format!("cyron-{}.exe", crate::leftovers::generate_crypto_nonce(8)));
+    let path = folder.join("cyron-setup.exe");
+    // The one from last time goes first: `create_new` below never writes
+    // through a link that something else left there.
+    let _ = std::fs::remove_file(&path);
     OpenOptions::new().write(true).create_new(true).open(&path).and_then(|mut file| file.write_all(setup)).map_err(failed)?;
     const SHARE_READ: u32 = 1;
     let mut held = OpenOptions::new().read(true).share_mode(SHARE_READ).open(&path).map_err(failed)?;
