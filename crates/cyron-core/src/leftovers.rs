@@ -960,7 +960,7 @@ impl StoredLeftoverPlan {
                 })
                 .collect(),
             close: self.running.clone(),
-            without_uninstaller: false,
+            ..Default::default()
         }
     }
 }
@@ -1560,6 +1560,30 @@ pub fn read_live_broken_entry_metadata(hive: &str, subkey_name: &str) -> Result<
 }
 
 /// Evaluates whether a live registry entry genuinely qualifies as broken right now.
+/// Whether an entry in Windows' list of programs, given as `HKLM\...` or
+/// `HKCU\...`, is still broken right now.
+pub fn check_entry_is_broken(path: &str) -> Result<(), String> {
+    let refuse = || format!("{path} isn't an entry in Windows' list of programs.");
+    let (parent, subkey) = path.rsplit_once('\\').ok_or_else(refuse)?;
+    let hive = match parent.to_ascii_lowercase().as_str() {
+        r"hklm\software\microsoft\windows\currentversion\uninstall" => "machine-64",
+        r"hklm\software\wow6432node\microsoft\windows\currentversion\uninstall" => "machine-32",
+        r"hkcu\software\microsoft\windows\currentversion\uninstall" => "user-64",
+        r"hkcu\software\wow6432node\microsoft\windows\currentversion\uninstall" => "user-32",
+        _ => return Err(refuse()),
+    };
+    let meta = read_live_broken_entry_metadata(hive, subkey)?;
+    verify_live_broken_status(&meta)?;
+    let on_missing_drive = [&meta.install_location, &meta.uninstall_string, &meta.quiet_uninstall_string]
+        .into_iter()
+        .flatten()
+        .any(|text| crate::leftover_system::on_missing_drive(text));
+    if on_missing_drive {
+        return Err(format!("{} is on a drive that isn't connected.", meta.display_name));
+    }
+    Ok(())
+}
+
 pub fn verify_live_broken_status(meta: &BrokenEntryMetadata) -> Result<(), String> {
     if meta.is_protected {
         return Err("Application is marked as a protected Windows component.".into());
@@ -1806,7 +1830,11 @@ fn sanitize_for_path(value: &str) -> String {
 }
 
 fn normalize_key(path: &Path) -> String {
-    path.to_string_lossy()
+    let text = path.to_string_lossy();
+    // `\\?\C:\Windows` is `C:\Windows`, and must meet the same refusals.
+    text.strip_prefix(r"\\?\")
+        .filter(|rest| rest.as_bytes().get(1) == Some(&b':'))
+        .unwrap_or(&text)
         .replace('/', "\\")
         .trim_end_matches('\\')
         .to_ascii_lowercase()

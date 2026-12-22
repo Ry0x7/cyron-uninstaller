@@ -476,8 +476,25 @@ pub fn restore_task(saved: &SavedTask) -> Result<(), String> {
 /// Whether a start-with-Windows command is a leftover: its program is gone,
 /// or is in a folder that is being removed.
 pub fn startup_is_leftover(command: &str, folders: &[String]) -> bool {
-    command_target(command)
-        .is_some_and(|target| runs_from(command, folders) || !Path::new(&target).exists())
+    command_target(command).is_some_and(|target| {
+        runs_from(command, folders)
+            || (!Path::new(&target).exists() && !on_missing_drive(&target.to_string_lossy()))
+    })
+}
+
+/// A program on a drive that isn't plugged in, or on a network share, isn't
+/// gone just because it can't be seen.
+pub fn on_missing_drive(path: &str) -> bool {
+    let path = path.trim().trim_matches('"');
+    if path.starts_with(r"\\") {
+        return true;
+    }
+    match path.as_bytes() {
+        [letter, b':', ..] if letter.is_ascii_alphabetic() => {
+            !Path::new(&format!("{}:\\", *letter as char)).exists()
+        }
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -501,6 +518,18 @@ mod tests {
         assert!(!task_belongs(r"\Microsoft\Windows\Acme", &xml(ours), &folders));
         assert!(!task_belongs(r"\Acme", &xml(""), &folders));
         assert!(!task_belongs(r"\Acme", &xml("<Exec></Exec>"), &folders));
+    }
+
+    #[test]
+    fn a_program_on_an_unplugged_drive_is_not_gone() {
+        let missing = (b'A'..=b'Z')
+            .rev()
+            .map(char::from)
+            .find(|letter| !Path::new(&format!("{letter}:\\")).exists())
+            .unwrap();
+        assert!(!startup_is_leftover(&format!(r"{missing}:\Acme\acme.exe"), &[]));
+        assert!(!startup_is_leftover(r"\\server\share\acme.exe", &[]));
+        assert!(startup_is_leftover(r"C:\Nowhere at all\acme.exe", &[]));
     }
 
     #[test]

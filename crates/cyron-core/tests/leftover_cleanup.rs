@@ -78,7 +78,7 @@ impl Fixture {
 
     fn remove_closing(&self, items: Vec<ChosenItem>, close: Vec<RunningProgram>) -> CleanupOutcome {
         let request =
-            CleanupRequest { program: self.program(), items, close, without_uninstaller: false };
+            CleanupRequest { program: self.program(), items, close, ..Default::default() };
         leftover_cleanup::run(&request, &self.root, self.elevated, &nothing_installed(), &|_| {})
             .expect("run")
     }

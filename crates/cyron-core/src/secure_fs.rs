@@ -221,6 +221,8 @@ fn nt_open(
         SecurityDescriptor: null(),
         SecurityQualityOfService: null(),
     };
+    // Windows refuses "don't fetch from the cloud" together with "must be a folder".
+    let no_recall = if options & OPT_DIRECTORY == 0 { OPT_NO_RECALL } else { 0 };
     let mut handle: HANDLE = null_mut();
     let mut status_block = unsafe { std::mem::zeroed() };
     // SAFETY: every pointer outlives the call and `handle` is only used on success.
@@ -234,7 +236,7 @@ fn nt_open(
             0x80, // FILE_ATTRIBUTE_NORMAL
             share,
             disposition,
-            options | OPT_SYNC | OPT_REPARSE | OPT_BACKUP | OPT_NO_RECALL,
+            options | OPT_SYNC | OPT_REPARSE | OPT_BACKUP | no_recall,
             null(),
             0,
         )
