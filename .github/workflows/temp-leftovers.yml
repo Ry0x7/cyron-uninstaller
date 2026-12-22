@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: temp-leftovers-${{ github.ref }}
+  group: temp-leftovers-b-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   core:
