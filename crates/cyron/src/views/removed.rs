@@ -11,11 +11,12 @@ use cyron_core::leftovers::RegistryRestoreReport;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::{Disableable, Sizable, WindowExt};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::{Disableable, Icon, Sizable, WindowExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    div, AnyElement, Context, IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement,
-    Styled, Window,
+    div, AnyElement, AppContext, Context, Entity, IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement,
+    Styled, Subscription, Window,
 };
 
 use crate::components::plain_row;
@@ -35,6 +36,9 @@ enum Tab {
 }
 
 pub struct RemovedView {
+    /// Narrows the activity.
+    search: Entity<InputState>,
+    _search_changed: Subscription,
     tab: Tab,
     batches: Option<Vec<QuarantineBatch>>,
     history: Vec<HistoryEntry>,
@@ -86,8 +90,16 @@ async fn bring_back(
 }
 
 impl RemovedView {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search what Cyron did"));
+        let changed = cx.subscribe_in(&search, window, |_, _, event, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
         let mut view = Self {
+            search,
+            _search_changed: changed,
             tab: Tab::Files,
             batches: None,
             history: Vec::new(),
@@ -524,15 +536,19 @@ impl RemovedView {
                 cx,
             )
         };
+        let words = self.search.read(cx).value().trim().to_lowercase();
+        let fits = |title: &str, detail: &str| format!("{title}\n{detail}").to_lowercase().contains(&words);
         let history: Vec<_> = self
             .history
             .iter()
+            .filter(|one| fits(&one.title, &one.detail))
             .take(SHOWN)
             .map(|one| row(format!("did-{}", one.id), &one.status, &one.title, &one.detail, one.at))
             .collect();
         let log: Vec<_> = self
             .log
             .iter()
+            .filter(|one| fits(&one.title, &one.detail))
             .take(SHOWN)
             .map(|one| row(format!("log-{}", one.id), &one.status, &one.title, &one.detail, one.at))
             .collect();
@@ -540,7 +556,12 @@ impl RemovedView {
             .flex()
             .flex_col()
             .gap_4()
-            .child(if history.is_empty() {
+            .when(!self.history.is_empty() || !self.log.is_empty(), |this| {
+                this.child(Input::new(&self.search).cleanable(true).prefix(Icon::new(IconName::Search).small()))
+            })
+            .child(if history.is_empty() && !words.is_empty() {
+                div().child(ui::muted("Nothing matches.", cx))
+            } else if history.is_empty() {
                 ui::card(cx).child(ui::empty_state(
                     IconName::Clock,
                     "Nothing yet",

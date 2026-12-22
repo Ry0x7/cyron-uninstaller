@@ -311,7 +311,7 @@ impl Workspace {
     fn open_duplicates(&mut self, path: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.navigate(Destination::Storage, window, cx);
         self.storage_tool = Some(StorageTool::Duplicates(cx.new(|cx| {
-            let mut view = DuplicatesView::new(cx);
+            let mut view = DuplicatesView::new(window, cx);
             if let Some(path) = path {
                 view.scan(path, cx);
             }
@@ -369,7 +369,7 @@ impl Workspace {
                 // A clean may have added a batch since the last visit.
                 match self.history.clone() {
                     Some(history) => history.update(cx, |view, cx| view.reload(cx)),
-                    None => self.history = Some(cx.new(RemovedView::new)),
+                    None => self.history = Some(cx.new(|cx| RemovedView::new(window, cx))),
                 }
             }
         }

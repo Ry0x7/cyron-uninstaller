@@ -11,10 +11,12 @@ use cyron_core::volumes::VolumeInfo;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::Disableable;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::{Disableable, Icon, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    div, px, AnyElement, Context, IntoElement, ParentElement, Render, SharedString, Styled, Window,
+    div, px, AnyElement, AppContext, Context, Entity, IntoElement, ParentElement, Render, SharedString, Styled,
+    Subscription, Window,
 };
 
 use super::disk_map::working;
@@ -30,7 +32,14 @@ const SIZES: [(u64, &str); 3] = [(MB, "Over 1 MB"), (10 * MB, "Over 10 MB"), (10
 /// Sets on screen at once, the most wasteful first.
 const SETS: usize = 60;
 
+/// Whether a set is about what someone typed. `words` is lower case.
+fn fits(group: &DuplicateGroup, words: &str) -> bool {
+    words.is_empty() || group.files.iter().any(|file| plain(&file.path).to_lowercase().contains(words))
+}
+
 pub struct DuplicatesView {
+    search: Entity<InputState>,
+    _search_changed: Subscription,
     drives: Vec<VolumeInfo>,
     min_size: u64,
     job: Option<String>,
@@ -41,9 +50,26 @@ pub struct DuplicatesView {
 }
 
 impl DuplicatesView {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search names and folders"));
+        let changed = cx.subscribe_in(&search, window, |view: &mut Self, _, event, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                // Nothing stays picked once its set is out of sight.
+                let words = view.words(cx);
+                if let Some(report) = &view.report {
+                    for group in report.groups.iter().filter(|group| !fits(group, &words)) {
+                        for file in &group.files {
+                            view.ticked.remove(&file.path);
+                        }
+                    }
+                }
+                cx.notify();
+            }
+        });
         runtime::run(cx, async { commands::list_volumes() }, |view: &mut Self, drives, _| view.drives = drives);
         Self {
+            search,
+            _search_changed: changed,
             drives: Vec::new(),
             min_size: MB,
             job: None,
@@ -52,6 +78,10 @@ impl DuplicatesView {
             ticked: HashSet::new(),
             notice: None,
         }
+    }
+
+    fn words(&self, cx: &Context<Self>) -> String {
+        self.search.read(cx).value().trim().to_lowercase()
     }
 
     pub fn scan(&mut self, path: String, cx: &mut Context<Self>) {
@@ -195,8 +225,11 @@ impl DuplicatesView {
             .iter()
             .map(|group| group.size * group.files.iter().filter(|file| self.ticked.contains(&file.path)).count() as u64)
             .sum();
-        let sets: Vec<_> = report.groups.iter().take(SETS).map(|group| self.set(group, cx)).collect();
-        let hidden = report.groups.len().saturating_sub(SETS);
+        let words = self.words(cx);
+        let found: Vec<_> = report.groups.iter().filter(|group| fits(group, &words)).collect();
+        let hidden = found.len().saturating_sub(SETS);
+        let sets: Vec<_> = found.into_iter().take(SETS).map(|group| self.set(group, cx)).collect();
+        let none = sets.is_empty();
         div()
             .flex()
             .flex_col()
@@ -222,9 +255,10 @@ impl DuplicatesView {
                     .child(if self.ticked.is_empty() {
                         Button::new("tick-extras").label("Pick the extra copies").on_click(cx.listener(
                             |view, _, _, cx| {
+                                let words = view.words(cx);
                                 if let Some(report) = &view.report {
                                     // Only the sets on screen, so nothing is picked unseen.
-                                    for group in report.groups.iter().take(SETS) {
+                                    for group in report.groups.iter().filter(|group| fits(group, &words)).take(SETS) {
                                         model::tick_extras(group, &mut view.ticked);
                                     }
                                 }
@@ -247,7 +281,9 @@ impl DuplicatesView {
                             })),
                     ),
             )
+            .child(Input::new(&self.search).cleanable(true).prefix(Icon::new(IconName::Search).small()))
             .children(sets)
+            .when(none, |this| this.child(ui::muted("No duplicates match.", cx)))
             .when(hidden > 0, |this| {
                 this.child(ui::muted(
                     format!("{hidden} smaller sets aren't shown. Clear these first, then look again."),
