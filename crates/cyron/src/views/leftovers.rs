@@ -20,8 +20,7 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    div, px, AnyElement, App, AppContext, Context, Entity, FontWeight, InteractiveElement,
-    IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled,
+    div, px, AnyElement, App, AppContext, Context, Entity, FontWeight, IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled,
     Subscription, Window,
 };
 
@@ -429,15 +428,13 @@ impl LeftoversView {
                             Button::new(SharedString::from(format!("waiting-hide-{index}")))
                                 .label("Leave it")
                                 .ghost()
-                                .small()
                                 .disabled(busy)
                                 .on_click(cx.listener(move |view, _, _, cx| view.forget(&app_id, cx))),
                         )
                         .child(
                             Button::new(SharedString::from(format!("waiting-go-{index}")))
                                 .label(step.button)
-                                .primary()
-                                .small()
+                                .when(index == 0, |button| button.primary())
                                 .disabled(busy)
                                 .on_click(cx.listener(move |view, _, _, cx| view.review_waiting(index, cx))),
                         ),
@@ -536,7 +533,7 @@ impl LeftoversView {
                     "left-broken".into(),
                     IconName::Unplug,
                     "Broken entries".into(),
-                    format!("{} in Windows' lists for apps that are gone", model::summary(found.broken.len(), 0)),
+                    "Windows still lists or starts apps that are gone".into(),
                     0,
                     cx,
                 )
@@ -545,7 +542,15 @@ impl LeftoversView {
             );
         }
         (!rows.is_empty())
-            .then(|| ui::card(cx).p_2().flex().flex_col().children(rows).into_any_element())
+            .then(|| {
+                ui::card(cx)
+                    .p_2()
+                    .flex()
+                    .flex_col()
+                    .child(ui::section_title("From apps that are gone", cx).px_3().pt_3().pb_1())
+                    .children(rows)
+                    .into_any_element()
+            })
     }
 
     fn name_card(&self, cx: &mut Context<Self>) -> impl IntoElement {

@@ -172,7 +172,6 @@ impl Render for ReviewSheet {
         let title = if bytes > 0 {
             format!("{} {}", self.verb, format::bytes(bytes))
         } else {
-            // Settings and entries have no size worth showing.
             match self.ticked.len() {
                 0 => format!("{} nothing yet", self.verb),
                 1 => format!("{} 1 item", self.verb),
@@ -255,7 +254,7 @@ impl Render for ReviewSheet {
                             self.ticked.contains(&item.id),
                             item.title,
                             item.detail,
-                            format::bytes(item.size),
+                            size_text(item.size),
                             move |on, _, cx| entity.update(cx, |this, cx| this.toggle(&id, on, cx)),
                             cx,
                         )
@@ -277,7 +276,7 @@ impl Render for ReviewSheet {
                                 false,
                                 item.title,
                                 item.detail,
-                                format::bytes(item.size),
+                                size_text(item.size),
                                 |_, _, _| {},
                                 cx,
                             )
@@ -309,6 +308,11 @@ impl Render for ReviewSheet {
                     ),
             )
     }
+}
+
+/// Settings and entries have no size worth showing.
+fn size_text(size: u64) -> String {
+    if size == 0 { String::new() } else { format::bytes(size) }
 }
 
 /// Builds the sheet entity and opens it. Convenience for screens.
