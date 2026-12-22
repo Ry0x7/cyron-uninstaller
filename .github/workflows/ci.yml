@@ -103,8 +103,34 @@ jobs:
           }
           & $driverExe --version
           Add-Content -Path $env:GITHUB_PATH -Value $driverDir
+      # Hosted Windows runners run every step as an elevated administrator, and
+      # WebView2 150 and later drops the debugging switches msedgedriver passes
+      # to an elevated app. The session then never starts ("DevToolsActivePort
+      # file doesn't exist"), so the journey runs at medium integrity instead,
+      # which is also how people open Cyron.
+      - name: Provision gsudo to run the journey without administrator rights
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          choco install gsudo --version 2.6.1 --yes --no-progress
+          if ($LASTEXITCODE -ne 0) {
+            throw "gsudo could not be installed (exit code $LASTEXITCODE)."
+          }
+          $toolsDir = if ($env:ChocolateyToolsLocation) { $env:ChocolateyToolsLocation } else { "C:\tools" }
+          $gsudoDir = Join-Path $toolsDir "gsudo\Current"
+          if (-not (Test-Path (Join-Path $gsudoDir "gsudo.exe"))) {
+            throw "gsudo.exe missing from $gsudoDir"
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $gsudoDir
+          # The elevated steps above own the build output; the journey rebuilds
+          # its fixture and writes its results there.
+          icacls $env:GITHUB_WORKSPACE /grant "${env:USERNAME}:(OI)(CI)F" /Q
+          if ($LASTEXITCODE -ne 0) {
+            throw "Could not grant $env:USERNAME access to the workspace."
+          }
       - name: Action button stays inside its cell
-        run: npm run test:desktop -- --spec tests/desktop/02-secondary.spec.mjs
+        shell: pwsh
+        run: gsudo --integrity Medium --direct npm run test:desktop -- --spec tests/desktop/02-secondary.spec.mjs
         env:
           CYRON_E2E_GREP: "action column"
           CYRON_E2E_EVIDENCE_DIR: test-results/desktop/action-column
