@@ -1073,7 +1073,7 @@ impl SearchState {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             runtime.loading = true;
-            runtime.message = "Loading the saved search index…".into();
+            runtime.message = "Loading the saved file list…".into();
         }
         let state = Arc::clone(self);
         std::thread::spawn(move || {
@@ -1110,13 +1110,12 @@ impl SearchState {
                 }
                 Ok(_) => {
                     if !runtime.building {
-                        runtime.message = "No local index yet. Build it to search this PC.".into();
+                        runtime.message.clear();
                     }
                 }
                 Err(_) => {
                     if !runtime.building {
-                        runtime.message =
-                            "No readable saved index. Build a new index to search this PC.".into();
+                        runtime.message.clear();
                     }
                 }
             }
@@ -1150,7 +1149,7 @@ impl SearchState {
                 entries: 0,
                 current_dir: String::new(),
             });
-            runtime.message = "Preparing the index…".into();
+            runtime.message = "Getting ready…".into();
         }
         let state = Arc::clone(self);
         std::thread::spawn(move || state.run_build(data_dir));
@@ -1164,7 +1163,7 @@ impl SearchState {
                 .runtime
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            runtime.message = "Stopping the index build…".into();
+            runtime.message = "Stopping…".into();
         }
     }
 
@@ -1228,7 +1227,7 @@ impl SearchState {
                     error: None,
                 })
                 .collect();
-            runtime.message = "Indexing local drives…".into();
+            runtime.message = "Reading your drives…".into();
         }
 
         let started = Instant::now();
@@ -1250,10 +1249,7 @@ impl SearchState {
                 entries,
                 current_dir: current.to_string_lossy().into_owned(),
             });
-            runtime.message = format!(
-                "Indexing {mount} — {} entries so far. Searches use the previous index until this build finishes.",
-                format_number(entries)
-            );
+            runtime.message = format!("{} files and folders found so far.", format_number(entries));
         };
 
         let mut warnings = Vec::new();

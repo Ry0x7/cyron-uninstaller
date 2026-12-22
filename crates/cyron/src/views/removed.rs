@@ -234,6 +234,8 @@ impl RemovedView {
         let (back, gone) = (batch.clone(), batch.clone());
         let title = if let Some(app) = &batch.app_name {
             format!("Leftovers of {app}")
+        } else if batch.came_from.is_empty() && batch.file_count > 1 {
+            format::files(batch.file_count)
         } else if batch.came_from.is_empty() {
             "Settings entries".to_string()
         } else {
@@ -251,7 +253,7 @@ impl RemovedView {
             note.push_str(" · Windows asks before putting it back");
         }
         if !batch.came_from.is_empty() {
-            note.push_str(&format!(" · {}", batch.came_from));
+            note.push_str(&format!("\n{}", batch.came_from));
         }
         let buttons = div()
             .flex()
