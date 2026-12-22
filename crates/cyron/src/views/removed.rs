@@ -325,7 +325,7 @@ impl RemovedView {
             plain_row(
                 SharedString::from(id),
                 Some(mark(status).into_any_element()),
-                title.to_string(),
+                crate::storage_model::plain(title).to_string(),
                 Some(detail.to_string().into()),
                 Some(when(at)),
                 false,
