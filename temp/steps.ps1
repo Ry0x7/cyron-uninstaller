@@ -10,7 +10,7 @@ function Tour($theme) {
   "back: $(Test-Path "$u\Documents\thesis draft.docx") $(Test-Path "$u\Pictures\Phone backup\IMG_0412.jpg")"
   Keys "^5" 15; S speed-check
   Click 885 180 1.5; S speed-symptom
-  Click 420 135 3; Click 1210 178 1; Click 500 230 0.7; Click 500 290 1; S speed-startup-several
+  Click 420 135 3; Click 1210 178 1; Click 500 230 0.7; Click 500 342 1; S speed-startup-several
   Click 1210 178 3; S speed-startup-several-off
   Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" | Out-String
   Open-Route "--analyze" "$u" 15
