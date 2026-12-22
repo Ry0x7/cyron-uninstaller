@@ -31,12 +31,23 @@ function Start-App($theme, $advanced) {
 }
 function Origin { $o = New-Object W+P; [W]::ClientToScreen($script:h, [ref]$o) | Out-Null; $o }
 function Shot($name) {
+  Park
   $r = New-Object W+R; [W]::GetClientRect($script:h, [ref]$r) | Out-Null; $o = Origin
   $b = New-Object Drawing.Bitmap ($r.r, $r.b); $g = [Drawing.Graphics]::FromImage($b)
   $g.CopyFromScreen($o.x, $o.y, 0, 0, $b.Size); $b.Save("$PWD\shots\$name.png"); $g.Dispose(); $b.Dispose(); "shot $name"
 }
 function Click($x, $y, $wait = 1.2) { $o = Origin; [W]::SetCursorPos($o.x + $x, $o.y + $y) | Out-Null; Start-Sleep -Milliseconds 150; [W]::mouse_event(2,0,0,0,0); Start-Sleep -Milliseconds 60; [W]::mouse_event(4,0,0,0,0); Start-Sleep $wait }
+function RightClick($x, $y) { $o = Origin; [W]::SetCursorPos($o.x + $x, $o.y + $y) | Out-Null; Start-Sleep -Milliseconds 150; [W]::mouse_event(8,0,0,0,0); Start-Sleep -Milliseconds 60; [W]::mouse_event(16,0,0,0,0); Start-Sleep 1 }
+function Park { $o = Origin; [W]::SetCursorPos($o.x + 900, $o.y + 8) | Out-Null; Start-Sleep -Milliseconds 700 }
+function Open-Route($flag, $path, $wait = 4) { Start-Process $exe -ArgumentList $flag, "`"$path`"" -Wait; Start-Sleep $wait }
 function Keys($k, $wait = 1.5) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep $wait }
+./temp/seed.ps1
 . ./temp/steps.ps1
 Get-Process cyron -ErrorAction SilentlyContinue | Stop-Process -Force
 Get-Content shots\stderr-*.txt | Select-Object -First 40
+
+# The picture store isn't reachable from where these are read, so they go in the log.
+foreach ($f in Get-ChildItem shots\*.png) {
+  $t = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName)); $n = 0
+  for ($i = 0; $i -lt $t.Length; $i += 16000) { "IMG $($f.BaseName) $n " + $t.Substring($i, [Math]::Min(16000, $t.Length - $i)); $n++ }
+}
