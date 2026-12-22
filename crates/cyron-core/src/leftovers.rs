@@ -541,6 +541,9 @@ impl Found {
     /// One that can't be read is added too: that is a leftover Windows is
     /// blocking, not an empty folder.
     fn folder(&mut self, path: &Path, confidence: &str, exact_install: bool, reason: &str) {
+        if leftover_guard::check_folder(path, &self.places).is_err() {
+            return;
+        }
         let Some(measured) = Measured::read(path) else { return };
         if (measured.files == 0 && !measured.unreadable)
             || guard_leftover_path(&measured.path).is_err()
