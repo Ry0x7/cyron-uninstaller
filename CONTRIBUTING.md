@@ -2,7 +2,7 @@
 
 Thank you for your interest in contributing to Cyron!
 
-Cyron is built with **Tauri v2**, **Rust**, and **React 19 / TypeScript / Vite 7**. It runs exclusively on Windows 10/11 and interfaces directly with native Win32 APIs.
+Cyron is written in **Rust**: a **GPUI** window (`crates/cyron`) over a separate backend (`crates/cyron-core`). It runs exclusively on Windows 10/11 and interfaces directly with native Win32 APIs.
 
 ---
 
@@ -22,7 +22,7 @@ Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 2. Make the change and follow the safety rules below.
 3. Run the checks that apply (see **Verification Suite**) and note the results in the pull request template.
 4. Open the pull request against `main`. To pick up newer changes from `main`, merge it into your branch; never rebase (see below).
-5. `main` is protected: every change lands through a pull request, the CI checks **Frontend (typecheck, tests, build)** and **Rust core (tests)** must pass, and the maintainer reviews it. Pull requests are merged with a merge commit or squashed.
+5. `main` is protected: every change lands through a pull request, the CI checks **Frontend (typecheck, tests, build)** (documentation and landing page) and **Rust core (tests)** must pass, and the maintainer reviews it. Pull requests are merged with a merge commit or squashed.
 
 ## Support the Project
 
@@ -34,33 +34,20 @@ Cyron is built in the open by one maintainer. If it saved you some disk space or
 
 1. **Windows 10 / 11** (64-bit).
 2. **Visual Studio 2022** with the "Desktop development with C++" workload (MSVC toolchain).
-3. **Node.js 22.23.4+** (LTS) or **24.22.1+**, with `npm`. The WebDriver test stack rejects older patches, so a lower patch prints `EBADENGINE` warnings during install. The supported range is declared in `package.json` `engines`.
+3. **Node.js 22** or newer, for the helper scripts. There are no npm packages to install.
 4. **Rust toolchain** (`stable-x86_64-pc-windows-msvc`).
 
 > [!IMPORTANT]
-> Git for Windows includes a coreutils `link.exe` that can shadow the Visual Studio linker. Always use `node scripts/msvc-env.mjs` to invoke `cargo`, `tauri`, or compilation tools if you are not running from a Visual Studio Developer Command Prompt.
+> Git for Windows includes a coreutils `link.exe` that can shadow the Visual Studio linker. Always use `node scripts/msvc-env.mjs` to invoke `cargo` or compilation tools if you are not running from a Visual Studio Developer Command Prompt.
 
 ---
 
 ## Development Setup
 
 ```powershell
-# 1. Install frontend dependencies
-npm install
-
-# 2. Run frontend typecheck and tests
-npm run typecheck
-npm test
-
-# 3. Run Rust unit tests
-node scripts/msvc-env.mjs cargo test --manifest-path src-tauri/Cargo.toml
-
-# 4. Launch Tauri dev window
-npm run dev:desktop
+npm test       # every Rust test
+npm run dev    # build and open the app
 ```
-
-> [!NOTE]
-> If `npm install` reports `EBADENGINE` for `@wdio/*`, the installed Node patch is below the floor above. Install the current Node 22 LTS patch (22.23.4 or newer) or Node 24.22.1 or newer and re-run it; `npm run test:desktop` needs that same floor.
 
 ---
 
@@ -73,7 +60,7 @@ All contributions must follow these strict safety principles:
 2. **Review-First Destructive Operations**:
    - Files are moved into quarantine batches, never deleted in-place.
    - Destructive operations require server-side, single-use, expiring confirmation plans (`CleanupPlan`, `UninstallPlan`, `LeftoverPlan`).
-   - The frontend never supplies executables, arguments, or raw file paths for destructive operations.
+   - The window never supplies executables, arguments, or raw file paths for destructive operations.
 3. **Registry Protection**:
    - Deleting a registry key requires a verified recursive `.reg` backup preserving all value types and subkeys.
    - Shared vendor keys (`Microsoft`, `Google`, `Apple`, `Intel`, etc.) and system roots are strictly protected.
@@ -94,22 +81,16 @@ All contributions must follow these strict safety principles:
 Before submitting a pull request, run the complete verification suite:
 
 ```powershell
-# Frontend checks
-npm run typecheck
-npm test
-npm run build
-node scripts/verify-dist.mjs
-
 # Rust test suites
-node scripts/msvc-env.mjs cargo test --manifest-path src-tauri/Cargo.toml
-node scripts/msvc-env.mjs cargo test --manifest-path src-tauri/Cargo.toml --test security -- --nocapture
-node scripts/msvc-env.mjs cargo test --manifest-path src-tauri/Cargo.toml --test cleanup_stress -- --nocapture
+npm test
+node scripts/msvc-env.mjs cargo test -p cyron-core --test security -- --nocapture
+node scripts/msvc-env.mjs cargo test -p cyron-core --test cleanup_stress -- --nocapture
 node scripts/verify-cleanup.mjs
 node scripts/verify-e2e.mjs
 node scripts/benchmark-competitive.mjs
 
 # Desktop build, smoke test, and release bundles
-npm run build:desktop
+npm run build
 node scripts/verify-desktop-binary.mjs
 node scripts/smoke-desktop.mjs
 node scripts/verify-release-bundles.mjs
@@ -138,7 +119,7 @@ Keep documentation accurate and honest:
 4. **GitHub Merge Configuration**: Rebase merges (`allow_rebase_merge: false`) are permanently disabled in GitHub repository settings. Pull requests are integrated exclusively using **Create a merge commit** (`--no-ff`) or **Squash and merge**.
 
 ### Local Enforcement:
-- The repository ships a local `pre-rebase` hook installer (`npm run setup:hooks` / `scripts/setup-git-hooks.ps1`) that intercepts and blocks `git rebase` commands. Run it once after cloning; `npm install` does not run it automatically.
+- The repository ships a local `pre-rebase` hook installer (`npm run setup:hooks` / `scripts/setup-git-hooks.ps1`) that intercepts and blocks `git rebase` commands. Run it once after cloning.
 - Local git pull behavior is set to merge (`git config pull.rebase false`).
 - To integrate updates from `main` into your feature branch, use `git merge main` (never `git rebase main`).
 

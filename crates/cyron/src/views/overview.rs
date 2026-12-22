@@ -12,11 +12,11 @@ use cyron_core::system::SystemSpecs;
 use cyron_core::volumes::VolumeInfo;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::Sizable;
+use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    div, px, AnyElement, App, Context, Entity, FontWeight, InteractiveElement,
-    IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window,
+    div, px, AnyElement, App, Context, Entity, FontWeight,
+    IntoElement, ParentElement, Render, SharedString, Styled, Window,
 };
 
 use crate::components::{self, CardState};
@@ -27,6 +27,10 @@ use crate::theme::{metrics, PaletteExt, Tone};
 use crate::ui;
 
 /// The four read-only scans behind the three cards.
+/// The scan ring and the round button inside it, leaving a thin gap.
+const RING: f32 = 188.;
+const RING_BUTTON: f32 = 160.;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Part {
     Caches,
@@ -59,6 +63,9 @@ enum Slot<T> {
 impl<T> Slot<T> {
     fn is_running(&self) -> bool {
         matches!(self, Slot::Running)
+    }
+    fn is_waiting(&self) -> bool {
+        matches!(self, Slot::Waiting)
     }
     fn failed(&self) -> Option<&str> {
         match self {
@@ -330,6 +337,10 @@ impl OverviewView {
         if self.caches.is_running() || self.projects.is_running() {
             return CardState::Scanning;
         }
+        // A stopped scan leaves parts unchecked; don't count them as zero.
+        if self.caches.is_waiting() || self.projects.is_waiting() {
+            return CardState::Idle;
+        }
         let failed: Vec<&str> = [self.caches.failed(), self.projects.failed()]
             .into_iter()
             .flatten()
@@ -364,6 +375,9 @@ impl OverviewView {
         if self.caches.is_running() || self.gone.is_running() {
             return CardState::Scanning;
         }
+        if self.caches.is_waiting() || self.gone.is_waiting() {
+            return CardState::Idle;
+        }
         let bytes = self.cache_facts().map(|caches| scan_summary::leftover_bytes(&caches));
         let gone = self.gone.done();
         if bytes.is_none() && gone.is_none() {
@@ -395,7 +409,10 @@ impl OverviewView {
         if partly {
             detail.push("part of this couldn't be checked".into());
         }
-        let detail = sentence(&detail);
+        let mut detail = sentence(&detail);
+        if bytes > 0 && detail.is_empty() {
+            detail = "From programs that are no longer installed.".into();
+        }
         if bytes > 0 {
             CardState::Ready { value: format::bytes(bytes).into(), detail: detail.into() }
         } else if broken > 0 {
@@ -477,6 +494,16 @@ impl OverviewView {
                     changes nothing."
                 .into();
         }
+        let unchecked = [
+            self.caches.is_waiting(),
+            self.projects.is_waiting(),
+            self.gone.is_waiting(),
+            self.startup.is_waiting(),
+        ];
+        if unchecked.contains(&true) {
+            return "The scan was stopped before it finished. Scan again to check everything."
+                .into();
+        }
         match scan_summary::headline(self.free_space(), self.any_failed()) {
             Headline::Found(bytes) => {
                 format!("We found {} you can safely remove.", format::bytes(bytes)).into()
@@ -505,17 +532,43 @@ impl OverviewView {
     /* ------------------------------------------------------------- pieces */
 
     fn ring(&self, cx: &mut Context<Self>) -> AnyElement {
+        let p = *cx.palette();
         let scanning = self.scanning();
+        // The button fills the ring, so the whole circle is the thing to
+        // press: blue to scan, neutral to stop while the ring fills.
+        let (id, icon, label, fg) = if scanning {
+            ("scan-stop", IconName::CircleStop, "Stop", p.text_strong)
+        } else if self.has_results() {
+            ("scan-my-pc", IconName::ScanSearch, "Scan again", p.on_accent)
+        } else {
+            ("scan-my-pc", IconName::ScanSearch, "Scan my PC", p.on_accent)
+        };
+        let button = Button::new(id)
+            .rounded(px(RING_BUTTON / 2.))
+            .w(px(RING_BUTTON))
+            .h(px(RING_BUTTON))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_2()
+                    .child(Icon::new(icon).size(px(if scanning { 18. } else { 28. })).text_color(fg))
+                    .child(
+                        div()
+                            .text_size(px(16.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(fg)
+                            .child(label),
+                    ),
+            );
         let center: AnyElement = if scanning {
-            Button::new("scan-stop")
-                .label("Stop")
+            button
                 .on_click(cx.listener(|view, _, _, cx| view.stop(cx)))
                 .into_any_element()
         } else {
-            Button::new("scan-my-pc")
-                .label(if self.has_results() { "Scan again" } else { "Scan my PC" })
+            button
                 .primary()
-                .large()
                 .on_click(cx.listener(|view, _, _, cx| view.start(&Part::ALL, cx)))
                 .into_any_element()
         };
@@ -526,7 +579,7 @@ impl OverviewView {
         } else {
             None
         };
-        components::scan_ring(progress, px(188.), center, self.caption(), cx).into_any_element()
+        components::scan_ring(progress, px(RING), center, self.caption(), cx).into_any_element()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -622,7 +675,7 @@ impl OverviewView {
                 rows = rows
                     .child(ui::key_value(
                         "Windows",
-                        format!("{} (build {})", specs.os_name, specs.os_build),
+                        format!("{} ({})", specs.os_name, specs.os_build),
                         cx,
                     ))
                     .child(ui::key_value("Processor", specs.cpu_brand.clone(), cx))
@@ -721,18 +774,7 @@ impl Render for OverviewView {
             cx,
         );
 
-        div()
-            .id("overview-scroll")
-            .size_full()
-            .overflow_y_scroll()
-            .p(metrics::PAGE_PAD)
-            .child(
-                div()
-                    .max_w(px(960.))
-                    .mx_auto()
-                    .flex()
-                    .flex_col()
-                    .gap_6()
+        ui::page("overview-scroll", div()
                     .child(ui::page_header("Overview", "Here's how your PC is doing.", None, cx))
                     .when_some(self.notice.clone(), |this, notice| {
                         this.child(ui::banner(Tone::Accent, "That screen isn't here", notice, cx))
@@ -747,7 +789,7 @@ impl Render for OverviewView {
                             .child(leftovers_card)
                             .child(speed_card),
                     )
-                    .when_some(self.disk(cx), |this, disk| this.child(ui::card(cx).p_5().child(disk)))
+                    .when_some(self.disk(cx), |this, disk| this.child(ui::card(cx).child(disk)))
                     .child(details)
                     .child(
                         div()

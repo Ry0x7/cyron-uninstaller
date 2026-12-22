@@ -72,12 +72,12 @@ Write-Host "Using Certificate : $($cert.Subject) [$thumbprint]" -ForegroundColor
 # 3. Discover targets to sign
 $targets = @()
 
-$exePath = Join-Path $root "src-tauri\target\release\cyron.exe"
+$exePath = Join-Path $root "target\release\cyron.exe"
 if (Test-Path $exePath) {
     $targets += $exePath
 }
 
-$nsisDir = Join-Path $root "src-tauri\target\release\bundle\nsis"
+$nsisDir = Join-Path $root "target\release\bundle\nsis"
 if (Test-Path $nsisDir) {
     $nsisFiles = Get-ChildItem -Path $nsisDir -Filter "*.exe" -ErrorAction SilentlyContinue
     foreach ($f in $nsisFiles) {
@@ -85,7 +85,7 @@ if (Test-Path $nsisDir) {
     }
 }
 
-$msiDir = Join-Path $root "src-tauri\target\release\bundle\msi"
+$msiDir = Join-Path $root "target\release\bundle\msi"
 if (Test-Path $msiDir) {
     $msiFiles = Get-ChildItem -Path $msiDir -Filter "*.msi" -ErrorAction SilentlyContinue
     foreach ($f in $msiFiles) {

@@ -32,7 +32,7 @@ use crate::format;
 use crate::free_space_model::{self as model, CleanItem, RunFacts, RunTone, Selection};
 use crate::plain_copy;
 use crate::review_sheet::{self, ReviewItem};
-use crate::runtime::{self, core};
+use crate::runtime::{self, core, Preferences};
 use crate::safety::SafetyLevel;
 use crate::theme::{metrics, PaletteExt, Tone};
 use crate::ui;
@@ -228,7 +228,7 @@ impl FreeSpaceView {
         let view = cx.entity();
         let sheet = cx.new(|cx| GroupSheet::new(view, category, cx));
         window.open_sheet_at(Placement::Right, cx, move |base, _, _| {
-            base.size(px(560.)).child(sheet.clone())
+            base.size(px(560.)).pb_4().child(sheet.clone())
         });
     }
 
@@ -479,7 +479,7 @@ impl FreeSpaceView {
                         div()
                             .text_size(metrics::TEXT_BODY)
                             .text_color(p.text_muted)
-                            .child(if check_first > 0 {
+                            .child(if check_first > 0 || ticked == 0 {
                                 "selected"
                             } else {
                                 "safe to remove"
@@ -513,6 +513,8 @@ impl FreeSpaceView {
                 .label("Review and clean")
                 .primary()
                 .large()
+                .h(px(40.))
+                .px_5()
                 .loading(matches!(self.run, Run::Measuring))
                 .disabled(ticked == 0 || busy || self.scanned_at.is_none())
                 .on_click(cx.listener(|view, _, _, cx| view.review(cx)))
@@ -712,8 +714,10 @@ impl FreeSpaceView {
                 "Checking…".into()
             } else if summary.listed == 0 {
                 "Nothing found".into()
-            } else if summary.removable == 0 {
+            } else if summary.removable == 0 && summary.kept_bytes > 0 {
                 "Nothing to clean. What's here is kept safe.".into()
+            } else if summary.removable == 0 {
+                "Nothing to clean right now.".into()
             } else {
                 category.explanation().into()
             };
@@ -895,18 +899,7 @@ impl Render for FreeSpaceView {
         );
         let left_behind = self.left_behind;
 
-        div()
-            .id("free-space-scroll")
-            .size_full()
-            .overflow_y_scroll()
-            .p(metrics::PAGE_PAD)
-            .child(
-                div()
-                    .max_w(px(960.))
-                    .mx_auto()
-                    .flex()
-                    .flex_col()
-                    .gap_5()
+        ui::page("free-space-scroll", div()
                     .child(ui::page_header(
                         "Free up space",
                         "Files your apps can make again, sorted into four groups.",
@@ -950,6 +943,7 @@ impl Render for FreeSpaceView {
                         )
                     })
                     .when(self.scanned_at.is_some(), |this| this.child(details))
+                    .when(cx.global::<Preferences>().show_advanced, |this| this.child(tools(cx)))
                     .child(
                         div()
                             .text_size(px(12.))
@@ -958,6 +952,49 @@ impl Render for FreeSpaceView {
                     ),
             )
     }
+}
+
+/// The deeper tools, one level down for people who asked for them.
+fn tools(cx: &App) -> AnyElement {
+    let p = *cx.palette();
+    let row = |id: &'static str, icon, title: &'static str, note: &'static str| {
+        components::plain_row(
+            id,
+            Some(components::icon_tile(icon, p.text_muted, p.fill).into_any_element()),
+            title,
+            Some(note.into()),
+            None,
+            true,
+            cx,
+        )
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(ui::section_title("More ways to find space", cx))
+        .child(
+            ui::card(cx)
+                .p_2()
+                .child(
+                    row("tool-map", IconName::ChartPie, "Disk map", "See what takes up the most room.")
+                        .on_click(|_, w, cx| w.dispatch_action(Box::new(crate::shell::OpenDiskMap), cx)),
+                )
+                .child(
+                    row("tool-copies", IconName::Copy, "Duplicate files", "Find files you have more than once.")
+                        .on_click(|_, w, cx| w.dispatch_action(Box::new(crate::shell::OpenDuplicates), cx)),
+                )
+                .child(
+                    row(
+                        "tool-projects",
+                        IconName::CodeXml,
+                        "Project build files",
+                        "What your coding projects can make again.",
+                    )
+                    .on_click(|_, w, cx| w.dispatch_action(Box::new(crate::shell::OpenProjects), cx)),
+                ),
+        )
+        .into_any_element()
 }
 
 /* ------------------------------------------------------------ group sheet */

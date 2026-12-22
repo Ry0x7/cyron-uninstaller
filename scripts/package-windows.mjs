@@ -9,8 +9,8 @@
  * writes (pass --build to run that first).
  *
  * The GPUI app is a separate product from the Tauri-era "Cyron Uninstaller"
- * and installs beside it (see packaging/windows). Its setup is not signed for
- * the old app's in-app updater, so 0.2.x installs are never updated onto it.
+ * and installs beside it (see packaging/windows). The old app's update feed
+ * never names this setup, so 0.2.x installs are never updated onto it.
  *
  *   node scripts/package-windows.mjs --build
  *   node scripts/package-windows.mjs --no-msi                # NSIS only (makensis also runs on Linux)

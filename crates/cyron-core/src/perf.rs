@@ -2581,11 +2581,13 @@ pub fn stop_trace(session: &TraceSession) -> Result<PathBuf, String> {
 /// They are constants, so the frontend can never pass a URL of its own.
 pub const SUPPORT_URL: &str = "https://ko-fi.com/ry0x7";
 pub const REPOSITORY_URL: &str = "https://github.com/Ry0x7/cyron-uninstaller";
+pub const RELEASES_URL: &str = "https://github.com/Ry0x7/cyron-uninstaller/releases/latest";
 
 pub fn open_supported_tool(page: &str) -> Result<(), String> {
     let (binary, argument) = match page {
         "support" => ("explorer.exe", Some(SUPPORT_URL)),
         "repository" => ("explorer.exe", Some(REPOSITORY_URL)),
+        "releases" => ("explorer.exe", Some(RELEASES_URL)),
         "startup-apps" => ("explorer.exe", Some("ms-settings:startupapps")),
         "storage" => ("explorer.exe", Some("ms-settings:storagesense")),
         "task-manager" => ("System32\\taskmgr.exe", None),
@@ -2603,11 +2605,38 @@ pub fn open_supported_tool(page: &str) -> Result<(), String> {
         .map_err(|error| format!("Windows could not open {page}: {error}"))
 }
 
+/// Asks Steam to uninstall one game. Steam shows its own confirmation and
+/// owns the files, so this only opens Steam's page for that game. The id must
+/// be a plain Steam app number: nothing else can reach the command line.
+pub fn open_steam_uninstall(app_id: &str) -> Result<(), String> {
+    let number = steam_game_number(app_id)
+        .ok_or_else(|| "That isn't a Steam game Cyron found.".to_string())?;
+    windows_command("explorer.exe")?
+        .arg(format!("steam://uninstall/{number}"))
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| format!("Windows could not open Steam: {error}"))
+}
+
+fn steam_game_number(app_id: &str) -> Option<&str> {
+    let number = app_id.strip_prefix("steam|")?;
+    (!number.is_empty() && number.len() <= 12 && number.bytes().all(|byte| byte.is_ascii_digit()))
+        .then_some(number)
+}
+
 /* ---------------------------------------------------------------------- tests */
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn steam_uninstall_takes_only_a_game_number() {
+        assert_eq!(steam_game_number("steam|730"), Some("730"));
+        for id in ["730", "steam|", "steam|73a", "steam|730/validate", "steam|730 -x", "win|730"] {
+            assert_eq!(steam_game_number(id), None, "{id}");
+        }
+    }
 
     #[test]
     fn supported_pages_are_fixed_and_unknown_pages_are_refused() {

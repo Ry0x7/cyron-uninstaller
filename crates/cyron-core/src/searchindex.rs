@@ -112,6 +112,8 @@ pub struct SearchIndexStatus {
     pub state: String,
     pub building: bool,
     pub ready: bool,
+    /// False when the reading behind it stopped early.
+    pub complete: bool,
     pub entries: u64,
     pub files: u64,
     pub folders: u64,
@@ -1036,6 +1038,7 @@ impl SearchState {
             state: state.to_string(),
             building: runtime.building,
             ready: entries > 0 && !runtime.loading,
+            complete: index.complete,
             entries,
             files: index.files,
             folders: index.folders,
@@ -1073,7 +1076,7 @@ impl SearchState {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             runtime.loading = true;
-            runtime.message = "Loading the saved search index…".into();
+            runtime.message = "Loading the saved file list…".into();
         }
         let state = Arc::clone(self);
         std::thread::spawn(move || {
@@ -1110,13 +1113,12 @@ impl SearchState {
                 }
                 Ok(_) => {
                     if !runtime.building {
-                        runtime.message = "No local index yet. Build it to search this PC.".into();
+                        runtime.message.clear();
                     }
                 }
                 Err(_) => {
                     if !runtime.building {
-                        runtime.message =
-                            "No readable saved index. Build a new index to search this PC.".into();
+                        runtime.message.clear();
                     }
                 }
             }
@@ -1150,7 +1152,7 @@ impl SearchState {
                 entries: 0,
                 current_dir: String::new(),
             });
-            runtime.message = "Preparing the index…".into();
+            runtime.message = "Getting ready…".into();
         }
         let state = Arc::clone(self);
         std::thread::spawn(move || state.run_build(data_dir));
@@ -1164,7 +1166,7 @@ impl SearchState {
                 .runtime
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            runtime.message = "Stopping the index build…".into();
+            runtime.message = "Stopping…".into();
         }
     }
 
@@ -1228,7 +1230,7 @@ impl SearchState {
                     error: None,
                 })
                 .collect();
-            runtime.message = "Indexing local drives…".into();
+            runtime.message = "Reading your drives…".into();
         }
 
         let started = Instant::now();
@@ -1250,10 +1252,7 @@ impl SearchState {
                 entries,
                 current_dir: current.to_string_lossy().into_owned(),
             });
-            runtime.message = format!(
-                "Indexing {mount} — {} entries so far. Searches use the previous index until this build finishes.",
-                format_number(entries)
-            );
+            runtime.message = format!("{} files and folders found so far.", format_number(entries));
         };
 
         let mut warnings = Vec::new();
@@ -1267,6 +1266,18 @@ impl SearchState {
                 "The index stopped at its {} entry limit; some files are not indexed.",
                 format_number(MAX_ENTRIES as u64)
             ));
+        }
+        // Stopping a second reading must not trade a full list for a partial one.
+        let keeps_older = cancelled
+            && self.index.read().unwrap_or_else(|poisoned| poisoned.into_inner()).count() > index.count();
+        if keeps_older {
+            let mut runtime = self.runtime.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            runtime.building = false;
+            runtime.progress = None;
+            runtime.volumes.clear();
+            runtime.message = "Stopped. Search still uses the list from before.".into();
+            self.building.store(false, Ordering::SeqCst);
+            return;
         }
         if cancelled && !index.is_empty() {
             warnings.push(
@@ -3037,7 +3048,7 @@ fn export_index(
     })
 }
 
-fn write_csv_field(writer: &mut impl Write, value: &str) -> Result<(), String> {
+pub(crate) fn write_csv_field(writer: &mut impl Write, value: &str) -> Result<(), String> {
     if value.contains([',', '"', '\r', '\n']) {
         let escaped = value.replace('"', "\"\"");
         writer

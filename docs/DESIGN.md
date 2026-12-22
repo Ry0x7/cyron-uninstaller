@@ -20,21 +20,22 @@ Cyron should feel like a well-made Apple system tool running on Windows: soft ne
 
 Five primary destinations, always in this order:
 
-1. Home
-2. Applications
-3. Storage & Cleanup
-4. Performance
-5. History & Recovery
+1. Overview
+2. Free up space
+3. Apps
+4. Leftovers
+5. Speed
 
-Settings lives in the sidebar footer. Hunter Mode is an action inside Applications, not a navigation page. Related tools live inside their destination:
+Recently removed, Settings and Support Cyron sit at the bottom of the sidebar. Ctrl+K opens Find a file from anywhere. Related tools live inside their destination:
 
-- **Applications:** installed apps, app details, uninstall/repair, find-by-window.
-- **Storage & Cleanup:** Cleanup (caches, removed-app evidence, developer projects) and Disk space (map, files, duplicates, categories).
-- **History & Recovery:** Activity and Recovery (quarantine plus cleanup log).
+- **Apps:** installed apps, details, uninstalling one or several, finding an app by its window.
+- **Free up space:** four groups of files that apps can make again. With advanced tools on: disk map, duplicate files and project build files.
+- **Speed:** a check-up, startup apps, live readings, running apps and this PC's hardware.
+- **Recently removed:** put things back or delete them for good, and the activity list.
 
 ## Tokens
 
-Defined in `src/styles/tokens.css`.
+Defined in `crates/cyron/src/theme.rs`: `Palette` holds the colors for light and dark, `metrics` the sizes.
 
 | Role | Rule |
 |---|---|
@@ -50,36 +51,28 @@ Defined in `src/styles/tokens.css`.
 | Fill | `--fill` for controls, search and segmented tracks; `--fill-strong` for hover/pressed |
 | Motion | 120–190ms `--ease`; no page-load choreography |
 
-Every color, radius and shadow comes from a token. Feature CSS must not introduce another palette.
+Every color, size and radius comes from there. A screen must not introduce its own.
 
 ## Components
 
-Shared primitives live in `src/components/ui.tsx`:
+Shared pieces live in `crates/cyron/src/ui.rs` and `crates/cyron/src/components.rs`:
 
-- `ViewHeader` — top-level destination title, description and actions.
-- `SectionHeader` — heading for a tool nested inside a destination.
-- `PageTabs` — top-level tabs inside one destination.
-- `Panel`, `Stat`, `Badge`, `Button`, `IconButton`, `SearchField`, `Segmented`, `Toggle`, `Select`, `Field`.
-- `ProgressBar`, `Spinner`, `Skeleton`.
-- `EmptyState`, `Banner`, `Drawer`, `Modal`, `KeyValue`.
+- `page`, `page_header`, `section_title`, `card` lay out a screen.
+- `plain_row`, `check_row`, `icon_tile`, `category_tile`, `safety_label` build lists.
+- `segmented`, `text_link`, `details_disclosure` are the small controls. Buttons, switches and inputs come from `gpui-kit`.
+- `banner`, `result_card`, `empty_state`, `skeleton`, `meter`, `stat`, `scan_ring` show state.
+- `review_sheet` is the last look before anything is removed.
 
 Rules:
 
-- Use `PageTabs` only for destination-level tabs. Use `Segmented` for filters and local modes.
+- Use `segmented` for the tabs and filters inside a screen.
 - A destructive action names its exact target and consequence. Existing confirmation plans and safety copy are not shortened away.
 - A panel gets a header only when it has a real title or action. Avoid nested panels.
-- Tabular numbers use `.mono` or `.numeric`; body copy does not.
 - Long names wrap or truncate intentionally, never overflow. Interactive actions never shrink to zero.
-
-## Performance and Disk space
-
-- **Performance** has four tabs: Monitor (Task Manager-style resource rail with sparklines and 60-second charts for CPU, memory, each disk, each network adapter and each GPU), Processes (grouped Apps / Background / Windows table with heat-tinted cells), Startup, and Diagnose. Live tabs poll once a second only while visible and not paused.
-- **Disk space** draws a nested canvas treemap: folders are framed with a name/size header so siblings read as separate blocks, and summarized folders load their contents on demand.
 
 ## Screenshots and the website
 
-- `npm run preview:screenshots` renders the React frontend in headless Chromium with `scripts/preview/mock-tauri.js` standing in for the Tauri IPC, and writes `docs/screenshots/*.png`. Every value is sample data. Label these images as previews, never as native captures; native evidence still comes from the desktop E2E harness.
-- `npm run preview:screenshots -- --scale 2 --themes light,dark --out <dir>` produces the light and dark pairs used by the website. The landing page stores them as WebP in `landing/assets/ui/` and shows the light or dark capture to match the page's appearance.
+- Screenshots come from the running app with sample data, in light and dark. The landing page stores its pairs as WebP in `landing/assets/ui/` and shows the one that matches the page.
 - The website in `landing/` follows the same direction as the app: neutral surfaces, one blue accent, cards without heavy borders. Motion is progressive: scroll-linked effects (hero tilt, word-by-word manifesto, pinned horizontal tour, scrubbed showcase) and the simulated live monitor stop or flatten under reduced motion, and the page reads fully without JavaScript. The live monitor demo is simulated in the browser and says so; it never reads the visitor's computer.
 
 ## States
@@ -93,7 +86,6 @@ Every surface must cover the states it can actually reach: loading, empty, error
 - Minimum 32px control height; sidebar rows 36px.
 - Body and placeholder text meet 4.5:1; large text 3:1.
 - `prefers-reduced-motion` removes spatial movement.
-- Forced-colors mode keeps borders and selected states visible.
 - Icon-only controls have an accessible label.
 
 ## Verification

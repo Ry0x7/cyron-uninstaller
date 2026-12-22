@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Cyron logo. icon.ico and the PNGs from 30 px up are rendered from this file. -->
+  <defs>
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="512" y1="0" x2="512" y2="1024">
+      <stop offset="0" stop-color="#2F8BFF"/>
+      <stop offset="1" stop-color="#0558B8"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="230" fill="url(#g)"/>
+  <path fill="#FFFFFF" d="M491.13 344.28L590.19 226.24A12.66 12.66 0 0 0 583.64 205.84A316.48 316.48 0 0 0 404.13 812.49A316.38 316.38 0 0 0 722.38 740.54A12.66 12.66 0 0 0 721.85 722.87L630.64 634.8A12.66 12.66 0 0 0 613.41 634.47A164.57 164.57 0 0 1 385.72 397.04A164.83 164.83 0 0 1 483.82 348.58A12.66 12.66 0 0 0 491.13 344.28Z"/>
+  <path fill="#A6CCFF" d="M675.87 220.63L592.37 320.13A12.68 12.68 0 0 0 597.74 340.18A164.69 164.69 0 0 1 689.55 441.01A12.66 12.66 0 0 0 704.39 448.66L827.4 417.99A12.66 12.66 0 0 0 836.48 402.11A316.24 316.24 0 0 0 691.19 217.42A12.66 12.66 0 0 0 675.87 220.63Z"/>
+</svg>

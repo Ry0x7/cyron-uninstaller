@@ -5,9 +5,9 @@
 //! with timeout, exit code tracking (including restart requirement 3010), and cancellation.
 //! Destruction commands require backend-generated, expiring, single-use plans.
 
+use crate::uninstall_process;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -121,7 +121,7 @@ pub fn reconcile_status(
         return if app_still_registered {
             (
                 "failed".into(),
-                "The uninstaller timed out and the application is still registered. Removal is not verified."
+                "Its uninstaller took too long, and Windows still lists the app."
                     .into(),
             )
         } else {
@@ -165,7 +165,7 @@ pub fn reconcile_status(
         _ => (
             "failed".into(),
             format!(
-                "The uninstaller exited with code {code} and the application is still registered. Removal is not verified."
+                "Its uninstaller stopped with an error (code {code}), and Windows still lists the app."
             ),
         ),
     }
@@ -655,25 +655,27 @@ pub fn execute_uninstaller(
     }
 
     let started = Instant::now();
-    let working_dir = Path::new(&cmd.executable)
-        .parent()
-        .filter(|p| p.is_dir());
-
-    let mut command = Command::new(&cmd.executable);
-    command.args(&cmd.arguments);
-    if let Some(wd) = working_dir {
-        command.current_dir(wd);
-    }
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("Failed to launch uninstaller: {error}"))?;
+    let mut running = match uninstall_process::launch(&cmd.executable, &cmd.arguments)? {
+        uninstall_process::Launch::Started(running) => running,
+        uninstall_process::Launch::PermissionDeclined => {
+            return Ok(UninstallExecutionResult {
+                app_id: app_id.to_string(),
+                exit_code: None,
+                status: "cancelled".into(),
+                restart_required: false,
+                message: "Windows asked for permission to uninstall and the answer was no.".into(),
+                elapsed_ms: started.elapsed().as_millis() as u64,
+            });
+        }
+    };
+    let mut family = uninstall_process::Family::of(running.id());
 
     let timeout = Duration::from_secs(timeout_secs.clamp(10, 1800));
     let poll_interval = Duration::from_millis(250);
 
     loop {
         if cancel.load(Ordering::Relaxed) {
-            let _ = child.kill();
+            running.stop();
             return Ok(UninstallExecutionResult {
                 app_id: app_id.to_string(),
                 exit_code: None,
@@ -684,9 +686,14 @@ pub fn execute_uninstaller(
             });
         }
 
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                let code = status.code().unwrap_or(-1);
+        family.refresh();
+        match running.try_wait()? {
+            Some(code) => {
+                // The first process often only starts the real uninstaller.
+                family.wait(
+                    || crate::apps::registration_present(app_id) != Some(false),
+                    timeout.saturating_sub(started.elapsed()),
+                );
                 let (classification, _, restart_required) = classify_exit(code);
                 // `not_installed` is resolved by reconciliation against inventory;
                 // this result alone must not claim removal verified.
@@ -715,9 +722,9 @@ pub fn execute_uninstaller(
                     elapsed_ms: started.elapsed().as_millis() as u64,
                 });
             }
-            Ok(None) => {
+            None => {
                 if started.elapsed() > timeout {
-                    let _ = child.kill();
+                    running.stop();
                     return Ok(timeout_result(
                         app_id,
                         timeout.as_secs(),
@@ -725,9 +732,6 @@ pub fn execute_uninstaller(
                     ));
                 }
                 std::thread::sleep(poll_interval);
-            }
-            Err(error) => {
-                return Err(format!("Error while monitoring uninstaller process: {error}"));
             }
         }
     }

@@ -14,7 +14,7 @@ const args = [
   "run",
   "--quiet",
   "--manifest-path",
-  "src-tauri/Cargo.toml",
+  "crates/cyron-core/Cargo.toml",
   "--example",
   "hunter_benchmark",
 ];

@@ -1,7 +1,7 @@
 use crate::scan::{self, ScanProgress, ScanResult};
 use crate::{
     app_history, apps, caches, cleanup, devscan, duplicates, explorer, hardware, history,
-    leftovers, mft, perf, perf_live, process, searchindex, store, uninstall, volumes, AppState,
+    leftover_cleanup, leftover_guard, leftover_helper, leftover_store, leftover_waiting, leftovers, mft, perf, perf_live, process, searchindex, store, uninstall, volumes, AppState,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -662,6 +662,7 @@ pub(crate) fn cleanup_log_entry(report: &cleanup::CleanupReport, at: u64) -> cle
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
         .collect();
+    let some = |count: u64, what: &str| if count == 0 { String::new() } else { format!(" · {count} {what}") };
     cleanup::CleanupLogEntry {
         id: format!("cleanup-{}-{at}", report.run_id),
         at,
@@ -678,10 +679,10 @@ pub(crate) fn cleanup_log_entry(report: &cleanup::CleanupReport, at: u64) -> cle
         failed: report.failed,
         status: cleanup_status(report).into(),
         detail: format!(
-            "{} moved to quarantine · {} skipped · {} failed · {}{}",
+            "{} moved to Recently removed{}{} · {}{}",
             report.quarantined,
-            report.skipped,
-            report.failed,
+            some(report.skipped, "skipped"),
+            some(report.failed, "failed"),
             human_bytes(report.bytes),
             if report.cancelled {
                 " · cancelled"
@@ -765,6 +766,30 @@ pub fn restart_with_administrator_mode(
     // Keep the restart lock and mutation guard alive until the window thread exits.
     std::mem::forget(lock);
     std::mem::forget(restarting);
+    std::process::exit(0)
+}
+
+pub fn check_for_updates() -> Result<crate::updates::Answer, String> {
+    crate::updates::check(env!("CARGO_PKG_VERSION"))
+}
+
+/// `percent` rises to 100 while the setup downloads.
+pub fn download_update(
+    app: &crate::host::Host,
+    update: &crate::updates::Update,
+    percent: &AtomicU64,
+) -> Result<crate::updates::Ready, String> {
+    crate::updates::download(update, &app_data_dir(app)?.join("update"), percent)
+}
+
+/// On success the program ends here, and the new version opens in its place.
+pub fn install_update(state: &AppState, ready: &crate::updates::Ready) -> Result<std::convert::Infallible, String> {
+    // Held until the program ends, so nothing starts that this would cut off.
+    let _closing = state.session_writes.restart()?;
+    if state.performance_trace.lock().map_err(|_| "Performance trace state is unavailable.")?.is_some() {
+        return Err("Stop the performance trace before updating Cyron.".into());
+    }
+    crate::updates::start(ready)?;
     std::process::exit(0)
 }
 
@@ -953,9 +978,25 @@ pub async fn start_cleanup(
 }
 
 pub fn list_quarantine(app: crate::host::Host) -> Vec<cleanup::QuarantineBatch> {
-    cleanup_quarantine_root(&app)
+    let mut batches = cleanup_quarantine_root(&app)
         .map(|root| cleanup::list_quarantine(&root))
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if let Some(root) = leftover_store::protected_root() {
+        let elevated = crate::mft::is_elevated();
+        batches.extend(cleanup::list_quarantine(&root).into_iter().map(|batch| {
+            cleanup::QuarantineBatch { needs_admin: !elevated, ..batch }
+        }));
+        batches.sort_by(|left, right| right.created_at.cmp(&left.created_at));
+    }
+    batches
+}
+
+/// Batches that needed administrator rights live in the protected store, and
+/// so do the steps on them.
+fn is_protected_batch(run_id: &str) -> bool {
+    leftover_store::protected_root().is_some_and(|root| {
+        leftover_store::UndoRecord::exists(&root.join(run_id))
+    })
 }
 
 pub async fn restore_quarantine(
@@ -967,15 +1008,20 @@ pub async fn restore_quarantine(
     let run_id = validate_cleanup_record_id(&run_id)?;
     let root = cleanup_quarantine_root(&app)?;
     let data_dir = app_data_dir(&app)?;
+    let helper_dir = data_dir.clone();
     let report = run_blocking("Quarantine restore", move || {
-        cleanup::restore_batch(&root, &run_id)
+        if is_protected_batch(&run_id) {
+            leftover_helper::put_back(&run_id, &helper_dir).map_err(String::from)
+        } else {
+            cleanup::restore_batch(&root, &run_id)
+        }
     })
     .await??;
     let at = now_secs();
     let log = cleanup::CleanupLogEntry {
         id: format!("restore-{}-{at}", report.run_id),
         at,
-        title: "Restored quarantined files".into(),
+        title: "Put files back".into(),
         targets: Vec::new(),
         bytes: 0,
         files: report.restored,
@@ -1006,15 +1052,20 @@ pub async fn purge_quarantine(
     let run_id = validate_cleanup_record_id(&run_id)?;
     let root = cleanup_quarantine_root(&app)?;
     let data_dir = app_data_dir(&app)?;
+    let helper_dir = data_dir.clone();
     let report = run_blocking("Quarantine purge", move || {
-        cleanup::purge_batch(&root, &run_id)
+        if is_protected_batch(&run_id) {
+            leftover_helper::purge(&run_id, &helper_dir).map_err(String::from)
+        } else {
+            cleanup::purge_batch(&root, &run_id)
+        }
     })
     .await??;
     let at = now_secs();
     let log = cleanup::CleanupLogEntry {
         id: format!("purge-{}-{at}", report.run_id),
         at,
-        title: "Deleted a quarantine batch".into(),
+        title: "Deleted removed files for good".into(),
         targets: Vec::new(),
         bytes: report.freed_bytes,
         files: report.removed_files,
@@ -1408,10 +1459,14 @@ fn reconcile_uninstall_result(
     if result.status == "cancelled" {
         return;
     }
-    // An incomplete inventory is not evidence of absence. Treat it as
-    // still-registered so a failed read can never become a removal claim.
-    let still_registered = !inventory.warnings.is_empty()
-        || inventory.apps.iter().any(|app| app.id == result.app_id);
+    // The program's own entry in Windows' list settles it. Only when that
+    // can't be read does the whole inventory decide, and then an incomplete
+    // one is not evidence of absence: a failed read must never become a
+    // removal claim.
+    let still_registered = apps::registration_present(&result.app_id).unwrap_or_else(|| {
+        !inventory.warnings.is_empty()
+            || inventory.apps.iter().any(|app| app.id == result.app_id)
+    });
     let (status, message) = uninstall::reconcile_status(
         result.exit_code,
         still_registered,
@@ -1972,7 +2027,7 @@ pub async fn restore_registry_backup(
     let log = cleanup::CleanupLogEntry {
         id: format!("restore-reg-{run_id}-{at}"),
         at,
-        title: "Restored registry backup from quarantine".into(),
+        title: "Put settings entries back".into(),
         targets: vec![format!("Batch {run_id}")],
         bytes: 0,
         files: 0,
@@ -1995,35 +2050,234 @@ pub async fn restore_registry_backup(
     Ok(report)
 }
 
-pub async fn clean_app_leftovers(
+/// Removes the chosen leftovers of a scan, asking Windows for permission once
+/// when some of them need it. This is the one way leftovers are removed from
+/// the window, after an uninstall as well as from the Leftovers screen.
+///
+/// The outcome names every chosen item: removed, waiting and why, or kept.
+/// What waits is remembered for [`list_waiting_leftovers`]. `Err` means
+/// nothing was touched.
+///
+/// `without_uninstaller` is for a program whose own uninstaller is missing or
+/// broken: its entry in Windows' list may then still be there.
+pub async fn remove_leftovers(
     app: crate::host::Host,
     state: &AppState,
     app_id: String,
     plan_id: String,
     candidate_ids: Vec<String>,
-) -> Result<leftovers::LeftoverCleanReport, String> {
+    without_uninstaller: bool,
+) -> Result<leftover_cleanup::CleanupOutcome, String> {
     let _write = state.session_writes.begin()?;
     ensure_cleanup_enabled(state.read_only.load(Ordering::Relaxed))?;
-    let quarantine_root = cleanup_quarantine_root(&app)?;
-
-    let plan = {
-        let mut plans = state
-            .leftover_plans
-            .lock()
-            .map_err(|_| "Leftover plan registry is unavailable.".to_string())?;
-        plans.remove(&plan_id).ok_or_else(|| {
-            "Residual cleanup plan expired or not found. Please scan again.".to_string()
-        })?
-    };
-
+    let plan = state
+        .leftover_plans
+        .lock()
+        .map_err(|_| "Leftover plan registry is unavailable.".to_string())?
+        .remove(&plan_id)
+        .ok_or("That review expired or was already used. Check again.")?;
     if plan.app_id != app_id {
-        return Err("Residual cleanup plan application ID mismatch.".into());
+        return Err("That review is for another program. Check again.".into());
     }
+    if plan.expires_at <= now_secs() {
+        return Err("That review expired. Check again.".into());
+    }
+    let mut request = plan.request(&candidate_ids);
+    if request.items.is_empty() {
+        return Err("Choose at least one thing to remove.".into());
+    }
+    request.without_uninstaller = without_uninstaller;
+    run_leftover_request(app, state, request).await
+}
 
-    run_blocking("Leftover cleanup", move || {
-        leftovers::clean_leftovers(&plan, &candidate_ids, &quarantine_root)
+/// What earlier cleanups couldn't remove and is still there, with the reason.
+pub async fn list_waiting_leftovers(
+    app: crate::host::Host,
+) -> Result<Vec<leftover_waiting::WaitingLeftovers>, String> {
+    let data_dir = app_data_dir(&app)?;
+    run_blocking("Waiting leftovers", move || leftover_waiting::list(&data_dir)).await
+}
+
+/// Tries the chosen waiting items of one program again, asking Windows for
+/// permission when needed. With `close_running`, programs that still run from
+/// its folder are closed first; the list names them.
+pub async fn retry_waiting_leftovers(
+    app: crate::host::Host,
+    state: &AppState,
+    app_id: String,
+    item_ids: Vec<String>,
+    close_running: bool,
+) -> Result<leftover_cleanup::CleanupOutcome, String> {
+    let _write = state.session_writes.begin()?;
+    ensure_cleanup_enabled(state.read_only.load(Ordering::Relaxed))?;
+    let data_dir = app_data_dir(&app)?;
+    let request = run_blocking("Waiting leftovers", move || {
+        leftover_waiting::request(&data_dir, &app_id, &item_ids, close_running)
     })
     .await?
+    .ok_or("Nothing is waiting for that program any more.")?;
+    run_leftover_request(app, state, request).await
+}
+
+/// Removed programs that still have something on this PC, newest first. The
+/// reports are for showing: a removal starts from its own fresh scan.
+pub async fn scan_removed_programs(
+    app: crate::host::Host,
+) -> Result<Vec<leftovers::LeftoverScanReport>, String> {
+    // shortcut: the 40 newest removals, raise it when people miss older ones
+    const NEWEST: usize = 40;
+    run_blocking("Leftover scan", move || {
+        let inventory = apps::discover_apps();
+        let installed = leftover_guard::Installed::from_inventory(&inventory);
+        if !installed.complete() {
+            return Err("Windows didn't give Cyron its full list of apps. Try again in a moment.".to_string());
+        }
+        let mut removed = app_history::sync_inventory(&app, &inventory);
+        removed.retain(|record| record.removed_at.is_some());
+        removed.sort_by_key(|record| std::cmp::Reverse(record.removed_at));
+        Ok(removed
+            .into_iter()
+            .take(NEWEST)
+            .filter(|record| {
+                let program = leftover_guard::RemovedProgram {
+                    app_id: record.id.clone(),
+                    name: record.name.clone(),
+                    install_location: record.install_location.clone(),
+                    ..Default::default()
+                };
+                installed.still_there(&program, false).is_none()
+            })
+            .map(|record| {
+                leftovers::scan_app_leftovers(
+                    &record.id,
+                    &record.name,
+                    record.publisher.as_deref(),
+                    record.install_location.as_deref(),
+                )
+                .1
+            })
+            .filter(|report| !report.candidates.is_empty())
+            .collect())
+    })
+    .await?
+}
+
+/// Removes startup entries and entries in Windows' list of programs that
+/// point at nothing. `ids` come from [`scan_dead_entries`]: a startup id or an
+/// app id. Each one is looked up and proven broken again.
+pub async fn remove_broken_entries(
+    app: crate::host::Host,
+    state: &AppState,
+    ids: Vec<String>,
+) -> Result<leftover_cleanup::CleanupOutcome, String> {
+    let _write = state.session_writes.begin()?;
+    ensure_cleanup_enabled(state.read_only.load(Ordering::Relaxed))?;
+    let found = scan_dead_entries().await?;
+    let startup = found
+        .startup
+        .into_iter()
+        .map(|entry| (entry.id, "registry_value", format!("{}|{}", entry.registry_key_path, entry.value_name)));
+    let listed =
+        found.registry.into_iter().map(|entry| (entry.app_id, "registry_key", entry.registry_key_path));
+    let items: Vec<_> = startup
+        .chain(listed)
+        .filter(|(id, _, _)| ids.contains(id))
+        .map(|(id, kind, path)| leftover_cleanup::ChosenItem { id, kind: kind.into(), path, seen: None })
+        .collect();
+    if items.is_empty() {
+        return Err("Those entries aren't broken any more.".into());
+    }
+    let request = leftover_cleanup::CleanupRequest {
+        program: leftover_guard::RemovedProgram {
+            app_id: "broken-entries".into(),
+            name: "Broken entries".into(),
+            ..Default::default()
+        },
+        items,
+        broken_entries: true,
+        ..Default::default()
+    };
+    run_leftover_request(app, state, request).await
+}
+
+/// Stops listing a program's waiting items. Nothing on the disk changes.
+pub fn forget_waiting_leftovers(app: crate::host::Host, app_id: &str) -> Result<(), String> {
+    leftover_waiting::forget(&app_data_dir(&app)?, app_id)
+}
+
+async fn run_leftover_request(
+    app: crate::host::Host,
+    state: &AppState,
+    request: leftover_cleanup::CleanupRequest,
+) -> Result<leftover_cleanup::CleanupOutcome, String> {
+    let quarantine_root = cleanup_quarantine_root(&app)?;
+    let data_dir = app_data_dir(&app)?;
+    let emitter = app.clone();
+    let outcome = run_blocking("Leftover cleanup", move || {
+        let installed = leftover_guard::Installed::read();
+        let progress = |step: leftover_cleanup::CleanupStep| {
+            let _ = emitter.emit(leftover_cleanup::PROGRESS_EVENT, step);
+        };
+        let outcome = leftover_waiting::remove(
+            &request,
+            &quarantine_root,
+            &data_dir,
+            &installed,
+            &progress,
+        )?;
+        // Broken entries show up by themselves for as long as they exist.
+        if !request.broken_entries {
+            leftover_waiting::remember(&data_dir, &request, &outcome)?;
+        }
+        let at = now_secs();
+        let log = leftover_log(&outcome, at);
+        let _ = cleanup::append_log(&data_dir, &log);
+        history::push_history(&emitter, cleanup_history_entry(&log));
+        let entry_gone = !request.broken_entries && outcome.items.iter().any(|item| {
+            item.kind == "registry_key"
+                && item.state == leftover_cleanup::ItemState::Removed
+                && item.path.to_ascii_lowercase().contains(r"\currentversion\uninstall\")
+        });
+        if entry_gone {
+            app_history::record_removal(&emitter, &outcome.app_id, "leftover-cleanup");
+        }
+        Ok::<_, String>(outcome)
+    })
+    .await??;
+    if let Ok(mut cache) = state.cached_apps.lock() {
+        *cache = None;
+    }
+    Ok(outcome)
+}
+
+fn leftover_log(outcome: &leftover_cleanup::CleanupOutcome, at: u64) -> cleanup::CleanupLogEntry {
+    use leftover_cleanup::ItemState;
+    let removed = outcome.count(ItemState::Removed);
+    let waiting = outcome.count(ItemState::Waiting);
+    let kept = outcome.count(ItemState::Kept);
+    cleanup::CleanupLogEntry {
+        id: format!("leftovers-{at}-{}", leftovers::generate_crypto_nonce(3)),
+        at,
+        title: format!("Leftovers of {}", outcome.app_name),
+        targets: vec![outcome.app_id.clone()],
+        bytes: outcome.bytes_removed(),
+        files: outcome.files_removed(),
+        quarantined: outcome.files_removed(),
+        skipped: kept as u64,
+        failed: waiting as u64,
+        status: match (removed, waiting + kept) {
+            (_, 0) => "completed",
+            (0, _) if outcome.files_removed() == 0 => "failed",
+            _ => "partial",
+        }
+        .into(),
+        detail: [(removed, "removed"), (waiting, "waiting"), (kept, "kept")]
+            .iter()
+            .filter(|(count, _)| *count > 0)
+            .map(|(count, word)| format!("{count} {word} · "))
+            .chain([human_bytes(outcome.bytes_removed())])
+            .collect(),
+    }
 }
 
 pub async fn capture_performance_snapshot(
@@ -2153,6 +2407,11 @@ pub async fn stop_performance_trace(
 
 pub fn open_performance_settings(page: String) -> Result<(), String> {
     perf::open_supported_tool(&page)
+}
+
+/// Opens Steam's own uninstall page for a game from the inventory.
+pub fn open_steam_uninstall(app_id: String) -> Result<(), String> {
+    perf::open_steam_uninstall(app_id.trim())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2286,7 +2545,7 @@ pub async fn execute_batch_uninstall(
                 results.push(BatchUninstallItemResult { app_id: item.app_id, name: item.app_name, status: "cancelled".into(), exit_code: None, message: "Not launched: queue stopped by the user.".into() });
                 continue;
             }
-            let _ = app.emit("cyron-batch-uninstall-progress", serde_json::json!({"planId": plan_id, "completed": results.len(), "total": total, "currentApp": item.app_name}));
+            let _ = app.emit("cyron-batch-uninstall-progress", serde_json::json!({"planId": plan_id, "completed": results.len(), "results": results, "total": total, "currentApp": item.app_name}));
             if !item.is_valid {
                 results.push(BatchUninstallItemResult {
                     app_id: item.app_id,
@@ -2634,7 +2893,7 @@ pub async fn execute_force_delete_plan(
     .await??;
     let detail_text = if result.mode == "quarantine" {
         format!(
-            "Quarantined {} ({}) · restorable from History & Recovery",
+            "Moved {} ({}) to Recently removed",
             target_name,
             human_bytes(result.freed_bytes)
         )
@@ -2655,9 +2914,9 @@ pub async fn execute_force_delete_plan(
             title: format!(
                 "{}: {}",
                 if result.mode == "quarantine" {
-                    "Quarantined"
+                    "Removed"
                 } else {
-                    "Force Delete"
+                    "Deleted for good"
                 },
                 target_name
             ),
@@ -2793,9 +3052,9 @@ pub async fn execute_kill_process_plan(
                 history::HistoryEntry {
                     id: format!("hist-kp-{}", now),
                     kind: "app-scan".into(),
-                    title: format!("Terminated Process: {}", res.name),
+                    title: format!("Closed {}", res.name),
                     detail: format!(
-                        "Process {} (PID {}) terminated via Explorer action",
+                        "{} (process {}) closed from the right-click menu",
                         res.name, res.pid
                     ),
                     at: now,
@@ -2872,7 +3131,7 @@ pub async fn execute_end_task(
             history::HistoryEntry {
                 id: format!("hist-et-{now}"),
                 kind: "process-end".into(),
-                title: format!("Ended task: {}", result.name),
+                title: format!("Closed {}", result.name),
                 detail: format!(
                     "{} (PID {}) {} from the Performance process table",
                     result.name,
@@ -3249,7 +3508,9 @@ mod tests {
                 size: 0,
                 file_count: 0,
                 selected: false,
+                ..Default::default()
             }],
+            ..Default::default()
         };
         let selected = vec!["cand-0".into()];
         let specs = remnant_cleanup_specs(&plan, &selected, &[drive.clone()], &local).unwrap();

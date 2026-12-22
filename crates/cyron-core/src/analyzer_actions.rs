@@ -784,6 +784,7 @@ fn recycle_shell(item: &SnapshotItem) -> Result<(), String> {
         FILEOPERATION_FLAGS,
     };
 
+    crate::system::keep_com_on();
     let init = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     if init.is_err() {
         return Err("Windows shell recycle service is unavailable in this thread.".into());

@@ -34,7 +34,7 @@ if ($RunNegativeTests) {
     Remove-Item $tempUnsigned -ErrorAction SilentlyContinue
 
     # Negative Test 2: Tampered signed file must fail verification
-    $realExe = Join-Path $root "src-tauri\target\release\cyron.exe"
+    $realExe = Join-Path $root "target\release\cyron.exe"
     if (Test-Path $realExe) {
         $tempTampered = [System.IO.Path]::ChangeExtension([System.IO.Path]::GetTempFileName(), ".exe")
         Copy-Item $realExe $tempTampered
@@ -93,25 +93,25 @@ if ($RunNegativeTests) {
 # 2. Discover artifacts to verify
 $artifacts = @()
 
-$exePath = Join-Path $root "src-tauri\target\release\cyron.exe"
+$exePath = Join-Path $root "target\release\cyron.exe"
 if (Test-Path $exePath) {
     $artifacts += $exePath
 }
 
-$nsisDir = Join-Path $root "src-tauri\target\release\bundle\nsis"
+$nsisDir = Join-Path $root "target\release\bundle\nsis"
 if (Test-Path $nsisDir) {
     $nsisFiles = Get-ChildItem -Path $nsisDir -Filter "*.exe" -ErrorAction SilentlyContinue
     foreach ($f in $nsisFiles) { $artifacts += $f.FullName }
 }
 
-$msiDir = Join-Path $root "src-tauri\target\release\bundle\msi"
+$msiDir = Join-Path $root "target\release\bundle\msi"
 if (Test-Path $msiDir) {
     $msiFiles = Get-ChildItem -Path $msiDir -Filter "*.msi" -ErrorAction SilentlyContinue
     foreach ($f in $msiFiles) { $artifacts += $f.FullName }
 }
 
 if ($artifacts.Count -eq 0) {
-    Write-Error "FAIL: No artifacts found in src-tauri\target\release to verify."
+    Write-Error "FAIL: No artifacts found in target\release to verify."
     exit 1
 }
 

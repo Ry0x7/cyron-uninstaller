@@ -43,7 +43,6 @@ pub struct Palette {
     pub dark: bool,
     pub bg: Hsla,
     pub surface: Hsla,
-    pub surface_2: Hsla,
     pub surface_hover: Hsla,
     pub fill: Hsla,
     pub fill_strong: Hsla,
@@ -95,7 +94,6 @@ impl Palette {
             dark: false,
             bg: c(0xf5f5f7),
             surface: c(0xffffff),
-            surface_2: c(0xfafafc),
             surface_hover: c(0xf0f0f3),
             fill: ca(0x7676801a),
             fill_strong: ca(0x76768029),
@@ -106,11 +104,11 @@ impl Palette {
             text_strong: c(0x1d1d1f),
             text: c(0x3a3a3c),
             text_muted: c(0x5f5f64),
-            text_faint: c(0x6c6c72),
-            accent: c(0x0a6ee0),
+            text_faint: c(0x66666c),
+            accent: c(0x0866d6),
             accent_soft: c(0xe9f2fd),
-            accent_fill: c(0x0a6ee0),
-            accent_fill_hover: c(0x0661c7),
+            accent_fill: c(0x0866d6),
+            accent_fill_hover: c(0x0558b8),
             on_accent: c(0xffffff),
             safe: c(0x1a7f37),
             safe_soft: c(0xe9f6ec),
@@ -136,7 +134,6 @@ impl Palette {
             dark: true,
             bg: c(0x121214),
             surface: c(0x1c1c1e),
-            surface_2: c(0x202023),
             surface_hover: c(0x2a2a2d),
             fill: ca(0x76768033),
             fill_strong: ca(0x76768047),
@@ -203,7 +200,6 @@ pub mod metrics {
     pub const RADIUS: Pixels = px(9.);
     pub const RADIUS_LG: Pixels = px(14.);
     pub const SIDEBAR_W: Pixels = px(232.);
-    pub const CONTROL_H: Pixels = px(32.);
     pub const ROW_H: Pixels = px(36.);
     // The redesign's roomier rhythm, used by the new plain-language screens
     // only. Existing pages keep the sizes above, so nothing already built
@@ -238,47 +234,61 @@ pub fn apply(preference: ThemePreference, window: Option<&mut Window>, cx: &mut 
     cx.set_global(palette);
 
     Theme::change(if dark { ThemeMode::Dark } else { ThemeMode::Light }, window, cx);
-    let theme = Theme::global_mut(cx);
-    theme.font_family = "Segoe UI Variable Text".into();
-    theme.mono_font_family = FONT_MONO.into();
-    theme.font_size = px(13.);
-    theme.radius = metrics::RADIUS;
-    theme.radius_lg = metrics::RADIUS_LG;
-    theme.background = palette.bg;
-    theme.foreground = palette.text;
-    theme.border = palette.line;
-    theme.input = palette.line;
-    theme.ring = palette.accent;
-    theme.muted = palette.fill;
-    theme.muted_foreground = palette.text_muted;
-    theme.primary = palette.accent_fill;
-    theme.primary_hover = palette.accent_fill_hover;
-    theme.primary_active = palette.accent_fill_hover;
-    theme.primary_foreground = palette.on_accent;
-    theme.button_primary = palette.accent_fill;
-    theme.button_primary_hover = palette.accent_fill_hover;
-    theme.button_primary_active = palette.accent_fill_hover;
-    theme.button_primary_foreground = palette.on_accent;
-    theme.secondary = palette.fill;
-    theme.secondary_hover = palette.fill_strong;
-    theme.secondary_active = palette.fill_strong;
-    theme.secondary_foreground = palette.text_strong;
-    theme.button = palette.fill;
-    theme.button_hover = palette.fill_strong;
-    theme.button_active = palette.fill_strong;
-    theme.button_foreground = palette.text_strong;
-    theme.danger = palette.danger;
-    theme.button_danger = palette.danger;
-    theme.switch = palette.fill_strong;
-    theme.popover = palette.surface;
-    theme.popover_foreground = palette.text;
-    theme.list_hover = palette.surface_hover;
-    theme.list_active = palette.accent_soft;
-    theme.list_active_border = palette.accent;
-    theme.selection = palette.accent_soft;
-    theme.progress_bar = palette.accent;
-    theme.scrollbar_thumb = palette.fill_strong;
-    theme.scrollbar_thumb_hover = palette.text_faint;
-    theme.link = palette.accent;
-    theme.overlay = palette.scrim;
+    // Theme::update keeps gpui-component's render tokens in step with these
+    // colors. Writing through global_mut left buttons and switches on the
+    // stock tokens: white text on a white primary button in dark mode.
+    Theme::update(cx, |theme| {
+        theme.font_family = "Segoe UI Variable Text".into();
+        theme.mono_font_family = FONT_MONO.into();
+        theme.font_size = px(13.);
+        theme.radius = metrics::RADIUS;
+        theme.radius_lg = metrics::RADIUS_LG;
+        theme.background = palette.bg;
+        theme.foreground = palette.text;
+        theme.border = palette.line;
+        theme.input = palette.line;
+        theme.ring = palette.accent;
+        theme.muted = palette.fill;
+        theme.muted_foreground = palette.text_muted;
+        theme.primary = palette.accent_fill;
+        theme.primary_hover = palette.accent_fill_hover;
+        theme.primary_active = palette.accent_fill_hover;
+        theme.primary_foreground = palette.on_accent;
+        theme.button_primary = palette.accent_fill;
+        theme.button_primary_hover = palette.accent_fill_hover;
+        theme.button_primary_active = palette.accent_fill_hover;
+        theme.button_primary_foreground = palette.on_accent;
+        theme.secondary = palette.fill;
+        theme.secondary_hover = palette.fill_strong;
+        theme.secondary_active = palette.fill_strong;
+        theme.secondary_foreground = palette.text_strong;
+        theme.button = palette.fill;
+        theme.button_hover = palette.fill_strong;
+        theme.button_active = palette.fill_strong;
+        theme.button_foreground = palette.text_strong;
+        theme.danger = palette.danger;
+        // The kit writes red on red otherwise. The same deep red in both modes,
+        // because white on the light red of dark mode is too faint to read.
+        theme.button_danger = rgb(0xc4271c).into();
+        theme.button_danger_hover = rgb(0xa51f16).into();
+        theme.button_danger_active = rgb(0xa51f16).into();
+        theme.button_danger_foreground = palette.on_accent;
+        // The off track needs more weight in light mode so the white knob
+        // still stands out on it.
+        theme.switch = if palette.dark { palette.fill_strong } else { rgba(0x78788052).into() };
+        // A white knob reads on both the grey off track and the blue on track.
+        theme.switch_thumb = palette.on_accent;
+        theme.popover = palette.surface;
+        theme.popover_foreground = palette.text;
+        theme.list_hover = palette.surface_hover;
+        theme.list_active = palette.accent_soft;
+        theme.list_active_border = palette.accent;
+        theme.selection = palette.accent_soft;
+        theme.progress_bar = palette.accent;
+        theme.scrollbar_thumb = palette.fill_strong;
+        theme.scrollbar_thumb_hover = palette.text_faint;
+        theme.link = palette.accent;
+        theme.overlay = palette.scrim;
+        theme.sheet.margin_top = px(0.);
+    });
 }

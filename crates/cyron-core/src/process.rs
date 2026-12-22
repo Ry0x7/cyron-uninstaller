@@ -734,9 +734,9 @@ fn attempt_graceful_close(pid: u32) -> bool {
         }
     }
 
-    // Wait up to 1.5s for process to exit
+    // Busy apps save their state first, so give them a few seconds.
     let start = std::time::Instant::now();
-    while start.elapsed() < std::time::Duration::from_millis(1500) {
+    while start.elapsed() < std::time::Duration::from_secs(5) {
         if !is_process_running(pid) {
             return true;
         }
@@ -1175,11 +1175,19 @@ fn classify_end_task_failure(error: Option<&str>, still_running: bool) -> (EndTa
     }
 }
 
+/// One spelling per path, for comparing. `canonicalize` returns the verbatim
+/// form (`\\?\C:\...`) while Windows reports running programs without it, so
+/// the prefix is dropped: with it, no process ever matched its own folder.
 pub(crate) fn normalize_key(path: &Path) -> String {
-    path.to_string_lossy()
+    let key = path
+        .to_string_lossy()
         .replace('/', "\\")
         .trim_end_matches('\\')
-        .to_ascii_lowercase()
+        .to_ascii_lowercase();
+    if let Some(share) = key.strip_prefix(r"\\?\unc\") {
+        return format!(r"\\{share}");
+    }
+    key.strip_prefix(r"\\?\").map(str::to_string).unwrap_or(key)
 }
 
 fn is_within_key(child: &str, parent: &str) -> bool {
@@ -1196,6 +1204,27 @@ fn is_within_key(child: &str, parent: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn verbatim_and_plain_paths_are_the_same_folder() {
+        let plain = normalize_key(Path::new(r"C:\Program Files\App\"));
+        assert_eq!(normalize_key(Path::new(r"\\?\C:\Program Files\App")), plain);
+        assert_eq!(
+            normalize_key(Path::new(r"\\?\UNC\server\share\App")),
+            normalize_key(Path::new(r"\\server\share\App"))
+        );
+        // The guard on Windows' own folders holds for both spellings.
+        assert!(!is_candidate_root_safe(Path::new(r"C:\Windows\System32")));
+        assert!(!is_candidate_root_safe(Path::new(r"\\?\C:\Windows\System32")));
+    }
+
+    #[test]
+    fn a_running_program_is_found_by_its_folder() {
+        let own = std::env::current_exe().unwrap();
+        let folder = own.parent().unwrap().to_path_buf();
+        let (_, found) = discover_app_processes_with_candidates("fixture", &[folder]);
+        assert!(found.iter().any(|one| one.pid == std::process::id()));
+    }
 
     #[test]
     fn single_process_termination_fails_closed_without_verified_creation_time() {

@@ -471,6 +471,16 @@ fn destructive_calls_stay_inside_reviewed_modules() {
         // application data folder. Indexed user files are opened read-only and
         // are never renamed, removed or written by this module.
         "searchindex.rs",
+        // Replaces Cyron's own downloaded setup from the update before.
+        "updates.rs",
+        // Leftover removal: moves and deletes by checked handle only, after
+        // the guard, and only inside Cyron's own batches by path.
+        "secure_fs.rs",
+        "leftover_cleanup.rs",
+        // Cyron's own request, answer, undo and waiting-list files.
+        "leftover_store.rs",
+        "leftover_helper.rs",
+        "leftover_waiting.rs",
     ];
     let mut command_invocations = Vec::new();
 
@@ -498,9 +508,12 @@ fn destructive_calls_stay_inside_reviewed_modules() {
             }
 
             if lower.contains("shellexecute") || lower.contains("createprocesswithtokenw") {
-                assert_eq!(
-                    name, "privileges.rs",
-                    "Only Cyron's explicit self-relaunch may use these launch APIs"
+                // uninstall_process.rs asks Windows' permission prompt for an
+                // uninstaller that needs it. The end of this test checks that
+                // only the validated command reaches it.
+                assert!(
+                    ["privileges.rs", "leftover_helper.rs", "uninstall_process.rs"].contains(&name.as_str()),
+                    "Only Cyron starting itself and the validated uninstaller may use these launch APIs, found in {name}"
                 );
             }
 
@@ -514,12 +527,12 @@ fn destructive_calls_stay_inside_reviewed_modules() {
                 );
             }
 
-            // TerminateProcess is restricted strictly to process.rs
+            // TerminateProcess is restricted to process.rs, and to stopping the
+            // uninstaller Cyron itself started, by the handle it got then.
             if lower.contains("terminateprocess(") {
-                assert_eq!(
-                    name,
-                    "process.rs",
-                    "TerminateProcess is only permitted in process.rs, found in {}:{}",
+                assert!(
+                    name == "process.rs" || name == "uninstall_process.rs",
+                    "TerminateProcess is only permitted in process.rs and uninstall_process.rs, found in {}:{}",
                     file.display(),
                     line_number + 1
                 );
@@ -531,11 +544,22 @@ fn destructive_calls_stay_inside_reviewed_modules() {
                 || lower.contains("regdelete")
             {
                 assert!(
-                    name == "leftovers.rs" || name == "explorer.rs",
-                    "Registry deletion is only permitted in leftovers.rs (with prior backup) or explorer.rs (unregistration), found in {}:{}",
+                    name == "leftovers.rs" || name == "explorer.rs" || name == "secure_reg.rs",
+                    "Registry deletion is only permitted in leftovers.rs and secure_reg.rs (with prior backup) or explorer.rs (unregistration), found in {}:{}",
                     file.display(),
                     line_number + 1
                 );
+            }
+
+            // The low-level leftover primitives have one home each.
+            for (call, home) in [
+                ("NtSetInformationFile(", "secure_fs.rs"),
+                ("NtDeleteKey(", "secure_reg.rs"),
+                ("DeleteService(", "leftover_system.rs"),
+                // Cyron goes online in one place, when asked to update.
+                ("WinHttpOpen(", "updates.rs"),
+            ] {
+                assert!(!code.contains(call) || name == home, "{call} belongs in {home}, found in {name}");
             }
 
             // Shell command invocations
@@ -582,16 +606,23 @@ fn destructive_calls_stay_inside_reviewed_modules() {
         }
     }
 
-    // Two reviewed process execution paths:
-    // 1. Validated uninstaller binary in uninstall.rs.
+    // Three reviewed process execution paths:
+    // 1. Validated uninstaller binary: uninstall.rs checks the command and
+    //    uninstall_process.rs starts it.
     // 2. Fixed Windows binaries in perf.rs, resolved under %SystemRoot% by
     //    windows_binary() and launched through one helper. Explorer (to reveal
     //    folders) goes through the same helper from commands.rs, so it is
     //    never looked up on the search path.
+    // 3. Cyron's own setup in updates.rs, which only exists as a `Ready` after
+    //    its signature and signed name were checked.
     assert_eq!(
         command_invocations.len(),
-        2,
-        "only the validated uninstaller and fixed %SystemRoot% binaries may be launched: {command_invocations:?}"
+        3,
+        "only the validated uninstaller, fixed %SystemRoot% binaries and a checked update may be launched: {command_invocations:?}"
+    );
+    assert!(
+        command_invocations.iter().any(|(f, _, cmd)| f == "updates.rs" && cmd.contains("Command::new(&ready.path)")),
+        "updates.rs must launch only a checked setup"
     );
     let commands_source = without_test_modules(
         &std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/commands.rs"))
@@ -604,8 +635,23 @@ fn destructive_calls_stay_inside_reviewed_modules() {
     assert!(
         command_invocations
             .iter()
-            .any(|(f, _, cmd)| f == "uninstall.rs" && cmd.contains("&cmd.executable")),
-        "uninstall.rs must launch validated uninstaller"
+            .any(|(f, _, cmd)| f == "uninstall_process.rs" && cmd.contains("Command::new(executable)")),
+        "uninstall_process.rs must launch only the command it was given"
+    );
+    let launches: Vec<_> = files
+        .iter()
+        .flat_map(|file| {
+            let text = without_test_modules(&fs::read_to_string(file).expect("read backend Rust source"));
+            text.lines()
+                .filter(|line| line.contains("uninstall_process::launch"))
+                .map(|line| line.trim().to_string())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert_eq!(
+        launches,
+        ["let mut running = match uninstall_process::launch(&cmd.executable, &cmd.arguments)? {"],
+        "only uninstall.rs may start an uninstaller, with the command it validated"
     );
     assert!(
         command_invocations
@@ -1005,6 +1051,7 @@ fn leftover_cleanup_creates_registry_backup_before_deletion() {
         size: 0,
         file_count: 0,
         selected: true,
+        ..Default::default()
     }];
 
     let plan = leftovers::StoredLeftoverPlan {
@@ -1017,6 +1064,7 @@ fn leftover_cleanup_creates_registry_backup_before_deletion() {
             .unwrap()
             .as_secs()
             + 600,
+        ..Default::default()
     };
 
     // Attempting cleanup on nonexistent key creates backup file or handles safely

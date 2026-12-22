@@ -9,13 +9,36 @@ use gpui_kit::component::{Icon, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     div, px, relative, AnyElement, App, Div, ElementId, FontWeight, Hsla, InteractiveElement,
-    IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window,
+    IntoElement, ParentElement, Pixels, SharedString, StatefulInteractiveElement, Styled, Window,
 };
 
 use crate::theme::{metrics, Palette, PaletteExt, Tone, FONT_MONO};
 
 pub fn icon(name: IconName, color: Hsla) -> Icon {
     Icon::new(name).text_color(color).small()
+}
+
+/// The widest a page's content grows. Wider windows centre it, so every
+/// destination keeps the same left edge and line length.
+pub const PAGE_MAX_W: Pixels = px(960.);
+
+/// The scrolling frame every destination sits in: one padding, one width,
+/// one gap between blocks.
+pub fn page(id: &'static str, content: Div) -> gpui_kit::Stateful<Div> {
+    div()
+        .id(id)
+        .size_full()
+        .overflow_y_scroll()
+        .p(metrics::PAGE_PAD)
+        .child(
+            content
+                .w_full()
+                .max_w(PAGE_MAX_W)
+                .mx_auto()
+                .flex()
+                .flex_col()
+                .gap_6(),
+        )
 }
 
 /// The title block at the top of every destination.
@@ -31,7 +54,7 @@ pub fn page_header(
         .items_end()
         .justify_between()
         .gap_4()
-        .pb_5()
+        .pb_1()
         .child(
             div()
                 .flex()
@@ -76,7 +99,7 @@ pub fn card(cx: &App) -> Div {
         .border_1()
         .border_color(p.line_soft)
         .shadow_xs()
-        .p_4()
+        .p_5()
 }
 
 pub fn muted(text: impl Into<SharedString>, cx: &App) -> Div {

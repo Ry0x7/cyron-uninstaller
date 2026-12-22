@@ -8,11 +8,11 @@ Cyron is a Windows desktop app for uninstalling software, finding what takes up 
 
 Cyron 0.2.10 is the current stable release. The Windows binaries are unsigned. Choose the `x64-setup.exe` asset for a per-user install and verify it against the release's `SHA256SUMS.txt`. Windows may show an unknown-publisher warning. [Release notes](docs/RELEASE_NOTES_v0.2.10.md)
 
-Cyron targets Windows 10 (1809 or later) and Windows 11 on x64 and uses the Microsoft Edge WebView2 Runtime.
+Cyron targets Windows 10 (1809 or later) and Windows 11 on x64. Version 0.2.10 uses the Microsoft Edge WebView2 Runtime; the GPUI version that follows it is written fully in Rust and doesn't.
 
 ## What you can do
 
-The screenshots below preview the redesigned interface. They were rendered from the app's frontend in a browser with sample data (`npm run preview:screenshots`), so the names, sizes and processes are illustrative, not from a real PC.
+The screenshots below show version 0.2.10. They were rendered with sample data, so the names, sizes and processes are illustrative, not from a real PC.
 
 ![Cyron Home page with hardware summary, free space, installed apps and cleanup potential](docs/screenshots/home.png)
 

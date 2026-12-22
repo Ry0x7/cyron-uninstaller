@@ -1,7 +1,14 @@
+pub mod app_details;
 pub mod apps;
 pub mod find_file;
 pub mod free_space;
+pub mod leftovers;
 pub mod overview;
 pub mod performance;
-pub mod placeholder;
+pub mod removed;
 pub mod settings;
+pub mod storage;
+pub mod target_dialog;
+pub mod uninstall_flow;
+pub mod uninstall_queue;
+pub mod window_finder;

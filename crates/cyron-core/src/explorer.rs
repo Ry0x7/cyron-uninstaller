@@ -47,7 +47,7 @@ pub const SHELL_VERBS: &[ShellVerb] = &[
     ShellVerb {
         parent_key: r"Directory\shell",
         verb_id: "Cyron.Analyze",
-        menu_text: "Analyze with Cyron",
+        menu_text: "See what takes up space with Cyron",
         arg_flag: "--analyze",
         use_quote_v: true,
         is_advanced: false,
@@ -55,7 +55,7 @@ pub const SHELL_VERBS: &[ShellVerb] = &[
     ShellVerb {
         parent_key: r"Directory\shell",
         verb_id: "Cyron.Duplicates",
-        menu_text: "Find Duplicates with Cyron",
+        menu_text: "Find duplicate files with Cyron",
         arg_flag: "--duplicates",
         use_quote_v: true,
         is_advanced: false,
@@ -63,7 +63,7 @@ pub const SHELL_VERBS: &[ShellVerb] = &[
     ShellVerb {
         parent_key: r"Directory\shell",
         verb_id: "Cyron.Storage",
-        menu_text: "View Storage Breakdown with Cyron",
+        menu_text: "Find project build files with Cyron",
         arg_flag: "--storage",
         use_quote_v: true,
         is_advanced: false,
@@ -72,7 +72,7 @@ pub const SHELL_VERBS: &[ShellVerb] = &[
     ShellVerb {
         parent_key: r"Directory\Background\shell",
         verb_id: "Cyron.Analyze",
-        menu_text: "Analyze this folder with Cyron",
+        menu_text: "See what takes up space with Cyron",
         arg_flag: "--analyze",
         use_quote_v: true,
         is_advanced: false,
@@ -81,7 +81,7 @@ pub const SHELL_VERBS: &[ShellVerb] = &[
     ShellVerb {
         parent_key: r"Drive\shell",
         verb_id: "Cyron.Analyze",
-        menu_text: "Analyze with Cyron",
+        menu_text: "See what takes up space with Cyron",
         arg_flag: "--analyze",
         use_quote_v: true,
         is_advanced: false,
@@ -89,7 +89,7 @@ pub const SHELL_VERBS: &[ShellVerb] = &[
     ShellVerb {
         parent_key: r"Drive\shell",
         verb_id: "Cyron.Duplicates",
-        menu_text: "Find Duplicates with Cyron",
+        menu_text: "Find duplicate files with Cyron",
         arg_flag: "--duplicates",
         use_quote_v: true,
         is_advanced: false,
@@ -97,7 +97,7 @@ pub const SHELL_VERBS: &[ShellVerb] = &[
     ShellVerb {
         parent_key: r"Drive\shell",
         verb_id: "Cyron.Storage",
-        menu_text: "View Storage Breakdown with Cyron",
+        menu_text: "Find project build files with Cyron",
         arg_flag: "--storage",
         use_quote_v: true,
         is_advanced: false,
@@ -114,7 +114,7 @@ pub const SHELL_VERBS: &[ShellVerb] = &[
     ShellVerb {
         parent_key: r"SystemFileAssociations\.exe\shell",
         verb_id: "Cyron.Related",
-        menu_text: "Find Related Files with Cyron",
+        menu_text: "Show this app in Cyron",
         arg_flag: "--find-related",
         use_quote_v: false,
         is_advanced: false,
@@ -124,7 +124,7 @@ pub const SHELL_VERBS: &[ShellVerb] = &[
     ShellVerb {
         parent_key: r"*\shell",
         verb_id: "Cyron.ForceDelete",
-        menu_text: "Force Delete with Cyron",
+        menu_text: "Remove with Cyron",
         arg_flag: "--force-delete",
         use_quote_v: false,
         is_advanced: true,
@@ -132,7 +132,7 @@ pub const SHELL_VERBS: &[ShellVerb] = &[
     ShellVerb {
         parent_key: r"*\shell",
         verb_id: "Cyron.LockingProcesses",
-        menu_text: "Find Locking Processes with Cyron",
+        menu_text: "See what's using this with Cyron",
         arg_flag: "--find-locks",
         use_quote_v: false,
         is_advanced: true,
@@ -141,7 +141,7 @@ pub const SHELL_VERBS: &[ShellVerb] = &[
     ShellVerb {
         parent_key: r"Directory\shell",
         verb_id: "Cyron.ForceDelete",
-        menu_text: "Force Delete with Cyron",
+        menu_text: "Remove with Cyron",
         arg_flag: "--force-delete",
         use_quote_v: true,
         is_advanced: true,
@@ -149,7 +149,7 @@ pub const SHELL_VERBS: &[ShellVerb] = &[
     ShellVerb {
         parent_key: r"Directory\shell",
         verb_id: "Cyron.LockingProcesses",
-        menu_text: "Find Locking Processes with Cyron",
+        menu_text: "See what's using this with Cyron",
         arg_flag: "--find-locks",
         use_quote_v: true,
         is_advanced: true,
@@ -158,7 +158,7 @@ pub const SHELL_VERBS: &[ShellVerb] = &[
     ShellVerb {
         parent_key: r"SystemFileAssociations\.exe\shell",
         verb_id: "Cyron.KillProcess",
-        menu_text: "Kill Running Process with Cyron",
+        menu_text: "Close this program with Cyron",
         arg_flag: "--kill-process",
         use_quote_v: false,
         is_advanced: true,

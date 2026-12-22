@@ -38,6 +38,17 @@ pub struct StartupItem {
 // 5-second in-memory cache for system specs to avoid rapid repeated WMI/Registry queries
 static SPECS_CACHE: Mutex<Option<(Instant, SystemSpecs)>> = Mutex::new(None);
 
+/// Starts COM for every thread that hasn't, and leaves it on until Cyron ends.
+/// Stopping it after each use let Windows unload a library that another thread
+/// was still running in, which crashed the whole program.
+pub(crate) fn keep_com_on() {
+    static ON: std::sync::Once = std::sync::Once::new();
+    ON.call_once(|| {
+        // If this fails, so does the call that needed it, and that is reported.
+        let _ = unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() };
+    });
+}
+
 pub fn query_system_specs() -> SystemSpecs {
     if let Ok(guard) = SPECS_CACHE.lock() {
         if let Some((ts, ref specs)) = *guard {
@@ -351,7 +362,8 @@ pub fn list_startup_items() -> Vec<StartupItem> {
         if let Ok(entries) = std::fs::read_dir(startup_dir) {
             for entry in entries.flatten() {
                 if let Ok(meta) = entry.metadata() {
-                    if meta.is_file() {
+                    // Windows keeps a desktop.ini of its own in here.
+                    if meta.is_file() && !entry.file_name().eq_ignore_ascii_case("desktop.ini") {
                         let path = entry.path();
                         let file_name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
                         let stem = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
@@ -382,7 +394,8 @@ pub fn list_startup_items() -> Vec<StartupItem> {
         if let Ok(entries) = std::fs::read_dir(common_startup) {
             for entry in entries.flatten() {
                 if let Ok(meta) = entry.metadata() {
-                    if meta.is_file() {
+                    // Windows keeps a desktop.ini of its own in here.
+                    if meta.is_file() && !entry.file_name().eq_ignore_ascii_case("desktop.ini") {
                         let path = entry.path();
                         let file_name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
                         let stem = path.file_stem().unwrap_or_default().to_string_lossy().to_string();

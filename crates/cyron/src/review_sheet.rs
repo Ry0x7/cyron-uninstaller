@@ -47,6 +47,8 @@ pub struct ReviewSheet {
     /// The action word in the title and button: "Remove", "Clean up".
     verb: SharedString,
     items: Vec<ReviewItem>,
+    /// Shown above the list, for example that Windows will ask for permission.
+    note: Option<SharedString>,
     ticked: HashSet<String>,
     needs_allow: bool,
     allow_error: Option<String>,
@@ -56,18 +58,8 @@ pub struct ReviewSheet {
 }
 
 impl ReviewSheet {
-    pub fn new(
-        verb: impl Into<SharedString>,
-        items: Vec<ReviewItem>,
-        on_confirm: impl Fn(Vec<String>, &mut Window, &mut App) + 'static,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        Self::with_ticked(verb, items, None, on_confirm, cx)
-    }
-
-    /// Like `new`, but starts with the caller's ticks instead of the
-    /// defaults: a screen that already chose (Free up space) shows exactly
-    /// that choice. Ids that aren't selectable are dropped, so a kept-safe
+    /// Starts with the caller's ticks, or the defaults without any: a screen
+    /// that already chose (Free up space) shows exactly that choice. Ids that aren't selectable are dropped, so a kept-safe
     /// item can never arrive ticked.
     pub fn with_ticked(
         verb: impl Into<SharedString>,
@@ -88,6 +80,7 @@ impl ReviewSheet {
         Self {
             verb: verb.into(),
             items,
+            note: None,
             ticked,
             needs_allow,
             allow_error: None,
@@ -97,10 +90,15 @@ impl ReviewSheet {
         }
     }
 
-    /// Opens `sheet` from the bottom of the window.
+    pub fn note(mut self, note: Option<String>) -> Self {
+        self.note = note.map(Into::into);
+        self
+    }
+
+    /// Opens `sheet` from the right, like the group sheets it follows.
     pub fn open(sheet: Entity<Self>, window: &mut Window, cx: &mut App) {
-        window.open_sheet_at(Placement::Bottom, cx, move |base, _, _| {
-            base.size(px(540.)).resizable(false).child(sheet.clone())
+        window.open_sheet_at(Placement::Right, cx, move |base, _, _| {
+            base.size(px(560.)).pb_4().resizable(false).child(sheet.clone())
         });
     }
 
@@ -164,7 +162,11 @@ impl Render for ReviewSheet {
         let title = if bytes > 0 {
             format!("{} {}", self.verb, format::bytes(bytes))
         } else {
-            format!("{} nothing yet", self.verb)
+            match self.ticked.len() {
+                0 => format!("{} nothing yet", self.verb),
+                1 => format!("{} 1 item", self.verb),
+                count => format!("{} {count} items", self.verb),
+            }
         };
         let (removable, kept): (Vec<_>, Vec<_>) = self
             .items
@@ -185,6 +187,9 @@ impl Render for ReviewSheet {
                     .text_color(p.text_strong)
                     .child(title),
             )
+            .when_some(self.note.clone(), |this, note| {
+                this.child(div().text_size(px(13.)).text_color(p.text).child(note))
+            })
             .when(self.needs_allow, |this| {
                 this.child(
                     ui::card(cx)
@@ -213,9 +218,10 @@ impl Render for ReviewSheet {
                             this.child(ui::inline_error(error, cx))
                         })
                         .child(
-                            div().pt_1().child(
+                            div().pt_1().flex().child(
                                 Button::new("review-allow")
                                     .label("Allow cleaning")
+                                    .primary()
                                     .on_click(cx.listener(|this, _, _, cx| this.allow(cx))),
                             ),
                         ),
@@ -238,7 +244,7 @@ impl Render for ReviewSheet {
                             self.ticked.contains(&item.id),
                             item.title,
                             item.detail,
-                            format::bytes(item.size),
+                            size_text(item.size),
                             move |on, _, cx| entity.update(cx, |this, cx| this.toggle(&id, on, cx)),
                             cx,
                         )
@@ -260,7 +266,7 @@ impl Render for ReviewSheet {
                                 false,
                                 item.title,
                                 item.detail,
-                                format::bytes(item.size),
+                                size_text(item.size),
                                 |_, _, _| {},
                                 cx,
                             )
@@ -294,17 +300,9 @@ impl Render for ReviewSheet {
     }
 }
 
-/// Builds the sheet entity and opens it. Convenience for screens.
-pub fn review(
-    verb: impl Into<SharedString>,
-    items: Vec<ReviewItem>,
-    on_confirm: impl Fn(Vec<String>, &mut Window, &mut App) + 'static,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let verb = verb.into();
-    let sheet = cx.new(|cx| ReviewSheet::new(verb, items, on_confirm, cx));
-    ReviewSheet::open(sheet, window, cx);
+/// Settings and entries have no size worth showing.
+fn size_text(size: u64) -> String {
+    if size == 0 { String::new() } else { format::bytes(size) }
 }
 
 /// Opens the sheet with every listed item ticked: the caller has already

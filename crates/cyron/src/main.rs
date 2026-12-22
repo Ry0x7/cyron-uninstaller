@@ -1,12 +1,16 @@
 // Prevents an additional console window on Windows in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod apps_model;
+mod speed_model;
+mod storage_model;
 mod assets;
 mod category;
 mod components;
 mod format;
 mod free_space_model;
 mod instance;
+mod leftovers_model;
 mod plain_copy;
 mod review_sheet;
 mod runtime;
@@ -31,6 +35,12 @@ fn main() {
     // opening the window.
     if args.get(1).map(String::as_str) == Some("--mcp") {
         std::process::exit(cyron_core::mcp::run_stdio());
+    }
+
+    // Windows starts Cyron this way after the person allows it to remove
+    // leftovers that need an administrator. It does that one job and exits.
+    if args.get(1).map(String::as_str) == Some(cyron_core::leftover_helper::HELPER_ARG) {
+        std::process::exit(cyron_core::leftover_helper::main(&args[2..]));
     }
 
     // An administrator-mode restart waits here for the previous process to
@@ -87,10 +97,36 @@ fn main() {
                 }),
                 ..Default::default()
             };
-            gpui_kit::open_window(options, cx, move |window, cx| {
+            let opened = gpui_kit::open_window(options, cx, move |window, cx| {
                 theme::apply(theme_preference, Some(window), cx);
                 cx.new(|cx| shell::Workspace::new(events_out, window, cx))
+            });
+            // Without a window the app would keep running with nothing on
+            // screen, so report why and quit instead.
+            cx.spawn(async move |cx| {
+                if let Err(error) = opened.await {
+                    report_startup_failure(&format!("{error:#}"));
+                    cx.update(|cx| cx.quit());
+                }
             })
             .detach();
         });
+}
+
+/// Tells the user the main window could not open. The console only exists in
+/// debug builds, so release builds also show a message box.
+fn report_startup_failure(reason: &str) {
+    eprintln!("Cyron could not open its window: {reason}");
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+        let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+        let text = wide(&format!(
+            "Cyron could not open its window.\n\n{reason}\n\nUpdating your graphics driver may help."
+        ));
+        let title = wide("Cyron Uninstaller");
+        unsafe {
+            MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONERROR);
+        }
+    }
 }

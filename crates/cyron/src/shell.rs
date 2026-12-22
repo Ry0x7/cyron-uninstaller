@@ -10,10 +10,10 @@ use cyron_core::explorer::StartupRoute;
 use futures_channel::mpsc::UnboundedReceiver;
 use futures_util::StreamExt;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::Icon;
+use gpui_kit::component::{Icon, WindowExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    actions, div, px, App, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
+    actions, div, img, px, App, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
     InteractiveElement, IntoElement, KeyBinding, ParentElement, Render, SharedString,
     StatefulInteractiveElement, Styled, Window,
 };
@@ -21,9 +21,19 @@ use gpui_kit::{
 use crate::runtime::{AppEvent, Preferences};
 use crate::theme::{metrics, PaletteExt};
 use crate::views::{
-    apps::AppsView, overview::OverviewView, performance::PerformanceView,
-    find_file::FindFile, free_space::FreeSpaceView, placeholder::PlaceholderView, settings::SettingsView,
+    apps::AppsView, overview::OverviewView, performance::{OpenStorage, PerformanceView},
+    find_file::FindFile, free_space::FreeSpaceView, leftovers::LeftoversView, removed::RemovedView, settings::SettingsView,
+    storage::{disk_map::DiskMapView, duplicates::DuplicatesView, projects::ProjectsView}, target_dialog::{self, Job},
 };
+
+/// A deeper storage tool, shown in place of Free up space until it's closed.
+/// Each opens fresh: what it found last time may no longer be true.
+#[derive(Clone)]
+enum StorageTool {
+    DiskMap(Entity<DiskMapView>),
+    Duplicates(Entity<DuplicatesView>),
+    Projects(Entity<ProjectsView>),
+}
 
 actions!(
     cyron,
@@ -36,6 +46,10 @@ actions!(
         GoHistory,
         GoSettings,
         OpenFindFile,
+        OpenDiskMap,
+        OpenDuplicates,
+        OpenProjects,
+        CloseStorageTool,
         ToggleSidebar
     ]
 );
@@ -120,8 +134,9 @@ pub struct Workspace {
     performance: Option<Entity<PerformanceView>>,
     settings: Option<Entity<SettingsView>>,
     storage: Option<Entity<FreeSpaceView>>,
-    leftovers: Option<Entity<PlaceholderView>>,
-    history: Option<Entity<PlaceholderView>>,
+    storage_tool: Option<StorageTool>,
+    leftovers: Option<Entity<LeftoversView>>,
+    history: Option<Entity<RemovedView>>,
 }
 
 impl Workspace {
@@ -153,6 +168,7 @@ impl Workspace {
             performance: None,
             settings: None,
             storage: None,
+            storage_tool: None,
             leftovers: None,
             history: None,
         };
@@ -191,6 +207,18 @@ impl Workspace {
                         if let Some(storage) = workspace.storage.clone() {
                             storage.update(cx, |storage, cx| storage.on_host_event(&event, cx));
                         }
+                        match &workspace.storage_tool {
+                            Some(StorageTool::DiskMap(map)) => {
+                                map.update(cx, |map, cx| map.on_host_event(&event, cx))
+                            }
+                            Some(StorageTool::Duplicates(view)) => {
+                                view.update(cx, |view, cx| view.on_host_event(&event, cx))
+                            }
+                            _ => {}
+                        }
+                        if let Some(leftovers) = workspace.leftovers.clone() {
+                            leftovers.update(cx, |view, cx| view.on_host_event(&event, cx));
+                        }
                     }
                 });
                 if alive.is_err() {
@@ -201,21 +229,62 @@ impl Workspace {
         .detach();
     }
 
+    /// Opens what a shortcut or Explorer's right-click menu asked for.
     fn open_route(&mut self, route: StartupRoute, window: &mut Window, cx: &mut Context<Self>) {
+        // A question left open belongs to the screen being left. The first frame
+        // has to exist before a dialog can sit on it, so these wait for it.
+        window.defer(cx, |window, cx| window.close_all_dialogs(cx));
+        if let (Some(action), Some(path)) = (route.action.as_deref(), route.path.clone()) {
+            let job = match action {
+                "force-delete" => Some(Job::Delete),
+                "find-locks" => Some(Job::WhoUses),
+                "kill-process" => Some(Job::CloseProgram),
+                _ => None,
+            };
+            if let Some(job) = job {
+                self.navigate(Destination::Home, window, cx);
+                window.defer(cx, move |window, cx| target_dialog::open(job, path, window, cx));
+                return;
+            }
+        }
         match route.view.as_str() {
             "uninstaller" | "applications" => {
                 self.navigate(Destination::Applications, window, cx);
-                if let (Some(apps), Some(target)) = (self.apps.clone(), route.target_app_id.clone()) {
-                    apps.update(cx, |apps, cx| apps.focus_app(target, cx));
+                match (self.apps.clone(), route.target_app_id, route.path) {
+                    (Some(apps), Some(target), _) => apps.update(cx, |apps, cx| apps.focus_app(target, cx)),
+                    // Right-clicked a program that Windows has no entry for.
+                    (_, None, Some(path)) => window.defer(cx, move |window, cx| {
+                        window.close_sheet(cx);
+                        window.open_alert_dialog(cx, move |dialog, _, _| {
+                            let file = path.clone();
+                            dialog
+                                .confirm()
+                                .title("This isn't an installed app")
+                                .description("Windows has no uninstaller for it. You can remove the file itself.")
+                                .ok_text("Remove the file")
+                                .on_ok(move |_, window, cx| {
+                                    let file = file.clone();
+                                    window.defer(cx, move |window, cx| {
+                                        target_dialog::open(Job::Delete, file, window, cx)
+                                    });
+                                    true
+                                })
+                        });
+                    }),
+                    _ => {}
                 }
             }
             "performance" => self.navigate(Destination::Performance, window, cx),
             "settings" => self.navigate(Destination::Settings, window, cx),
-            // The disk map and duplicate finder are advanced tools that live
-            // on Free up space; a shortcut straight to them still lands there.
-            "analyzer" | "storage" | "cleaner" | "duplicates" => {
-                self.navigate(Destination::Storage, window, cx)
+            "analyzer" if route.subview.as_deref() == Some("duplicates") => {
+                self.open_duplicates(route.path, window, cx)
             }
+            "analyzer" if route.subview.as_deref() == Some("storage") => {
+                self.open_projects(route.path, window, cx)
+            }
+            "analyzer" => self.open_disk_map(route.path, window, cx),
+            "duplicates" => self.open_duplicates(route.path, window, cx),
+            "storage" | "cleaner" => self.navigate(Destination::Storage, window, cx),
             "search" => FindFile::open(window, cx),
             "leftovers" | "health" => self.navigate(Destination::Leftovers, window, cx),
             "history" | "recovery" | "activity" => self.navigate(Destination::History, window, cx),
@@ -228,8 +297,36 @@ impl Workspace {
         }
     }
 
+    fn open_disk_map(&mut self, path: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.navigate(Destination::Storage, window, cx);
+        self.storage_tool = Some(StorageTool::DiskMap(cx.new(|cx| {
+            let mut view = DiskMapView::new(cx);
+            if let Some(path) = path {
+                view.scan(path, cx);
+            }
+            view
+        })));
+    }
+
+    fn open_duplicates(&mut self, path: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.navigate(Destination::Storage, window, cx);
+        self.storage_tool = Some(StorageTool::Duplicates(cx.new(|cx| {
+            let mut view = DuplicatesView::new(window, cx);
+            if let Some(path) = path {
+                view.scan(path, cx);
+            }
+            view
+        })));
+    }
+
+    fn open_projects(&mut self, only: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.navigate(Destination::Storage, window, cx);
+        self.storage_tool = Some(StorageTool::Projects(cx.new(|cx| ProjectsView::new(only, cx))));
+    }
+
     pub fn navigate(&mut self, to: Destination, window: &mut Window, cx: &mut Context<Self>) {
         self.active = to;
+        self.storage_tool = None;
         match to {
             Destination::Home => {
                 if self.overview.is_none() {
@@ -243,7 +340,12 @@ impl Workspace {
             }
             Destination::Performance => {
                 if self.performance.is_none() {
-                    self.performance = Some(cx.new(|cx| PerformanceView::new(window, cx)));
+                    let performance = cx.new(|cx| PerformanceView::new(window, cx));
+                    cx.subscribe_in(&performance, window, |this, _, _: &OpenStorage, window, cx| {
+                        this.navigate(Destination::Storage, window, cx)
+                    })
+                    .detach();
+                    self.performance = Some(performance);
                 }
             }
             Destination::Settings => {
@@ -257,13 +359,17 @@ impl Workspace {
                 }
             }
             Destination::Leftovers => {
-                if self.leftovers.is_none() {
-                    self.leftovers = Some(cx.new(|_| PlaceholderView::leftovers()));
+                // An uninstall may have left something since the last visit.
+                match self.leftovers.clone() {
+                    Some(leftovers) => leftovers.update(cx, |view, cx| view.check(cx)),
+                    None => self.leftovers = Some(cx.new(|cx| LeftoversView::new(window, cx))),
                 }
             }
             Destination::History => {
-                if self.history.is_none() {
-                    self.history = Some(cx.new(PlaceholderView::history));
+                // A clean may have added a batch since the last visit.
+                match self.history.clone() {
+                    Some(history) => history.update(cx, |view, cx| view.reload(cx)),
+                    None => self.history = Some(cx.new(|cx| RemovedView::new(window, cx))),
                 }
             }
         }
@@ -359,7 +465,9 @@ impl Workspace {
                 "Find a file by name  (Ctrl+K)",
                 cx,
             )
-            .bg(p.fill)
+            .bg(p.surface)
+            .border_1()
+            .border_color(p.line)
             .when(!collapsed, |this| {
                 this.child(div().flex_1()).child(
                     div()
@@ -409,22 +517,12 @@ impl Workspace {
                     .px_2()
                     .pb_4()
                     .when(self.collapsed, |this| this.justify_center().px_0())
-                    .child(
-                        div()
-                            .size(px(26.))
-                            .rounded(metrics::RADIUS_SM)
-                            .bg(p.accent_fill)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_color(p.on_accent)
-                            .font_weight(FontWeight::BOLD)
-                            .text_size(px(13.))
-                            .child("C"),
-                    )
+                    .child(img(crate::assets::LOGO).size(px(26.)).flex_none())
                     .when(!self.collapsed, |this| {
                         this.child(
                             div()
+                                .flex_1()
+                                .min_w_0()
                                 .flex()
                                 .flex_col()
                                 .child(
@@ -441,8 +539,12 @@ impl Workspace {
                                         .child(if admin { "Administrator" } else { "Standard user" }),
                                 ),
                         )
+                        .child(self.toggle_button(cx))
                     }),
             )
+            .when(self.collapsed, |this| {
+                this.child(div().flex().justify_center().pb_3().child(self.toggle_button(cx)))
+            })
             .child(self.find_item(cx))
             .child(
                 div()
@@ -457,27 +559,43 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .gap(px(2.))
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(p.line_soft)
                     .child(self.nav_item(Destination::History, cx))
                     .child(self.nav_item(Destination::Settings, cx))
-                    .child(self.support_item(cx))
-                    .child(
-                        div()
-                            .id("toggle-sidebar")
-                            .h(px(30.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(metrics::RADIUS)
-                            .cursor_pointer()
-                            .hover(|style| style.bg(p.fill))
-                            .child(Icon::new(IconName::PanelLeft).text_color(p.text_faint))
-                            .tooltip(|window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new("Collapse sidebar  (Ctrl+B)")
-                                    .build(window, cx)
-                            })
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
-                    ),
+                    .child(self.support_item(cx)),
             )
+    }
+
+    /// Collapse or expand, at the top of the sidebar beside the app name,
+    /// where it stays in the same place in both states.
+    fn toggle_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = *cx.palette();
+        let collapsed = self.collapsed;
+        div()
+            .id("toggle-sidebar")
+            .size(px(28.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(metrics::RADIUS_SM)
+            .cursor_pointer()
+            .hover(|style| style.bg(p.fill))
+            .child(
+                Icon::new(if collapsed { IconName::PanelLeftOpen } else { IconName::PanelLeftClose })
+                    .text_color(p.text_muted),
+            )
+            .tooltip(move |window, cx| {
+                let label = if collapsed {
+                    "Expand sidebar  (Ctrl+B)"
+                } else {
+                    "Collapse sidebar  (Ctrl+B)"
+                };
+                gpui_kit::component::tooltip::Tooltip::new(label).build(window, cx)
+            })
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx)))
     }
 }
 
@@ -495,7 +613,12 @@ impl Render for Workspace {
             Destination::Applications => self.apps.clone().map(|v| v.into_any_element()),
             Destination::Performance => self.performance.clone().map(|v| v.into_any_element()),
             Destination::Settings => self.settings.clone().map(|v| v.into_any_element()),
-            Destination::Storage => self.storage.clone().map(|v| v.into_any_element()),
+            Destination::Storage => match self.storage_tool.clone() {
+                Some(StorageTool::DiskMap(view)) => Some(view.into_any_element()),
+                Some(StorageTool::Duplicates(view)) => Some(view.into_any_element()),
+                Some(StorageTool::Projects(view)) => Some(view.into_any_element()),
+                None => self.storage.clone().map(|v| v.into_any_element()),
+            },
             Destination::Leftovers => self.leftovers.clone().map(|v| v.into_any_element()),
             Destination::History => self.history.clone().map(|v| v.into_any_element()),
         };
@@ -512,6 +635,12 @@ impl Render for Workspace {
                 this.navigate(Destination::Leftovers, w, cx)
             }))
             .on_action(cx.listener(|_, _: &OpenFindFile, w, cx| FindFile::open(w, cx)))
+            .on_action(cx.listener(|this, _: &OpenDiskMap, w, cx| this.open_disk_map(None, w, cx)))
+            .on_action(cx.listener(|this, _: &OpenDuplicates, w, cx| this.open_duplicates(None, w, cx)))
+            .on_action(cx.listener(|this, _: &OpenProjects, w, cx| this.open_projects(None, w, cx)))
+            .on_action(cx.listener(|this, _: &CloseStorageTool, w, cx| {
+                this.navigate(Destination::Storage, w, cx)
+            }))
             .on_action(cx.listener(|this, _: &GoPerformance, w, cx| {
                 this.navigate(Destination::Performance, w, cx)
             }))

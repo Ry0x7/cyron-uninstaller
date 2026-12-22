@@ -54,6 +54,15 @@ pub fn bits_rate(bits_per_sec: f64) -> String {
     format!("{value:.digits$} {}", units[unit])
 }
 
+/// A processor clock: `3.4 GHz`.
+pub fn clock(mhz: f64) -> String {
+    if mhz >= 1_000.0 {
+        format!("{:.2} GHz", mhz / 1_000.0)
+    } else {
+        format!("{mhz:.0} MHz")
+    }
+}
+
 /// Thousands separators: `12,480`.
 pub fn count(value: u64) -> String {
     let digits = value.to_string();
@@ -65,6 +74,11 @@ pub fn count(value: u64) -> String {
         out.push(character);
     }
     out
+}
+
+/// `1 file`, `12,480 files`.
+pub fn files(value: u64) -> String {
+    format!("{} {}", count(value), if value == 1 { "file" } else { "files" })
 }
 
 /// A 0–100 percentage, one decimal under 10%.
@@ -93,6 +107,12 @@ pub fn duration_secs(seconds: u64) -> String {
     } else {
         format!("{minutes}m")
     }
+}
+
+/// `1 day`, `29 days`, never less than a day.
+pub fn days_left(seconds: u64) -> String {
+    let days = seconds.div_ceil(86_400);
+    format!("{days} {}", if days == 1 { "day" } else { "days" })
 }
 
 pub fn duration_ms(ms: u64) -> String {
@@ -135,10 +155,11 @@ pub fn relative_time(unix_secs: u64, now_secs: u64) -> String {
     }
     let delta = now_secs.saturating_sub(unix_secs);
     match delta {
-        0..=59 => "Just now".into(),
+        0..=59 => "just now".into(),
         60..=3_599 => format!("{} min ago", delta / 60),
         3_600..=86_399 => format!("{} h ago", delta / 3_600),
-        86_400..=604_799 => format!("{} days ago", delta / 86_400),
+        86_400..=172_799 => "1 day ago".into(),
+        172_800..=604_799 => format!("{} days ago", delta / 86_400),
         _ => utc_date(unix_secs),
     }
 }
@@ -161,6 +182,14 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
     let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
     (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+/// Names a scan, so its progress and result can be told from an older one's.
+pub fn now_millis() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
 }
 
 pub fn now_secs() -> u64 {
@@ -205,7 +234,8 @@ mod tests {
     fn utc_dates_and_relative_phrases() {
         assert_eq!(utc_date(0), "1970-01-01");
         assert_eq!(utc_date(1_780_000_000), "2026-05-28");
-        assert_eq!(relative_time(1_000, 1_030), "Just now");
+        assert_eq!(relative_time(1_000, 1_030), "just now");
+        assert_eq!(relative_time(1_000, 1_000 + 90_000), "1 day ago");
         assert_eq!(relative_time(1_000, 1_000 + 7_200), "2 h ago");
     }
 }

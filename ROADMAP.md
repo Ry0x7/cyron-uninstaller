@@ -12,7 +12,7 @@ For the current feature matrix and verified limitations, see [docs/IMPLEMENTATIO
 ## Completed Milestones
 
 ### Phase 1 — Foundation & Desktop Shell (`[x]`)
-- Tauri v2 + React 19 + TypeScript desktop shell with dark/light design system.
+- Desktop shell (Tauri v2 + React 19 at the time; GPUI since) with dark/light design system.
 - Basic Win32 installed application discovery (HKLM/HKCU, 64/32-bit views).
 - Native Win32 directory enumeration and cancellable filesystem scanning.
 - Interactive squarified treemap and synchronized folder tree.
@@ -103,7 +103,7 @@ For the current feature matrix and verified limitations, see [docs/IMPLEMENTATIO
 - Added reversible-startup explanation and copy confirmation in Settings; committed native minimum-width and dark-theme captures in [the workflow receipt](docs/evidence/2026-11-17-workflow-ux.md).
 
 ### Phase 7 UI — Real Desktop E2E and Visual Acceptance (`[x]`)
-- Added `npm run test:desktop`: WebdriverIO + `@wdio/tauri-service` + `tauri-driver` driving the compiled Tauri/WebView2 executable.
+- Added a WebView2 desktop test suite, since retired with the web app: WebdriverIO + `@wdio/tauri-service` + `tauri-driver` driving the compiled Tauri/WebView2 executable.
 - Added disposable HKCU, startup, project, analyzer and cache fixtures with app-data backup/restore and deterministic teardown.
 - Exercised first launch, all destinations, inventory controls, single and batch uninstall, broken-entry registry backup/restore, Settings persistence, Storage/Performance/History states, startup provenance and Hunter Mode.
 - Verified 1000×680 and 1440×960, light/dark, and no horizontal document overflow; captured named evidence and machine-readable results.

@@ -135,7 +135,7 @@ pub(crate) fn startup_target_path(command: &str) -> Option<String> {
 /// Maps a startup item to the exact registry value that owns it. Startup-folder
 /// shortcuts are intentionally excluded: resolving their shell-link target is a
 /// different operation, so they are never reported as dead by this scanner.
-fn startup_registry_target(item: &crate::system::StartupItem) -> Option<(String, String)> {
+pub(crate) fn startup_registry_target(item: &crate::system::StartupItem) -> Option<(String, String)> {
     let key = match item.location.as_str() {
         "HKCU\\Run" => r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
         "HKCU\\RunOnce" => r"HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce",
@@ -211,7 +211,7 @@ pub fn list_dead_startup() -> Vec<DeadStartupEntry> {
         let Some(target) = startup_target_path(&item.command) else {
             continue;
         };
-        if Path::new(&target).exists() {
+        if Path::new(&target).exists() || crate::leftover_system::on_missing_drive(&target) {
             continue;
         }
         let writable = can_write_key(&key_path);
@@ -230,30 +230,6 @@ pub fn list_dead_startup() -> Vec<DeadStartupEntry> {
         });
     }
     dead
-}
-
-fn uninstaller_still_exists(meta: &crate::leftovers::BrokenEntryMetadata) -> bool {
-    let command = meta
-        .uninstall_string
-        .as_deref()
-        .or(meta.quiet_uninstall_string.as_deref());
-    let Some(command) = command else {
-        return false;
-    };
-    let parsed = crate::uninstall::parse_uninstall_command(command.trim());
-    if parsed.is_msi {
-        return false;
-    }
-    let path = Path::new(&parsed.executable);
-    path.is_absolute() && path.exists()
-}
-
-fn broken_reason(meta: &crate::leftovers::BrokenEntryMetadata) -> String {
-    if uninstaller_still_exists(meta) {
-        "The registered install folder no longer exists.".into()
-    } else {
-        "The registered uninstaller no longer exists.".into()
-    }
 }
 
 pub fn list_dead_registry(warnings: &mut Vec<String>) -> Vec<DeadRegistryEntry> {
@@ -283,7 +259,7 @@ pub fn list_dead_registry(warnings: &mut Vec<String>) -> Vec<DeadRegistryEntry> 
         if meta.is_protected || meta.system_component {
             continue;
         }
-        if crate::leftovers::verify_live_broken_status(&meta).is_err() {
+        if crate::leftovers::check_entry_is_broken(&meta.registry_key_path).is_err() {
             continue;
         }
         if !seen.insert(meta.registry_key_path.to_ascii_lowercase()) {
@@ -299,7 +275,7 @@ pub fn list_dead_registry(warnings: &mut Vec<String>) -> Vec<DeadRegistryEntry> 
             publisher: meta.publisher.clone(),
             display_version: meta.display_version.clone(),
             install_location: meta.install_location.clone(),
-            reason: broken_reason(&meta),
+            reason: "The app and its uninstaller are gone.".into(),
             can_remove,
             requires_elevation: !can_remove && meta.hive.starts_with("machine"),
             is_protected: meta.is_protected,
