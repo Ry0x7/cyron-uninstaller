@@ -8,12 +8,17 @@ function Tour($theme) {
   Click 1215 187 1; Click 500 240 0.7; Click 500 300 1; S removed-several
   Click 1220 187 5; S removed-several-back
   "back: $(Test-Path "$u\Documents\thesis draft.docx") $(Test-Path "$u\Pictures\Phone backup\IMG_0412.jpg")"
+  Click 402 131 2; S removed-activity; Click 500 180 0.5; Keys "phone" 1; S removed-activity-search
   Keys "^5" 15; S speed-check
   Click 885 180 1.5; S speed-symptom
-  Click 420 135 3; Click 1210 178 1; Click 500 230 0.7; Click 500 342 1; S speed-startup-several
+  Click 420 135 3; S speed-startup; Click 1210 178 1; Click 500 230 0.7; Click 500 342 1; S speed-startup-several
   Click 1210 178 3; S speed-startup-several-off
   Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" | Out-String
-  Open-Route "--analyze" "$u" 15
+  Open-Route "--duplicates" "$u\Pictures" 6; S duplicates
+  Click 1034 197 2; S duplicates-picked; Click 500 265 0.5; Keys "beach" 1; S duplicates-search
+  Click 1178 197 3; S duplicates-confirm
+  Click 843 169 5; S duplicates-done
+  Open-Route "--analyze" "$u" 15; S disk-map
   Click 1072 123 3; Keys "$u\map-$theme.csv{ENTER}" 3; S disk-map-saved
   Get-Content "$u\map-$theme.csv" -TotalCount 4; (Get-Content "$u\map-$theme.csv").Count
   Keys "^2" 2; Open-Route "--analyze" "$u\Videos" 6
