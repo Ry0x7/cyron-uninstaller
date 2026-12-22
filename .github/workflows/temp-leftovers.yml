@@ -38,8 +38,14 @@ jobs:
           New-Item -ItemType Directory C:\cyrontest -Force | Out-Null
           Copy-Item (Get-ChildItem target\debug -Recurse -Filter leftovers_helper.exe | Select-Object -First 1).FullName C:\cyrontest\helper.exe
           Set-Content C:\cyrontest\go.cmd '@C:\cyrontest\helper.exe remove "C:\Program Files\CyronFixtureHelper" CyronFixtureHelper C:\cyrontest\data > C:\cyrontest\out.txt 2>&1'
-          runas /trustlevel:0x20000 C:\cyrontest\go.cmd
-          Start-Sleep 30
+          $k = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"
+          (Get-ItemProperty $k).ConsentPromptBehaviorAdmin
+          # Throwaway machine: answer Yes to the permission question by itself.
+          Set-ItemProperty $k ConsentPromptBehaviorAdmin 0
+          schtasks /create /tn CyronUnelevated /tr C:\cyrontest\go.cmd /sc once /st 23:59 /rl LIMITED /it /f
+          schtasks /run /tn CyronUnelevated
+          foreach ($i in 1..40) { Start-Sleep 1; if ((Test-Path C:\cyrontest\out.txt) -and (Select-String -Quiet OUTCOME C:\cyrontest\out.txt)) { break } }
+          schtasks /query /tn CyronUnelevated /v /fo list | Select-String "Result|Status"
           Get-Content C:\cyrontest\out.txt
           Test-Path $f
           Get-Process helper -ErrorAction SilentlyContinue
