@@ -249,14 +249,25 @@ pub fn forget(data_dir: &Path, app_id: &str) -> Result<(), String> {
     store(data_dir, &list)
 }
 
-/// The request that tries a program's waiting items again.
-pub fn request(data_dir: &Path, app_id: &str, close_running: bool) -> Option<CleanupRequest> {
+/// The request that tries some of a program's waiting items again.
+pub fn request(
+    data_dir: &Path,
+    app_id: &str,
+    ids: &[String],
+    close_running: bool,
+) -> Option<CleanupRequest> {
     let waiting = load(data_dir).into_iter().find(|w| w.program.app_id == app_id)?;
     Some(CleanupRequest {
         close: if close_running { running(&waiting) } else { Vec::new() },
-        items: waiting.items.into_iter().map(|waiting| waiting.item).collect(),
+        items: waiting
+            .items
+            .into_iter()
+            .map(|waiting| waiting.item)
+            .filter(|item| ids.contains(&item.id))
+            .collect(),
         program: waiting.program,
         without_uninstaller: waiting.without_uninstaller,
+        broken_entries: false,
     })
 }
 
@@ -393,7 +404,7 @@ mod tests {
         assert_eq!(waiting[0].items.len(), 1);
         assert_eq!(waiting[0].items[0].bytes, 3);
         // Trying it again and succeeding clears it.
-        let again = super::request(&dir, "a", false).unwrap();
+        let again = super::request(&dir, "a", &["wait-0".into()], false).unwrap();
         remember(&dir, &again, &outcome(Vec::new())).unwrap();
         assert!(list(&dir).is_empty());
         fs::remove_dir_all(&dir).unwrap();

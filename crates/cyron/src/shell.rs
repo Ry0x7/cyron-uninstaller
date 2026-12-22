@@ -22,7 +22,7 @@ use crate::runtime::{AppEvent, Preferences};
 use crate::theme::{metrics, PaletteExt};
 use crate::views::{
     apps::AppsView, overview::OverviewView, performance::PerformanceView,
-    find_file::FindFile, free_space::FreeSpaceView, placeholder::PlaceholderView, settings::SettingsView,
+    find_file::FindFile, free_space::FreeSpaceView, leftovers::LeftoversView, placeholder::PlaceholderView, settings::SettingsView,
 };
 
 actions!(
@@ -120,7 +120,7 @@ pub struct Workspace {
     performance: Option<Entity<PerformanceView>>,
     settings: Option<Entity<SettingsView>>,
     storage: Option<Entity<FreeSpaceView>>,
-    leftovers: Option<Entity<PlaceholderView>>,
+    leftovers: Option<Entity<LeftoversView>>,
     history: Option<Entity<PlaceholderView>>,
 }
 
@@ -191,6 +191,9 @@ impl Workspace {
                         if let Some(storage) = workspace.storage.clone() {
                             storage.update(cx, |storage, cx| storage.on_host_event(&event, cx));
                         }
+                        if let Some(leftovers) = workspace.leftovers.clone() {
+                            leftovers.update(cx, |view, cx| view.on_host_event(&event, cx));
+                        }
                     }
                 });
                 if alive.is_err() {
@@ -258,7 +261,7 @@ impl Workspace {
             }
             Destination::Leftovers => {
                 if self.leftovers.is_none() {
-                    self.leftovers = Some(cx.new(|_| PlaceholderView::leftovers()));
+                    self.leftovers = Some(cx.new(|cx| LeftoversView::new(window, cx)));
                 }
             }
             Destination::History => {

@@ -2069,23 +2069,105 @@ pub async fn list_waiting_leftovers(
     run_blocking("Waiting leftovers", move || leftover_waiting::list(&data_dir)).await
 }
 
-/// Tries the waiting items of one program again, asking Windows for
+/// Tries the chosen waiting items of one program again, asking Windows for
 /// permission when needed. With `close_running`, programs that still run from
 /// its folder are closed first; the list names them.
 pub async fn retry_waiting_leftovers(
     app: crate::host::Host,
     state: &AppState,
     app_id: String,
+    item_ids: Vec<String>,
     close_running: bool,
 ) -> Result<leftover_cleanup::CleanupOutcome, String> {
     let _write = state.session_writes.begin()?;
     ensure_cleanup_enabled(state.read_only.load(Ordering::Relaxed))?;
     let data_dir = app_data_dir(&app)?;
     let request = run_blocking("Waiting leftovers", move || {
-        leftover_waiting::request(&data_dir, &app_id, close_running)
+        leftover_waiting::request(&data_dir, &app_id, &item_ids, close_running)
     })
     .await?
     .ok_or("Nothing is waiting for that program any more.")?;
+    run_leftover_request(app, state, request).await
+}
+
+/// Removed programs that still have something on this PC, newest first. The
+/// reports are for showing: a removal starts from its own fresh scan.
+pub async fn scan_removed_programs(
+    app: crate::host::Host,
+) -> Result<Vec<leftovers::LeftoverScanReport>, String> {
+    // shortcut: the 40 newest removals, raise it when people miss older ones
+    const NEWEST: usize = 40;
+    run_blocking("Leftover scan", move || {
+        let inventory = apps::discover_apps();
+        let installed = leftover_guard::Installed::from_inventory(&inventory);
+        if !installed.complete() {
+            return Err("Windows didn't give Cyron its full list of apps. Try again in a moment.".to_string());
+        }
+        let mut removed = app_history::sync_inventory(&app, &inventory);
+        removed.retain(|record| record.removed_at.is_some());
+        removed.sort_by_key(|record| std::cmp::Reverse(record.removed_at));
+        Ok(removed
+            .into_iter()
+            .take(NEWEST)
+            .filter(|record| {
+                let program = leftover_guard::RemovedProgram {
+                    app_id: record.id.clone(),
+                    name: record.name.clone(),
+                    install_location: record.install_location.clone(),
+                    ..Default::default()
+                };
+                installed.still_there(&program, false).is_none()
+            })
+            .map(|record| {
+                leftovers::scan_app_leftovers(
+                    &record.id,
+                    &record.name,
+                    record.publisher.as_deref(),
+                    record.install_location.as_deref(),
+                )
+                .1
+            })
+            .filter(|report| !report.candidates.is_empty())
+            .collect())
+    })
+    .await?
+}
+
+/// Removes startup entries and entries in Windows' list of programs that
+/// point at nothing. `ids` come from [`scan_dead_entries`]: a startup id or an
+/// app id. Each one is looked up and proven broken again.
+pub async fn remove_broken_entries(
+    app: crate::host::Host,
+    state: &AppState,
+    ids: Vec<String>,
+) -> Result<leftover_cleanup::CleanupOutcome, String> {
+    let _write = state.session_writes.begin()?;
+    ensure_cleanup_enabled(state.read_only.load(Ordering::Relaxed))?;
+    let found = scan_dead_entries().await?;
+    let startup = found
+        .startup
+        .into_iter()
+        .map(|entry| (entry.id, "registry_value", format!("{}|{}", entry.registry_key_path, entry.value_name)));
+    let listed =
+        found.registry.into_iter().map(|entry| (entry.app_id, "registry_key", entry.registry_key_path));
+    let items: Vec<_> = startup
+        .chain(listed)
+        .filter(|(id, _, _)| ids.contains(id))
+        .map(|(id, kind, path)| leftover_cleanup::ChosenItem { id, kind: kind.into(), path, seen: None })
+        .collect();
+    if items.is_empty() {
+        return Err("Those entries aren't broken any more.".into());
+    }
+    let request = leftover_cleanup::CleanupRequest {
+        program: leftover_guard::RemovedProgram {
+            app_id: "broken-entries".into(),
+            name: "Broken entries".into(),
+            ..Default::default()
+        },
+        items,
+        broken_entries: true,
+        ..Default::default()
+    };
     run_leftover_request(app, state, request).await
 }
 
@@ -2114,12 +2196,15 @@ async fn run_leftover_request(
             &installed,
             &progress,
         )?;
-        leftover_waiting::remember(&data_dir, &request, &outcome)?;
+        // Broken entries show up by themselves for as long as they exist.
+        if !request.broken_entries {
+            leftover_waiting::remember(&data_dir, &request, &outcome)?;
+        }
         let at = now_secs();
         let log = leftover_log(&outcome, at);
         let _ = cleanup::append_log(&data_dir, &log);
         history::push_history(&emitter, cleanup_history_entry(&log));
-        let entry_gone = outcome.items.iter().any(|item| {
+        let entry_gone = !request.broken_entries && outcome.items.iter().any(|item| {
             item.kind == "registry_key"
                 && item.state == leftover_cleanup::ItemState::Removed
                 && item.path.to_ascii_lowercase().contains(r"\currentversion\uninstall\")

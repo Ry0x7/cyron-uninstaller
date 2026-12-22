@@ -211,7 +211,7 @@ pub fn list_dead_startup() -> Vec<DeadStartupEntry> {
         let Some(target) = startup_target_path(&item.command) else {
             continue;
         };
-        if Path::new(&target).exists() {
+        if Path::new(&target).exists() || crate::leftover_system::on_missing_drive(&target) {
             continue;
         }
         let writable = can_write_key(&key_path);
@@ -283,7 +283,7 @@ pub fn list_dead_registry(warnings: &mut Vec<String>) -> Vec<DeadRegistryEntry> 
         if meta.is_protected || meta.system_component {
             continue;
         }
-        if crate::leftovers::verify_live_broken_status(&meta).is_err() {
+        if crate::leftovers::check_entry_is_broken(&meta.registry_key_path).is_err() {
             continue;
         }
         if !seen.insert(meta.registry_key_path.to_ascii_lowercase()) {

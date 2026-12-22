@@ -71,6 +71,10 @@ pub struct CleanupRequest {
     /// The program's own uninstaller is missing or doesn't work, so its entry
     /// in Windows' list is itself one of the leftovers.
     pub without_uninstaller: bool,
+    /// The items are entries of several programs that point at nothing: only
+    /// startup entries and entries in Windows' list, each proven broken again
+    /// right before it goes. `program` is then only a title.
+    pub broken_entries: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -390,6 +394,10 @@ impl<'a> Run<'a> {
 
     fn remove(&mut self, item: &ChosenItem) -> ItemOutcome {
         let mut outcome = ItemOutcome::new(item);
+        if self.request.broken_entries && !matches!(item.kind.as_str(), "registry_value" | "registry_key") {
+            outcome.block(Reason::Protected, "Only broken entries go this way.".into());
+            return outcome;
+        }
         match item.kind.as_str() {
             "directory" | "file" => self.remove_path(item, &mut outcome),
             "registry_key" => self.remove_key(item, &mut outcome),
@@ -781,6 +789,9 @@ impl<'a> Run<'a> {
     /// The entry in Windows' own list only goes with its program, and other
     /// keys must carry the program's name.
     fn check_key_owner(&self, path: &str) -> Result<(), String> {
+        if self.request.broken_entries {
+            return crate::leftovers::check_entry_is_broken(path);
+        }
         let lower = path.to_ascii_lowercase();
         let program = &self.request.program;
         let ours = if lower.contains(r"\currentversion\uninstall\") {
