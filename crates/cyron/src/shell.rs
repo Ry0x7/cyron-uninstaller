@@ -13,7 +13,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, WindowExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    actions, div, px, App, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
+    actions, div, img, px, App, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
     InteractiveElement, IntoElement, KeyBinding, ParentElement, Render, SharedString,
     StatefulInteractiveElement, Styled, Window,
 };
@@ -514,19 +514,7 @@ impl Workspace {
                     .px_2()
                     .pb_4()
                     .when(self.collapsed, |this| this.justify_center().px_0())
-                    .child(
-                        div()
-                            .size(px(26.))
-                            .rounded(metrics::RADIUS_SM)
-                            .bg(p.accent_fill)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_color(p.on_accent)
-                            .font_weight(FontWeight::BOLD)
-                            .text_size(px(13.))
-                            .child("C"),
-                    )
+                    .child(img(crate::assets::LOGO).size(px(26.)).flex_none())
                     .when(!self.collapsed, |this| {
                         this.child(
                             div()

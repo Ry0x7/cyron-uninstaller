@@ -43,10 +43,18 @@ gpui_kit::assets::icon_assets!(
     ]
 );
 
+/// The Cyron logo, drawn for 26 px and below. `icon.ico` uses the same file for
+/// its small sizes and `logo.svg` for the rest.
+pub const LOGO: &str = "logo.svg";
+const LOGO_SVG: &[u8] = include_bytes!("../../../assets/icons/logo-small.svg");
+
 pub struct CyronAssets;
 
 impl AssetSource for CyronAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if path == LOGO {
+            return Ok(Some(Cow::Borrowed(LOGO_SVG)));
+        }
         match ExtraIcons.load(path)? {
             Some(bytes) => Ok(Some(bytes)),
             None => gpui_kit::assets::Assets.load(path),
