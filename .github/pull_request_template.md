@@ -4,7 +4,7 @@
 
 ## Safety
 
-<!-- Cyron's safety rules are in AGENTS.md and CONTRIBUTING.md. Tick what applies. -->
+<!-- Cyron's safety rules are in CONTRIBUTING.md. Tick what applies. -->
 
 - [ ] Scanning and inventory code stays read-only.
 - [ ] Any destructive action goes through a server-held, single-use confirmation plan.

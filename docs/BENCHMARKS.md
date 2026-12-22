@@ -15,15 +15,15 @@ same-machine measurements.
 - Node: v24.18.0
 - Elevated: no
 - Runs per target/method: 3
-- Command: `node scripts/bench-scan.mjs --path E:\Github\cyron-uninstaller\src --path E:\Github\cyron-uninstaller\node_modules --path C:\Windows\System32 --runs 3 --write E:\Github\cyron-uninstaller\docs\BENCHMARKS.md`
+- Command: `node scripts/bench-scan.mjs --path .\src --path .\node_modules --path C:\Windows\System32 --runs 3 --write .\docs\BENCHMARKS.md`
 
 ## Results
 
 | Target | Method | Runs | Median | Min | Peak working set | Files | Listed size |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | `C:\Windows\System32` | directory | 3 | 0.21s | 0.21s | 8.4 MiB | 20,557 | 12.1 GiB |
-| `E:\Github\cyron-uninstaller\node_modules` | directory | 3 | 0.36s | 0.36s | 11.1 MiB | 17,511 | 163.7 MiB |
-| `E:\Github\cyron-uninstaller\src` | directory | 3 | 0.00s | 0.00s | 5.5 MiB | 72 | 871.2 KiB |
+| `.\node_modules` | directory | 3 | 0.36s | 0.36s | 11.1 MiB | 17,511 | 163.7 MiB |
+| `.\src` | directory | 3 | 0.00s | 0.00s | 5.5 MiB | 72 | 871.2 KiB |
 
 
 ## What is measured

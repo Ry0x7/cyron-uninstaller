@@ -227,7 +227,7 @@ const handlers = {
     console.error(
       "UNVERIFIED: --manual-ui requires an observed desktop session. " +
         "Run the app, exercise Store fallback, persistent history, historical remnant search, and " +
-        "reviewed leftover cleanup, then record the exact evidence in GATES.md. " +
+        "reviewed leftover cleanup, then record the result. " +
         "This script does not fabricate UI evidence.",
     );
     return false;

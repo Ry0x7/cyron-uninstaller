@@ -48,8 +48,7 @@ function getMarkdownFiles(dir) {
 }
 
 // Directories that are intentionally local-only (gitignored). Documentation must
-// never link into them: a clean clone and CI cannot open the target. Verification
-// evidence belongs under docs/evidence/ instead.
+// never link into them: a clean clone and CI cannot open the target.
 const LOCAL_ONLY_ROOTS = [
   ".unlazy",
   ".chryypt",
@@ -120,13 +119,8 @@ const requiredDocs = [
   "README.md",
   "LICENSE",
   "CONTRIBUTING.md",
-  "AGENTS.md",
-  "CLAUDE.md",
   "ROADMAP.md",
-  "HANDOFF.md",
-  "GATES.md",
   "docs/ARCHITECTURE.md",
-  "docs/evidence/README.md",
   "docs/SECURITY.md",
   "docs/USER_GUIDE.md",
   "docs/BENCHMARKS.md",
@@ -134,7 +128,6 @@ const requiredDocs = [
   "docs/BUILD_AND_SIGNING.md",
   "docs/CODE_SIGNING_POLICY.md",
   "docs/DESIGN.md",
-  "docs/archive/PHASE_HISTORY.md",
 ];
 
 for (const req of requiredDocs) {
@@ -223,7 +216,7 @@ for (const filePath of mdFiles) {
       error(
         filePath,
         `Link "${target}" points into gitignored local-only "${localRoot}/". ` +
-          "Readers and CI cannot open it; record the evidence under docs/evidence/ instead."
+          "Readers and CI cannot open it."
       );
       continue;
     }

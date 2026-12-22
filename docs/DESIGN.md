@@ -1,93 +1,59 @@
-# Cyron Design System
+# Design system
 
-Phase 5 replaced the old ink-and-teal dashboard language with a calm utility shell. The 2026-11-27 overhaul moves that shell toward an Apple-style system tool (macOS System Settings / Activity Monitor feel) while staying a native Windows app. Product truth, safety copy and backend behaviour are unchanged.
-
-The [earlier design spec at cb8e919](https://github.com/Ry0x7/cyron-uninstaller/blob/cb8e919/docs/development/DESIGN.md) records the former palette, layout and contrast measurements.
+A calm utility shell modelled on macOS System Settings and Activity Monitor, while staying a native Windows app. The [earlier spec](https://github.com/Ry0x7/cyron-uninstaller/blob/cb8e919/docs/development/DESIGN.md) records the old palette and contrast measurements.
 
 ## Direction
 
-Cyron should feel like a well-made Apple system tool running on Windows: soft neutral background, borderless content cards with hairline shadows, translucent fills for controls, a source-list sidebar, a translucent sticky header, one blue accent and native system type (Segoe UI Variable on Windows, SF Pro where present). The interface disappears into the task.
-
-- **One accent:** `--accent` is the only interactive accent. Semantic success, warning and danger colors are used only for state.
-- **One neutral family:** cool greys in light and dark. No warm/cool mix.
-- **No card grids as page structure.** Use spacing, headings and hairlines first; panels group real work.
-- **No mono labels.** Monospace is reserved for paths, sizes, identifiers and tabular numbers.
-- **Cards, not borders.** Panels are `--surface` cards using `--shadow-card`; controls use `--fill` / `--fill-strong` instead of outlines. Primary buttons use `--accent-fill`.
-- **Translucency only where Apple uses it:** the sticky view header blurs content beneath it, with an opaque fallback. No decorative glass, gradients, neon or glow; no uppercase eyebrows.
-- **Native titlebar.** The OS window frame remains; the app does not fake traffic lights or window controls.
+- **One accent** is the only interactive color. Success, warning and danger colors show state only.
+- **Cool greys** in light and dark.
+- **Structure from spacing, headings and hairlines,** not card grids. Panels group real work.
+- **Cards, not borders.** One primary button per screen.
+- **Monospace only** for paths, sizes, identifiers and tabular numbers.
+- **No** gradients, neon, glow, uppercase eyebrows or sparkle icons.
+- **Native titlebar.** No fake window controls.
 
 ## Navigation
 
-Five primary destinations, always in this order:
-
-1. Overview
-2. Free up space
-3. Apps
-4. Leftovers
-5. Speed
-
-Recently removed, Settings and Support Cyron sit at the bottom of the sidebar. Ctrl+K opens Find a file from anywhere. Related tools live inside their destination:
-
-- **Apps:** installed apps, details, uninstalling one or several, finding an app by its window.
-- **Free up space:** four groups of files that apps can make again. With advanced tools on: disk map, duplicate files and project build files.
-- **Speed:** a check-up, startup apps, live readings, running apps and this PC's hardware.
-- **Recently removed:** put things back or delete them for good, and the activity list.
+Overview, Free up space, Apps, Leftovers and Speed, with Recently removed, Settings and Support Cyron in the sidebar footer. Ctrl+K opens **Find a file** from anywhere. Expert tools, like the disk map and running apps, show when **Show advanced tools** is on.
 
 ## Tokens
 
-Defined in `crates/cyron/src/theme.rs`: `Palette` holds the colors for light and dark, `metrics` the sizes.
+Defined in `crates/cyron/src/theme.rs`: `Palette` holds the colors for light and dark, `metrics` the sizes. A screen adds no colors, radii or sizes of its own.
 
 | Role | Rule |
 |---|---|
-| Type | Segoe UI Variable Display for headings, Segoe UI Variable Text for UI, Cascadia Mono for paths and figures |
-| Page title | 28px / 700 / -0.028em |
-| Section title | 15px / 600 / -0.012em |
-| Body | 13px / 1.5 |
-| Secondary | 12px / 1.5 |
-| Caption | 11.5px / 1.45 |
-| Radius | 5 xs, 7 controls, 9 buttons/inputs, 14 cards/panels, 20 dialogs |
-| Spacing | 4, 8, 12, 16, 20, 24, 32, 48 |
-| Shadow | `--shadow-card` for cards and panels; `--shadow-1` for raised rows and segmented thumbs; `--shadow-2` only for dialogs |
-| Fill | `--fill` for controls, search and segmented tracks; `--fill-strong` for hover/pressed |
-| Motion | 120–190ms `--ease`; no page-load choreography |
-
-Every color, size and radius comes from there. A screen must not introduce its own.
+| Type | Segoe UI Variable for the interface, Cascadia Mono for figures and paths |
+| Body | 14px; secondary 12 to 13px |
+| Radius | 5 tiles, 7 small controls, 9 buttons and rows, 14 cards |
+| Rows | 36px, 52px with a second line |
+| Page | 32px padding, 232px sidebar |
 
 ## Components
 
-Shared pieces live in `crates/cyron/src/ui.rs` and `crates/cyron/src/components.rs`:
+Shared pieces are in `crates/cyron/src/ui.rs` and `components.rs`:
 
-- `page`, `page_header`, `section_title`, `card` lay out a screen.
-- `plain_row`, `check_row`, `icon_tile`, `category_tile`, `safety_label` build lists.
-- `segmented`, `text_link`, `details_disclosure` are the small controls. Buttons, switches and inputs come from `gpui-kit`.
-- `banner`, `result_card`, `empty_state`, `skeleton`, `meter`, `stat`, `scan_ring` show state.
+- `page`, `page_header`, `section_title` and `card` lay out a screen.
+- `plain_row`, `check_row` and `icon_tile` build lists.
+- `segmented` makes the tabs and filters. Buttons, switches and inputs come from `gpui-kit`.
+- `banner`, `empty_state`, `skeleton`, `meter` and `scan_ring` show state.
 - `review_sheet` is the last look before anything is removed.
 
-Rules:
-
-- Use `segmented` for the tabs and filters inside a screen.
-- A destructive action names its exact target and consequence. Existing confirmation plans and safety copy are not shortened away.
-- A panel gets a header only when it has a real title or action. Avoid nested panels.
-- Long names wrap or truncate intentionally, never overflow. Interactive actions never shrink to zero.
-
-## Screenshots and the website
-
-- Screenshots come from the running app with sample data, in light and dark. The landing page stores its pairs as WebP in `landing/assets/ui/` and shows the one that matches the page.
-- The website in `landing/` follows the same direction as the app: neutral surfaces, one blue accent, cards without heavy borders. Motion is progressive: scroll-linked effects (hero tilt, word-by-word manifesto, pinned horizontal tour, scrubbed showcase) and the simulated live monitor stop or flatten under reduced motion, and the page reads fully without JavaScript. The live monitor demo is simulated in the browser and says so; it never reads the visitor's computer.
+A destructive action names its target and consequence. Never shorten safety copy away. Long names truncate, never overflow. **Select several** turns a list's rows into checkboxes, and only what is ticked on screen is acted on.
 
 ## States
 
-Every surface must cover the states it can actually reach: loading, empty, error/stale, disabled, in-progress, success, partial and recovery. Loading skeletons should match the final layout. Errors name the problem and the next action. Empty states explain how to fill the surface. A run that moved some files is **partial**; it is never described as completed or as a clean cancellation.
+Cover every reachable state: loading, empty, error or stale, disabled, in progress, success, partial and recovery. Skeletons match the final layout. Errors name the problem and next step. A run that moved some files is **partial**, never complete or cleanly cancelled.
 
 ## Accessibility
 
-- Visible `:focus-visible` ring on every control.
-- Dialog and drawer focus trap, Escape to close, focus returned to the trigger.
-- Minimum 32px control height; sidebar rows 36px.
-- Body and placeholder text meet 4.5:1; large text 3:1.
-- `prefers-reduced-motion` removes spatial movement.
-- Icon-only controls have an accessible label.
+- Visible focus on every control; dialogs trap focus, close on Escape and return it.
+- Contrast 4.5:1 for body and placeholder text, 3:1 for large text.
+- Icon-only controls have labels. Checkboxes name the thing they pick.
+
+## Screenshots and website
+
+Screenshots come from the running app with sample data. The website's pairs are stored as WebP in `landing/assets/ui/`. The site in `landing/` follows the same style. Its motion stops under reduced motion, it reads fully without JavaScript, and its live monitor is a labelled simulation that never reads the visitor's computer.
 
 ## Verification
 
-Native screenshots at 1320×860 and 1000×680, plus keyboard traversal and a layout probe for horizontal overflow. A build is not visual evidence.
+Native screenshots at 1320×860 and 1000×680, keyboard traversal and an overflow check. A successful build is not visual evidence.

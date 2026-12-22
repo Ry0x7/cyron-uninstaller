@@ -4,10 +4,6 @@ target/
 .env.*
 !.env.example
 
-# Internal agent runtime data (sessions, checkpoints) never belongs in the repo.
-.chryypt/
-.unlazy/
-
 # Local updater signing key (never commit)
 /.tauri/
 
