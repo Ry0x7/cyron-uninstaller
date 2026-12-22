@@ -155,10 +155,9 @@ impl SettingsView {
             move |view, result, cx| {
                 // On success this never returns, because the new version takes over.
                 let result = result.and_then(|ready| commands::install_update(&runtime::core(cx).state, &ready));
-                if let Err(reason) = result {
-                    view.error = Some(("Cyron didn't update".into(), reason.into()));
-                    view.updating = Updating::Ready(again);
-                }
+                let Err(reason) = result;
+                view.error = Some(("Cyron didn't update".into(), reason.into()));
+                view.updating = Updating::Ready(again);
             },
         );
         cx.spawn(async move |this, cx| loop {
