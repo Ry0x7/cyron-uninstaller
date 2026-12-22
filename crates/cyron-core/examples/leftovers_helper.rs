@@ -3,7 +3,8 @@
 //! `leftovers_helper --leftovers-helper <file> <sha256> <nonce>` is the
 //! helper. `leftovers_helper remove <folder> <name> <data dir>` plays the
 //! window: it removes the folder of a program that isn't installed any more
-//! and prints the outcome as JSON, asking Windows for permission when needed.
+//! and puts it back, asking Windows for permission when needed, and prints
+//! what happened as JSON.
 
 use cyron_core::leftover_cleanup::{ChosenItem, CleanupRequest};
 use cyron_core::leftover_guard::{Installed, RemovedProgram};
@@ -43,6 +44,11 @@ fn main() {
                 &|_| {},
             );
             println!("OUTCOME {}", serde_json::to_string(&outcome).expect("json"));
+            println!("GONE {}", !Path::new(&args[2]).exists());
+            for run_id in outcome.iter().flat_map(|outcome| &outcome.run_ids) {
+                let report = leftover_helper::put_back(run_id, data_dir).map_err(String::from);
+                println!("PUTBACK {}", serde_json::to_string(&report).expect("json"));
+            }
         }
         _ => std::process::exit(2),
     }
