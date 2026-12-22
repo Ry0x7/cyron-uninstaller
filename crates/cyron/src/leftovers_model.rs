@@ -26,7 +26,12 @@ pub fn item_title(kind: &str, path: &str, label: Option<&str>) -> String {
         "registry_value" => format!("Starts with Windows: {}", label.unwrap_or(last)),
         "service" => format!("Background service: {}", label.unwrap_or(last)),
         "scheduled_task" => format!("Scheduled task: {last}"),
-        _ => format!("Folder: {last}"),
+        _ if path.to_ascii_lowercase().contains(r"\appdata\")
+            || path.to_ascii_lowercase().contains(r"\programdata\") =>
+        {
+            format!("Its saved data: {last}")
+        }
+        _ => format!("Program folder: {last}"),
     }
 }
 
@@ -134,9 +139,9 @@ pub fn result_copy(outcome: &CleanupOutcome) -> ResultCopy {
     }
 }
 
-/// "3 things · 120 MB", or without the size when there is none to show.
+/// "120 MB", or "3 things" when there is no size to show.
 pub fn summary(count: usize, bytes: u64) -> String {
-    if bytes > 0 { format!("{} · {}", things(count), format::bytes(bytes)) } else { things(count) }
+    if bytes > 0 { format::bytes(bytes) } else { things(count) }
 }
 
 #[cfg(test)]
@@ -196,7 +201,8 @@ mod tests {
 
     #[test]
     fn titles_are_what_people_would_call_it() {
-        assert_eq!(item_title("directory", r"C:\Program Files\Acme", None), "Folder: Acme");
+        assert_eq!(item_title("directory", r"C:\Program Files\Acme", None), "Program folder: Acme");
+        assert_eq!(item_title("directory", r"C:\Users\a\AppData\Local\Acme", None), "Its saved data: Acme");
         assert_eq!(item_title("registry_value", r"HKCU\Run|acme", None), "Starts with Windows: acme");
         assert_eq!(
             item_title("registry_key", r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Acme", None),
