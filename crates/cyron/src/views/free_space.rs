@@ -32,7 +32,7 @@ use crate::format;
 use crate::free_space_model::{self as model, CleanItem, RunFacts, RunTone, Selection};
 use crate::plain_copy;
 use crate::review_sheet::{self, ReviewItem};
-use crate::runtime::{self, core};
+use crate::runtime::{self, core, Preferences};
 use crate::safety::SafetyLevel;
 use crate::theme::{metrics, PaletteExt, Tone};
 use crate::ui;
@@ -943,6 +943,7 @@ impl Render for FreeSpaceView {
                         )
                     })
                     .when(self.scanned_at.is_some(), |this| this.child(details))
+                    .when(cx.global::<Preferences>().show_advanced, |this| this.child(tools(cx)))
                     .child(
                         div()
                             .text_size(px(12.))
@@ -951,6 +952,49 @@ impl Render for FreeSpaceView {
                     ),
             )
     }
+}
+
+/// The deeper tools, one level down for people who asked for them.
+fn tools(cx: &App) -> AnyElement {
+    let p = *cx.palette();
+    let row = |id: &'static str, icon, title: &'static str, note: &'static str| {
+        components::plain_row(
+            id,
+            Some(ui::icon(icon, p.text_muted).into_any_element()),
+            title,
+            Some(note.into()),
+            None,
+            true,
+            cx,
+        )
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(ui::section_title("More ways to find space", cx))
+        .child(
+            ui::card(cx)
+                .p_2()
+                .child(
+                    row("tool-map", IconName::ChartPie, "Disk map", "See what takes up the most room.")
+                        .on_click(|_, w, cx| w.dispatch_action(Box::new(crate::shell::OpenDiskMap), cx)),
+                )
+                .child(
+                    row("tool-copies", IconName::Copy, "Duplicate files", "Find files you have more than once.")
+                        .on_click(|_, w, cx| w.dispatch_action(Box::new(crate::shell::OpenDuplicates), cx)),
+                )
+                .child(
+                    row(
+                        "tool-projects",
+                        IconName::CodeXml,
+                        "Coding projects",
+                        "Build files and downloads that projects can make again.",
+                    )
+                    .on_click(|_, w, cx| w.dispatch_action(Box::new(crate::shell::OpenProjects), cx)),
+                ),
+        )
+        .into_any_element()
 }
 
 /* ------------------------------------------------------------ group sheet */

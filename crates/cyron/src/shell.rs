@@ -22,8 +22,18 @@ use crate::runtime::{AppEvent, Preferences};
 use crate::theme::{metrics, PaletteExt};
 use crate::views::{
     apps::AppsView, overview::OverviewView, performance::{OpenStorage, PerformanceView},
-    find_file::FindFile, free_space::FreeSpaceView, placeholder::PlaceholderView, settings::SettingsView,
+    find_file::FindFile, free_space::FreeSpaceView, placeholder::PlaceholderView, removed::RemovedView, settings::SettingsView,
+    storage::{disk_map::DiskMapView, duplicates::DuplicatesView, projects::ProjectsView}, target_dialog::{self, Job},
 };
+
+/// A deeper storage tool, shown in place of Free up space until it's closed.
+/// Each opens fresh: what it found last time may no longer be true.
+#[derive(Clone)]
+enum StorageTool {
+    DiskMap(Entity<DiskMapView>),
+    Duplicates(Entity<DuplicatesView>),
+    Projects(Entity<ProjectsView>),
+}
 
 actions!(
     cyron,
@@ -36,6 +46,10 @@ actions!(
         GoHistory,
         GoSettings,
         OpenFindFile,
+        OpenDiskMap,
+        OpenDuplicates,
+        OpenProjects,
+        CloseStorageTool,
         ToggleSidebar
     ]
 );
@@ -120,8 +134,9 @@ pub struct Workspace {
     performance: Option<Entity<PerformanceView>>,
     settings: Option<Entity<SettingsView>>,
     storage: Option<Entity<FreeSpaceView>>,
+    storage_tool: Option<StorageTool>,
     leftovers: Option<Entity<PlaceholderView>>,
-    history: Option<Entity<PlaceholderView>>,
+    history: Option<Entity<RemovedView>>,
 }
 
 impl Workspace {
@@ -153,6 +168,7 @@ impl Workspace {
             performance: None,
             settings: None,
             storage: None,
+            storage_tool: None,
             leftovers: None,
             history: None,
         };
@@ -191,6 +207,15 @@ impl Workspace {
                         if let Some(storage) = workspace.storage.clone() {
                             storage.update(cx, |storage, cx| storage.on_host_event(&event, cx));
                         }
+                        match &workspace.storage_tool {
+                            Some(StorageTool::DiskMap(map)) => {
+                                map.update(cx, |map, cx| map.on_host_event(&event, cx))
+                            }
+                            Some(StorageTool::Duplicates(view)) => {
+                                view.update(cx, |view, cx| view.on_host_event(&event, cx))
+                            }
+                            _ => {}
+                        }
                     }
                 });
                 if alive.is_err() {
@@ -201,7 +226,22 @@ impl Workspace {
         .detach();
     }
 
+    /// Opens what a shortcut or Explorer's right-click menu asked for.
     fn open_route(&mut self, route: StartupRoute, window: &mut Window, cx: &mut Context<Self>) {
+        if let (Some(action), Some(path)) = (route.action.as_deref(), route.path.clone()) {
+            let job = match action {
+                "force-delete" => Some(Job::Delete),
+                "find-locks" => Some(Job::WhoUses),
+                "kill-process" => Some(Job::CloseProgram),
+                _ => None,
+            };
+            if let Some(job) = job {
+                self.navigate(Destination::Home, window, cx);
+                // The first frame has to exist before a dialog can sit on it.
+                window.defer(cx, move |window, cx| target_dialog::open(job, path, window, cx));
+                return;
+            }
+        }
         match route.view.as_str() {
             "uninstaller" | "applications" => {
                 self.navigate(Destination::Applications, window, cx);
@@ -211,11 +251,13 @@ impl Workspace {
             }
             "performance" => self.navigate(Destination::Performance, window, cx),
             "settings" => self.navigate(Destination::Settings, window, cx),
-            // The disk map and duplicate finder are advanced tools that live
-            // on Free up space; a shortcut straight to them still lands there.
-            "analyzer" | "storage" | "cleaner" | "duplicates" => {
-                self.navigate(Destination::Storage, window, cx)
+            "analyzer" if route.subview.as_deref() == Some("duplicates") => {
+                self.open_duplicates(route.path, window, cx)
             }
+            "analyzer" if route.subview.as_deref() == Some("storage") => self.open_projects(window, cx),
+            "analyzer" => self.open_disk_map(route.path, window, cx),
+            "duplicates" => self.open_duplicates(route.path, window, cx),
+            "storage" | "cleaner" => self.navigate(Destination::Storage, window, cx),
             "search" => FindFile::open(window, cx),
             "leftovers" | "health" => self.navigate(Destination::Leftovers, window, cx),
             "history" | "recovery" | "activity" => self.navigate(Destination::History, window, cx),
@@ -228,8 +270,36 @@ impl Workspace {
         }
     }
 
+    fn open_disk_map(&mut self, path: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.navigate(Destination::Storage, window, cx);
+        self.storage_tool = Some(StorageTool::DiskMap(cx.new(|cx| {
+            let mut view = DiskMapView::new(cx);
+            if let Some(path) = path {
+                view.scan(path, cx);
+            }
+            view
+        })));
+    }
+
+    fn open_duplicates(&mut self, path: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.navigate(Destination::Storage, window, cx);
+        self.storage_tool = Some(StorageTool::Duplicates(cx.new(|cx| {
+            let mut view = DuplicatesView::new(cx);
+            if let Some(path) = path {
+                view.scan(path, cx);
+            }
+            view
+        })));
+    }
+
+    fn open_projects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.navigate(Destination::Storage, window, cx);
+        self.storage_tool = Some(StorageTool::Projects(cx.new(ProjectsView::new)));
+    }
+
     pub fn navigate(&mut self, to: Destination, window: &mut Window, cx: &mut Context<Self>) {
         self.active = to;
+        self.storage_tool = None;
         match to {
             Destination::Home => {
                 if self.overview.is_none() {
@@ -270,7 +340,7 @@ impl Workspace {
                 // A clean may have added a batch since the last visit.
                 match self.history.clone() {
                     Some(history) => history.update(cx, |view, cx| view.reload(cx)),
-                    None => self.history = Some(cx.new(PlaceholderView::history)),
+                    None => self.history = Some(cx.new(RemovedView::new)),
                 }
             }
         }
@@ -526,7 +596,12 @@ impl Render for Workspace {
             Destination::Applications => self.apps.clone().map(|v| v.into_any_element()),
             Destination::Performance => self.performance.clone().map(|v| v.into_any_element()),
             Destination::Settings => self.settings.clone().map(|v| v.into_any_element()),
-            Destination::Storage => self.storage.clone().map(|v| v.into_any_element()),
+            Destination::Storage => match self.storage_tool.clone() {
+                Some(StorageTool::DiskMap(view)) => Some(view.into_any_element()),
+                Some(StorageTool::Duplicates(view)) => Some(view.into_any_element()),
+                Some(StorageTool::Projects(view)) => Some(view.into_any_element()),
+                None => self.storage.clone().map(|v| v.into_any_element()),
+            },
             Destination::Leftovers => self.leftovers.clone().map(|v| v.into_any_element()),
             Destination::History => self.history.clone().map(|v| v.into_any_element()),
         };
@@ -543,6 +618,12 @@ impl Render for Workspace {
                 this.navigate(Destination::Leftovers, w, cx)
             }))
             .on_action(cx.listener(|_, _: &OpenFindFile, w, cx| FindFile::open(w, cx)))
+            .on_action(cx.listener(|this, _: &OpenDiskMap, w, cx| this.open_disk_map(None, w, cx)))
+            .on_action(cx.listener(|this, _: &OpenDuplicates, w, cx| this.open_duplicates(None, w, cx)))
+            .on_action(cx.listener(|this, _: &OpenProjects, w, cx| this.open_projects(w, cx)))
+            .on_action(cx.listener(|this, _: &CloseStorageTool, w, cx| {
+                this.navigate(Destination::Storage, w, cx)
+            }))
             .on_action(cx.listener(|this, _: &GoPerformance, w, cx| {
                 this.navigate(Destination::Performance, w, cx)
             }))

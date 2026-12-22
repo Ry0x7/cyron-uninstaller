@@ -5,6 +5,7 @@
 //! gets the typed result back on the UI thread. The safety model does not
 //! move: plans, confirmations and read-only mode still live in `AppState`.
 
+use cyron_core::commands;
 use cyron_core::explorer::StartupRoute;
 use cyron_core::host::{Host, HostEvent};
 use cyron_core::AppState;
@@ -78,6 +79,25 @@ pub fn run<V, T, F>(
     .detach();
 }
 
+/// Lets one action the user just confirmed through, then puts cleaning back
+/// the way it was. For actions that remove nothing, like putting settings
+/// entries back; removals ask for "Allow cleaning" themselves.
+pub struct AllowOnce(Arc<Core>, bool);
+
+impl AllowOnce {
+    pub fn new(core: &Arc<Core>) -> Self {
+        let was_off = commands::get_cleanup_mode(&core.state);
+        commands::set_cleanup_mode(&core.state, false);
+        Self(core.clone(), was_off)
+    }
+}
+
+impl Drop for AllowOnce {
+    fn drop(&mut self) {
+        commands::set_cleanup_mode(&self.0.state, self.1);
+    }
+}
+
 /* ------------------------------------------------------------ preferences */
 
 /// Window-only preferences. The former build kept these in WebView
@@ -90,6 +110,12 @@ pub struct Preferences {
     /// Settings > Safety > Show advanced tools. Off by default: expert tools
     /// (disk map, processes, hardware, activity log) stay one level down.
     pub show_advanced: bool,
+    /// Leave hidden and system files out of the disk tools.
+    pub skip_hidden: bool,
+    /// Folders the disk tools never look in.
+    pub excluded: Vec<String>,
+    /// Extra folders to look for coding projects in.
+    pub project_folders: Vec<String>,
 }
 
 impl Global for Preferences {}

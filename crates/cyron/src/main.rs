@@ -3,6 +3,7 @@
 
 mod apps_model;
 mod speed_model;
+mod storage_model;
 mod assets;
 mod category;
 mod components;

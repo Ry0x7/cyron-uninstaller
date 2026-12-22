@@ -1,25 +1,109 @@
 //! Settings: Appearance, Safety and About, in the redesign's three groups.
 //!
-//! Only what the native window can do today is here. Restarting as
-//! administrator, the Explorer menu and updates return with their own ports.
+//! The native app has no updater, so updates open the download page.
 
 use cyron_core::commands;
+use cyron_core::explorer::ExplorerIntegrationStatus;
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::switch::Switch;
+use gpui_kit::component::{Sizable, WindowExt};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    div, px, AnyElement, App, Context, FontWeight, IntoElement,
-    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window,
+    div, px, AnyElement, App, Context, FontWeight, IntoElement, ParentElement, PathPromptOptions,
+    Render, SharedString, StatefulInteractiveElement, Styled, Window,
 };
 
 use crate::components;
-use crate::runtime::{core, Preferences};
-use crate::theme::{self, metrics, PaletteExt, ThemePreference};
+use crate::runtime::{self, core, Preferences};
+use crate::theme::{self, metrics, PaletteExt, ThemePreference, Tone};
 use crate::ui;
 
-pub struct SettingsView;
+pub struct SettingsView {
+    explorer: Option<ExplorerIntegrationStatus>,
+    error: Option<(SharedString, SharedString)>,
+}
 
 impl SettingsView {
-    pub fn new(_window: &mut Window, _cx: &mut Context<Self>) -> Self {
-        Self
+    pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut view = Self { explorer: None, error: None };
+        view.read_explorer(cx);
+        view
+    }
+
+    fn read_explorer(&mut self, cx: &mut Context<Self>) {
+        runtime::run(cx, async { commands::get_explorer_integration_status() }, |view, result, _| {
+            view.explorer = result.ok();
+        });
+    }
+
+    /// Also repairs: Windows' entries are written again for this copy of Cyron.
+    fn set_explorer(&mut self, standard: bool, advanced: bool, cx: &mut Context<Self>) {
+        self.error = None;
+        let core = core(cx);
+        runtime::run(
+            cx,
+            async move { commands::set_explorer_integration(&core.state, standard, advanced) },
+            |view, result, cx| {
+                if let Err(reason) = result {
+                    view.error = Some(("The right-click menu didn't change".into(), reason.into()));
+                }
+                view.read_explorer(cx);
+            },
+        );
+    }
+
+    fn ask_restart(&mut self, admin: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.entity();
+        window.open_alert_dialog(cx, move |dialog, _, _| {
+            let view = view.clone();
+            dialog
+                .confirm()
+                .title(if admin { "Restart as administrator?" } else { "Restart without administrator?" })
+                .description(if admin {
+                    "Cyron closes and opens again. Windows asks for your permission."
+                } else {
+                    "Cyron closes and opens again."
+                })
+                .ok_text("Restart")
+                .on_ok(move |_, _, cx| {
+                    view.update(cx, |view, cx| view.restart(admin, cx));
+                    true
+                })
+        });
+    }
+
+    fn restart(&mut self, admin: bool, cx: &mut Context<Self>) {
+        // Windows shows its permission prompt over the window in front: this one.
+        let owner =
+            unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() } as isize;
+        // On success this never returns, because the new copy takes over.
+        if let Err(reason) = commands::restart_with_administrator_mode(owner, &core(cx).state, admin) {
+            self.error = Some(("Cyron didn't restart".into(), reason.into()));
+        }
+        cx.notify();
+    }
+
+    fn add_excluded(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: true,
+            prompt: Some("Leave out".into()),
+        });
+        cx.spawn_in(window, async move |_, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else { return };
+            let _ = cx.update(|window, cx| {
+                update_preferences(window, cx, |prefs| {
+                    for path in paths {
+                        let path = path.to_string_lossy().into_owned();
+                        if !prefs.excluded.iter().any(|one| one.eq_ignore_ascii_case(&path)) {
+                            prefs.excluded.push(path);
+                        }
+                    }
+                })
+            });
+        })
+        .detach();
     }
 }
 
@@ -152,16 +236,128 @@ impl Render for SettingsView {
                 } else {
                     "Off. Some parts of Windows can only be checked as administrator."
                 },
-                ui::muted(if admin { "On" } else { "Off" }, cx).into_any_element(),
+                Button::new("restart-admin")
+                    .label(if admin { "Turn off" } else { "Turn on" })
+                    .small()
+                    .on_click(cx.listener(move |view, _, window, cx| view.ask_restart(!admin, window, cx)))
+                    .into_any_element(),
                 cx,
             ),
         ];
+
+        let (standard, expert, repair) = self.explorer.as_ref().map_or((false, false, false), |now| {
+            (now.standard_actions_registered, now.advanced_actions_registered, now.needs_repair)
+        });
+        let mut explorer = vec![setting_row(
+            "Right-click menu",
+            "Adds Cyron to the menu when you right-click a folder, drive or app.",
+            Switch::new("explorer-standard")
+                .checked(standard)
+                .accessibility_label("Right-click menu")
+                .on_click(cx.listener(move |view, on: &bool, _, cx| view.set_explorer(*on, expert, cx)))
+                .into_any_element(),
+            cx,
+        )];
+        if prefs.show_advanced || expert {
+            explorer.push(setting_row(
+                "Advanced right-click actions",
+                "Force delete, see what is using a file, and close an app. Each one asks first.",
+                Switch::new("explorer-advanced")
+                    .checked(expert)
+                    .accessibility_label("Advanced right-click actions")
+                    .on_click(cx.listener(move |view, on: &bool, _, cx| view.set_explorer(standard, *on, cx)))
+                    .into_any_element(),
+                cx,
+            ));
+        }
+        if repair {
+            explorer.push(setting_row(
+                "The menu opens an older Cyron",
+                "Fix it so it opens this one.",
+                Button::new("explorer-repair")
+                    .label("Fix")
+                    .small()
+                    .on_click(cx.listener(move |view, _, _, cx| view.set_explorer(standard, expert, cx)))
+                    .into_any_element(),
+                cx,
+            ));
+        }
+
+        let mut looking = vec![
+            setting_row(
+                "Include hidden files",
+                "Hidden folders often hold the most. Used by the disk map and the duplicate finder.",
+                Switch::new("include-hidden")
+                    .checked(!prefs.skip_hidden)
+                    .accessibility_label("Include hidden files")
+                    .on_click(|on, window, cx| {
+                        let on = *on;
+                        update_preferences(window, cx, |prefs| prefs.skip_hidden = !on);
+                    })
+                    .into_any_element(),
+                cx,
+            ),
+            setting_row(
+                "Folders to leave out",
+                if prefs.excluded.is_empty() {
+                    "Cyron looks everywhere you point it."
+                } else {
+                    "The disk map and the duplicate finder skip these."
+                },
+                Button::new("excluded-add")
+                    .label("Add a folder")
+                    .small()
+                    .on_click(cx.listener(|view, _, window, cx| view.add_excluded(window, cx)))
+                    .into_any_element(),
+                cx,
+            ),
+        ];
+        looking.extend(prefs.excluded.iter().map(|path| {
+            let gone = path.clone();
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .py_1()
+                .child(ui::truncate(path.clone()).flex_1().text_size(px(13.)).text_color(cx.palette().text))
+                .child(
+                    Button::new(SharedString::from(format!("excluded-{path}")))
+                        .label("Remove")
+                        .ghost()
+                        .small()
+                        .on_click(move |_, window, cx| {
+                            let gone = gone.clone();
+                            update_preferences(window, cx, |prefs| prefs.excluded.retain(|one| *one != gone));
+                        }),
+                )
+                .into_any_element()
+        }));
 
         let about = vec![
             setting_row(
                 "Cyron",
                 format!("Version {}", env!("CARGO_PKG_VERSION")),
                 div().into_any_element(),
+                cx,
+            ),
+            setting_row(
+                "Updates",
+                "Opens the download page in your browser. Cyron never goes online by itself.",
+                components::text_link("settings-updates", "Get the newest version", None, cx)
+                    .on_click(|_, _, _| {
+                        let _ = commands::open_performance_settings("releases".into());
+                    })
+                    .into_any_element(),
+                cx,
+            ),
+            setting_row(
+                "Source code",
+                "Cyron's project page on GitHub.",
+                components::text_link("settings-repository", "GitHub", None, cx)
+                    .on_click(|_, _, _| {
+                        let _ = commands::open_performance_settings("repository".into());
+                    })
+                    .into_any_element(),
                 cx,
             ),
             setting_row(
@@ -183,8 +379,13 @@ impl Render for SettingsView {
                         None,
                         cx,
                     ))
+                    .when_some(self.error.clone(), |this, (title, body)| {
+                        this.child(ui::banner(Tone::Danger, title, body, cx))
+                    })
                     .child(group("Appearance", appearance, cx))
                     .child(group("Safety", safety, cx))
+                    .child(group("File Explorer", explorer, cx))
+                    .when(prefs.show_advanced, |this| this.child(group("Where Cyron looks", looking, cx)))
                     .child(group("About", about, cx)),
             )
     }

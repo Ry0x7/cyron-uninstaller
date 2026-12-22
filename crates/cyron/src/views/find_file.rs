@@ -1,18 +1,19 @@
 //! Find a file: the file index search, opened with Ctrl+K from any screen.
 //!
 //! Search left the sidebar in the redesign. This dialog asks the same
-//! read-only index the former Search page used. It only lists; it never
-//! opens, moves or deletes anything.
+//! read-only index the former Search page used. It finds, opens and lists;
+//! it never moves or deletes anything.
 
 use cyron_core::commands;
 use cyron_core::searchindex::{SearchIndexPage, SearchIndexStatus, SearchQueryOptions};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
 use gpui_kit::component::{Icon, Sizable, WindowExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    div, px, App, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement,
+    div, px, App, AppContext, ClipboardItem, Context, Entity, FontWeight, InteractiveElement, IntoElement,
     ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
 };
 
@@ -24,6 +25,19 @@ use crate::ui;
 /// Results shown at once. The dialog is for finding a file, not browsing.
 const LIMIT: u32 = 50;
 
+const KINDS: [(&str, &str); 6] = [
+    ("all", "Everything"),
+    ("folders", "Folders"),
+    ("image", "Pictures"),
+    ("document", "Documents"),
+    ("audio", "Music"),
+    ("video", "Videos"),
+];
+
+/// Sort key, whether biggest or newest comes first, label.
+const ORDERS: [(&str, bool, &str); 3] =
+    [("name", false, "Name"), ("size", true, "Biggest"), ("modified", true, "Newest")];
+
 pub struct FindFile {
     input: Entity<InputState>,
     status: SearchIndexStatus,
@@ -32,6 +46,10 @@ pub struct FindFile {
     /// newer one.
     generation: u64,
     building: bool,
+    kind: usize,
+    order: usize,
+    /// How opening or saving went, when there is something to say.
+    note: Option<Result<String, String>>,
     _subscription: Subscription,
 }
 
@@ -50,6 +68,9 @@ impl FindFile {
             results: None,
             generation: 0,
             building: false,
+            kind: 0,
+            order: 0,
+            note: None,
             _subscription: subscription,
         }
     }
@@ -73,19 +94,15 @@ impl FindFile {
     fn search(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;
         let generation = self.generation;
-        let query = self.input.read(cx).value().trim().to_string();
+        self.note = None;
+        let options = self.options(cx);
         let core = core(cx);
         self.status = commands::search_index_status(&core.state);
-        if query.is_empty() || !self.status.ready {
+        if options.query.is_empty() || !self.status.ready {
             self.results = None;
             cx.notify();
             return;
         }
-        let options = SearchQueryOptions {
-            query,
-            limit: LIMIT,
-            ..SearchQueryOptions::default()
-        };
         run(
             cx,
             async move { commands::query_search_index(&core.state, options).await },
@@ -95,6 +112,73 @@ impl FindFile {
                 }
             },
         );
+    }
+
+    fn options(&self, cx: &App) -> SearchQueryOptions {
+        let (sort, descending, _) = ORDERS[self.order];
+        SearchQueryOptions {
+            query: self.input.read(cx).value().trim().to_string(),
+            filter: KINDS[self.kind].0.into(),
+            sort: sort.into(),
+            descending,
+            limit: LIMIT,
+            ..SearchQueryOptions::default()
+        }
+    }
+
+    /// Opens the file the way Explorer would, or shows it there.
+    fn open_item(&mut self, path: &str, show: bool, cx: &mut Context<Self>) {
+        let done = if show {
+            commands::reveal_path(path.to_string())
+        } else {
+            cx.open_with_system(std::path::Path::new(path));
+            Ok(())
+        };
+        self.note = done.err().map(Err);
+        cx.notify();
+    }
+
+    /// Saves every match, not only the ones on screen, as a list.
+    fn save_list(&mut self, cx: &mut Context<Self>) {
+        let options = self.options(cx);
+        let home = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from).unwrap_or_default();
+        let picked = cx.prompt_for_new_path(&home, Some("Cyron file list.csv"));
+        let core = core(cx);
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(path))) = picked.await else { return };
+            let kind = if path.extension().is_some_and(|end| end.eq_ignore_ascii_case("txt")) { "txt" } else { "csv" };
+            let to = path.to_string_lossy().into_owned();
+            let saved = cx
+                .background_executor()
+                .spawn(async move { commands::export_search_results(&core.state, options, kind.into(), to, None).await })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                view.note = Some(saved.map(|_| format!("Saved to {}.", path.display())));
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn choices(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity();
+        let kinds: Vec<SharedString> = KINDS.iter().map(|(_, label)| (*label).into()).collect();
+        let orders: Vec<SharedString> = ORDERS.iter().map(|(_, _, label)| (*label).into()).collect();
+        let pick = |set: fn(&mut Self, usize)| {
+            let view = view.clone();
+            move |index: usize, _: &mut Window, cx: &mut App| {
+                view.update(cx, |view, cx| {
+                    set(view, index);
+                    view.search(cx);
+                })
+            }
+        };
+        div()
+            .flex()
+            .flex_wrap()
+            .gap_2()
+            .child(ui::segmented("find-kind", &kinds, self.kind, pick(|view, index| view.kind = index), cx))
+            .child(ui::segmented("find-order", &orders, self.order, pick(|view, index| view.order = index), cx))
     }
 
     fn build_index(&mut self, cx: &mut Context<Self>) {
@@ -187,6 +271,7 @@ impl FindFile {
                 .flex()
                 .flex_col()
                 .children(page.items.iter().enumerate().map(|(index, item)| {
+                    let (open, path, view) = (item.full_path.clone(), item.full_path.clone(), cx.entity());
                     div()
                         .id(("find-row", index))
                         .h(metrics::ROW_TALL)
@@ -230,6 +315,21 @@ impl FindFile {
                                     .child(format::bytes(item.size)),
                             )
                         })
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |view, _, _, cx| view.open_item(&open, false, cx)))
+                        .context_menu(move |menu, _, _| {
+                            let (open, show, copy) = (path.clone(), path.clone(), path.clone());
+                            let (first, second) = (view.clone(), view.clone());
+                            menu.item(PopupMenuItem::new("Open").on_click(move |_, _, cx| {
+                                first.update(cx, |view, cx| view.open_item(&open, false, cx))
+                            }))
+                            .item(PopupMenuItem::new("Show in File Explorer").on_click(move |_, _, cx| {
+                                second.update(cx, |view, cx| view.open_item(&show, true, cx))
+                            }))
+                            .item(PopupMenuItem::new("Copy its location").on_click(move |_, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))
+                            }))
+                        })
                 }))
                 .when(page.has_more || page.truncated, |this| {
                     this.child(
@@ -259,7 +359,25 @@ impl Render for FindFile {
             )
             .map(|this| {
                 if ready {
-                    this.child(self.results(cx))
+                    let found = matches!(&self.results, Some(Ok(page)) if !page.items.is_empty());
+                    this.child(self.choices(cx)).child(self.results(cx)).when(found, |this| {
+                        this.child(
+                            div().flex().items_center().justify_between().gap_3().child(
+                                match &self.note {
+                                    Some(Ok(text)) => ui::muted(text.clone(), cx),
+                                    Some(Err(reason)) => ui::inline_error(reason.clone(), cx),
+                                    None => ui::muted("Click to open. Right-click for more.", cx),
+                                }
+                                .min_w_0(),
+                            )
+                            .child(
+                                Button::new("find-save")
+                                    .label("Save as a list")
+                                    .small()
+                                    .on_click(cx.listener(|view, _, _, cx| view.save_list(cx))),
+                            ),
+                        )
+                    })
                 } else {
                     this.child(self.not_ready(cx))
                 }

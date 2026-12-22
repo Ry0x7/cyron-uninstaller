@@ -2581,11 +2581,13 @@ pub fn stop_trace(session: &TraceSession) -> Result<PathBuf, String> {
 /// They are constants, so the frontend can never pass a URL of its own.
 pub const SUPPORT_URL: &str = "https://ko-fi.com/ry0x7";
 pub const REPOSITORY_URL: &str = "https://github.com/Ry0x7/cyron-uninstaller";
+pub const RELEASES_URL: &str = "https://github.com/Ry0x7/cyron-uninstaller/releases/latest";
 
 pub fn open_supported_tool(page: &str) -> Result<(), String> {
     let (binary, argument) = match page {
         "support" => ("explorer.exe", Some(SUPPORT_URL)),
         "repository" => ("explorer.exe", Some(REPOSITORY_URL)),
+        "releases" => ("explorer.exe", Some(RELEASES_URL)),
         "startup-apps" => ("explorer.exe", Some("ms-settings:startupapps")),
         "storage" => ("explorer.exe", Some("ms-settings:storagesense")),
         "task-manager" => ("System32\\taskmgr.exe", None),
