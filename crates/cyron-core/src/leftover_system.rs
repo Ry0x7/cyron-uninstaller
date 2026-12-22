@@ -384,10 +384,10 @@ pub fn task_exists(path: &str) -> bool {
     let Ok(root) = scheduler.folder("\\") else { return true };
     const NOT_FOUND: i32 = 0x8007_0002_u32 as i32;
     const NO_FOLDER: i32 = 0x8007_0003_u32 as i32;
-    match unsafe { root.GetTask(&windows::core::BSTR::from(path)) } {
-        Ok(_) => true,
-        Err(error) => !matches!(error.code().0, NOT_FOUND | NO_FOLDER),
-    }
+    // Let go of the task here: as part of the last expression it would outlive
+    // `scheduler`, and be released after COM has shut down.
+    let found = unsafe { root.GetTask(&windows::core::BSTR::from(path)) }.map(|_| ());
+    found.map_or_else(|error| !matches!(error.code().0, NOT_FOUND | NO_FOLDER), |()| true)
 }
 
 /// Reads a task after checking again that it belongs to the program.
