@@ -12,10 +12,16 @@ public class W {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out R r);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref P p);
+  [DllImport("user32.dll")] public static extern bool GetCursorPos(out P p);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int i);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, uint p, IntPtr v, uint f);
   public struct R { public int l, t, r, b; } public struct P { public int x, y; }
 }
 "@
 [W]::SetProcessDPIAware() | Out-Null
+"animations on: " + [W]::SystemParametersInfo(0x1043, 0, [IntPtr]1, 3)
 try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "resolution: $_" }
 $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; "screen $($s.Width)x$($s.Height)"
 Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion | Format-Table | Out-String
@@ -38,7 +44,8 @@ function Shot($name) {
 }
 function Click($x, $y, $wait = 1.2) { $o = Origin; [W]::SetCursorPos($o.x + $x, $o.y + $y) | Out-Null; Start-Sleep -Milliseconds 150; [W]::mouse_event(2,0,0,0,0); Start-Sleep -Milliseconds 60; [W]::mouse_event(4,0,0,0,0); Start-Sleep $wait }
 function RightClick($x, $y) { $o = Origin; [W]::SetCursorPos($o.x + $x, $o.y + $y) | Out-Null; Start-Sleep -Milliseconds 150; [W]::mouse_event(8,0,0,0,0); Start-Sleep -Milliseconds 60; [W]::mouse_event(16,0,0,0,0); Start-Sleep 1 }
-function Park { $o = Origin; foreach ($x in 860, 880, 900) { [W]::SetCursorPos($o.x + $x, $o.y + 8) | Out-Null; Start-Sleep -Milliseconds 60 }; Start-Sleep -Milliseconds 700 }
+function Answer($title, $button) { $d = [W]::FindWindow("#32770", $title); "answer $title $d"; [W]::SendMessage([W]::GetDlgItem($d, $button), 0xF5, [IntPtr]0, [IntPtr]0) | Out-Null }
+function Park { $o = Origin; $c = New-Object W+P; [W]::GetCursorPos([ref]$c) | Out-Null; foreach ($d in 1, 2) { [W]::SetCursorPos($c.x + $d, $c.y) | Out-Null; Start-Sleep -Milliseconds 80 }; foreach ($x in 860, 880, 900) { [W]::SetCursorPos($o.x + $x, $o.y + 8) | Out-Null; Start-Sleep -Milliseconds 60 }; Start-Sleep -Milliseconds 700 }
 function Open-Route($flag, $path, $wait = 4) { Start-Process $exe -ArgumentList $flag, "`"$path`"" -Wait; Start-Sleep $wait }
 function Keys($k, $wait = 1.5) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep $wait }
 ./temp/seed.ps1

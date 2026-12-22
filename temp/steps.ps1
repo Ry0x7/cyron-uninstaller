@@ -15,7 +15,7 @@ function Tour($theme) {
   Click 500 135 0.5; Keys "Painter" 1.5; S apps-search
   Click 1200 193 3; S uninstall-review
   Click 1271 834 6; S uninstall-running
-  Click 935 519 10; S uninstall-leftovers
+  Answer Uninstall 6; Start-Sleep 12; S uninstall-leftovers
   Click 1255 834 10; S uninstall-done
   Click 1280 834 2; S apps-after
   Keys "^4" 14; S leftovers
@@ -28,12 +28,13 @@ function Tour($theme) {
   Click 661 135 6; S speed-hardware
   Keys "^6" 2; S removed
   Click 402 131 2; S removed-activity
-  Keys "^k" 2; Click 367 235 3; S find-a-file-reading
+  Keys "^k" 2; Click 367 208 2; S find-a-file-reading
   Start-Sleep 40; Click 600 138 0.5; Keys "beach" 3; S find-a-file
   Keys "{ESC}"; Keys "^," 2; S settings
   Open-Route "--duplicates" "$env:USERPROFILE\Pictures" 6; S duplicates
   Click 1034 197 2; S duplicates-picked
   Click 1178 197 3; S duplicates-confirm
+  Click 843 169 5; S duplicates-done
   Open-Route "--storage" "$env:USERPROFILE\Documents\Projects" 8; S project-files
   Click 326 339 1; Click 1187 197 3; S project-files-review
   Keys "{ESC}"
