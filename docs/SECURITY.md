@@ -26,7 +26,7 @@ Cyron reads app and file metadata, moves caches and leftovers to quarantine, run
 
 Two features take paths, each behind its own review:
 
-- **Disk space actions** recycle or permanently delete up to 64 selected paths. Expired, reused, overlapping, protected or link selections are refused. Permanent delete has no restore, and a failed recycle never turns into one. Recycling goes through the Windows shell, which has a narrow race against a process already running as you.
+- **Disk space actions** recycle or permanently delete up to 64 selected paths. Expired, reused, overlapping, protected or link selections are refused. Permanent delete has no restore, and a failed recycle never turns into one.
 - **Explorer Force Delete** refuses Windows, Program Files, profile and drive roots, boot and paging files and WindowsApps. It quarantines by default, and permanent delete needs extra confirmation.
 
 ## Processes and uninstallers

@@ -1224,7 +1224,7 @@ dependencies = [
 
 [[package]]
 name = "cyron"
-version = "0.2.10"
+version = "0.3.0-beta.1"
 dependencies = [
  "cyron-core",
  "futures-channel",
@@ -1238,7 +1238,7 @@ dependencies = [
 
 [[package]]
 name = "cyron-core"
-version = "0.2.10"
+version = "0.3.0-beta.1"
 dependencies = [
  "base64 0.22.1",
  "futures-channel",

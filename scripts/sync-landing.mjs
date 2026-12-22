@@ -67,11 +67,12 @@ function resolveTag() {
   }
 
   const envTag = process.env.GITHUB_REF_NAME;
-  if (envTag && TAG_PATTERN.test(envTag)) return envTag;
+  // The page stays on the last full release, so a beta's tag never counts.
+  if (envTag && TAG_PATTERN.test(envTag) && !envTag.includes("-")) return envTag;
 
   const described = spawnSync(
     "git",
-    ["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"],
+    ["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "--exclude", "*-*"],
     { cwd: root, encoding: "utf8" },
   );
   if (described.status === 0) {

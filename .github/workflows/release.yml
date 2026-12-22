@@ -28,9 +28,9 @@ jobs:
           node-version: 22
 
       # The landing page is not part of the app. Stamp it with this tag before anything is packaged so the version, benchmark rows and download
-      # links in the landing folder match the release exactly.
+      # links in the landing folder match the release exactly. A pre-release leaves the website on the last full release.
       - name: Stamp landing page with the release tag
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: node scripts/sync-landing.mjs --tag "$env:RELEASE_TAG"
@@ -39,7 +39,7 @@ jobs:
         run: npm run landing:check
 
       - name: Upload stamped landing page
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
         uses: actions/upload-artifact@v7
         with:
           name: landing-${{ github.ref_name }}
@@ -114,6 +114,20 @@ jobs:
         run: |
           node scripts/generate-checksums.mjs --output target/release/bundle/SHA256SUMS.txt
 
+      # Without a tag nothing is published, so the files stay here to be tried.
+      - name: Keep the packages on this run
+        uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: |
+            target/release/bundle/nsis/*.exe
+            target/release/bundle/msi/*.msi
+            target/release/cyron.exe
+            target/release/bundle/latest.json
+            target/release/bundle/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Publish Release Assets
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         if: startsWith(github.ref, 'refs/tags/v')
@@ -126,16 +140,16 @@ jobs:
             target/release/bundle/SHA256SUMS.txt
           draft: false
           prerelease: ${{ contains(github.ref_name, '-') }}
-          name: "Cyron Uninstaller GPUI ${{ github.ref_name }}"
+          name: ${{ format(contains(github.ref_name, '-') && 'Cyron {0} (beta, for testing)' || 'Cyron Uninstaller GPUI {0}', github.ref_name) }}
           make_latest: ${{ !contains(github.ref_name, '-') }}
           fail_on_unmatched_files: true
           body_path: docs/RELEASE_NOTES_${{ github.ref_name }}.md
-          generate_release_notes: true
+          generate_release_notes: ${{ !contains(github.ref_name, '-') }}
 
   deploy-pages:
     name: Deploy Landing Page
     needs: build-release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
     runs-on: ubuntu-latest
     permissions:
       pages: write

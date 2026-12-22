@@ -85,8 +85,10 @@ pub fn check(current: &str) -> Result<Answer, String> {
 fn read_feed(feed: &[u8], current: &str) -> Result<Answer, String> {
     let odd = || "The update list couldn't be read.".to_string();
     let mut feed: Feed = serde_json::from_slice(feed).map_err(|_| odd())?;
+    // A beta is older than the full version it leads up to.
+    let (current, beta) = current.split_once('-').map_or((current, false), |(version, _)| (version, true));
     let (offered, mine) = (numbers(&feed.version).ok_or_else(odd)?, numbers(current).ok_or_else(odd)?);
-    if offered <= mine {
+    if offered < mine || (offered == mine && !beta) {
         return Ok(Answer::Current);
     }
     let setup = feed.platforms.remove(PLATFORM).ok_or_else(odd)?;
@@ -268,6 +270,8 @@ mod tests {
         for version in ["0.9.2", "0.9.1", "0.2.10"] {
             assert_eq!(read_feed(&feed(version, &good), "0.9.2"), Ok(Answer::Current));
         }
+        assert!(matches!(read_feed(&feed("0.10.0", &good), "0.10.0-beta.1"), Ok(Answer::Newer(_))));
+        assert_eq!(read_feed(&feed("0.9.2", &good), "0.10.0-beta.1"), Ok(Answer::Current));
         for bad in [
             feed("1.0.0", "https://example.com/setup.exe"),
             feed("1.0.0", "http://github.com/Ry0x7/cyron-uninstaller/releases/download/v1/a.exe"),
