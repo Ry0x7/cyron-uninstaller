@@ -1,0 +1,48 @@
+name: Temporary leftovers check
+on:
+  push:
+    branches: [temp/leftovers-windows-check]
+permissions:
+  contents: read
+concurrency:
+  group: temp-leftovers-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  core:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build -p cyron-core --locked --examples
+      - name: Leftover tests
+        if: always()
+        run: cargo test -p cyron-core --locked --test leftover_cleanup -- --nocapture
+      - name: Store squatting
+        if: always()
+        env:
+          CYRON_TEST_STORE: 1
+        run: cargo test -p cyron-core --locked --test leftover_cleanup a_store -- --nocapture
+      - name: Without administrator rights
+        if: always()
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          (Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System).EnableLUA
+          $f = "C:\Program Files\CyronFixtureHelper"
+          New-Item -ItemType Directory "$f\data" -Force | Out-Null
+          Set-Content "$f\app.txt" program
+          New-Item -ItemType Directory C:\cyrontest -Force | Out-Null
+          Copy-Item (Get-ChildItem target\debug -Recurse -Filter leftovers_helper.exe | Select-Object -First 1).FullName C:\cyrontest\helper.exe
+          Set-Content C:\cyrontest\go.cmd '@C:\cyrontest\helper.exe remove "C:\Program Files\CyronFixtureHelper" CyronFixtureHelper C:\cyrontest\data > C:\cyrontest\out.txt 2>&1'
+          runas /trustlevel:0x20000 C:\cyrontest\go.cmd
+          Start-Sleep 30
+          Get-Content C:\cyrontest\out.txt
+          Test-Path $f
+          Get-Process helper -ErrorAction SilentlyContinue
+      - name: Everything else in the core
+        if: always()
+        run: cargo test -p cyron-core --locked --no-fail-fast
