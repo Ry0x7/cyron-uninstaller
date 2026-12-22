@@ -100,6 +100,7 @@ pub struct BrokenEntryMetadata {
     pub publisher: Option<String>,
     pub display_version: Option<String>,
     pub system_component: bool,
+    pub windows_installer: bool,
     pub is_protected: bool,
     pub fingerprint: String,
 }
@@ -1525,6 +1526,7 @@ pub fn read_live_broken_entry_metadata(hive: &str, subkey_name: &str) -> Result<
     let install_location: Option<String> = key.get_value("InstallLocation").ok();
     let system_comp_dw: u32 = key.get_value("SystemComponent").unwrap_or(0);
     let system_component = system_comp_dw == 1;
+    let windows_installer = key.get_value::<u32, _>("WindowsInstaller").is_ok_and(|flag| flag == 1);
 
     let windir = std::env::var("WINDIR").ok();
     let is_prot = crate::apps::is_protected(
@@ -1557,12 +1559,12 @@ pub fn read_live_broken_entry_metadata(hive: &str, subkey_name: &str) -> Result<
         publisher,
         display_version,
         system_component,
+        windows_installer,
         is_protected: is_prot,
         fingerprint,
     })
 }
 
-/// Evaluates whether a live registry entry genuinely qualifies as broken right now.
 /// Whether an entry in Windows' list of programs, given as `HKLM\...` or
 /// `HKCU\...`, is still broken right now.
 pub fn check_entry_is_broken(path: &str) -> Result<(), String> {
@@ -1577,6 +1579,7 @@ pub fn check_entry_is_broken(path: &str) -> Result<(), String> {
     };
     let meta = read_live_broken_entry_metadata(hive, subkey)?;
     verify_live_broken_status(&meta)?;
+    check_app_is_gone(&meta)?;
     let on_missing_drive = [&meta.install_location, &meta.uninstall_string, &meta.quiet_uninstall_string]
         .into_iter()
         .flatten()
@@ -1587,6 +1590,36 @@ pub fn check_entry_is_broken(path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The uninstaller Windows would run: there on disk, or found by name.
+fn uninstaller_still_works(meta: &BrokenEntryMetadata) -> bool {
+    let command = meta.uninstall_string.as_deref().or(meta.quiet_uninstall_string.as_deref()).unwrap_or("").trim();
+    // Windows Installer removes its own products and needs no file of theirs.
+    if meta.windows_installer || crate::apps::msi_product_code(command, &meta.subkey_name).is_some() {
+        return true;
+    }
+    let parsed = crate::uninstall::parse_uninstall_command(command);
+    let path = Path::new(&parsed.executable);
+    parsed.is_msi || !parsed.executable.is_empty() && (!path.is_absolute() || path.exists())
+}
+
+/// Stricter than [`verify_live_broken_status`], for entries offered in one go
+/// as safe to remove: something recorded has to be missing, and the app's
+/// folder has to be gone or empty.
+fn check_app_is_gone(meta: &BrokenEntryMetadata) -> Result<(), String> {
+    if uninstaller_still_works(meta) {
+        return Err(format!("{} can still be uninstalled.", meta.display_name));
+    }
+    let folder = meta.install_location.as_deref().map(|text| text.trim().trim_matches('"')).unwrap_or("");
+    if fs::read_dir(folder).is_ok_and(|mut inside| inside.next().is_some()) {
+        return Err(format!("{} still has files in its folder.", meta.display_name));
+    }
+    if folder.is_empty() && meta.uninstall_string.is_none() && meta.quiet_uninstall_string.is_none() {
+        return Err(format!("Nothing shows that {} is gone.", meta.display_name));
+    }
+    Ok(())
+}
+
+/// Evaluates whether a live registry entry genuinely qualifies as broken right now.
 pub fn verify_live_broken_status(meta: &BrokenEntryMetadata) -> Result<(), String> {
     if meta.is_protected {
         return Err("Application is marked as a protected Windows component.".into());
@@ -1596,43 +1629,13 @@ pub fn verify_live_broken_status(meta: &BrokenEntryMetadata) -> Result<(), Strin
         return Err("Application is marked as a Windows SystemComponent and cannot be removed as a broken entry.".into());
     }
 
-    // Must qualify as broken:
-    // 1. Check uninstaller executable command
-    let uninst = meta
-        .uninstall_string
-        .as_deref()
-        .or(meta.quiet_uninstall_string.as_deref());
-
-    let mut uninstaller_exists = false;
-    if let Some(cmd) = uninst {
-        let trimmed = cmd.trim();
-        if !trimmed.is_empty() {
-            let parsed = crate::uninstall::parse_uninstall_command(trimmed);
-            // msiexec.exe is a system engine, not an application uninstaller.
-            // Only genuine application uninstaller binaries are checked on disk.
-            if !parsed.is_msi {
-                let p = Path::new(&parsed.executable);
-                if p.is_absolute() && p.exists() {
-                    uninstaller_exists = true;
-                }
-            }
-        }
+    let folder = meta.install_location.as_deref().unwrap_or("").trim();
+    let folder_gone = Path::new(folder).is_absolute() && !Path::new(folder).exists();
+    let installer_product = meta.windows_installer
+        || crate::apps::msi_product_code(meta.uninstall_string.as_deref().unwrap_or(""), &meta.subkey_name).is_some();
+    if uninstaller_still_works(meta) && (installer_product || !folder_gone) {
+        return Err("This app's uninstaller still works, so its entry is not broken.".into());
     }
-
-    if uninstaller_exists {
-        if let Some(ref loc) = meta.install_location {
-            let trimmed = loc.trim();
-            if !trimmed.is_empty() {
-                let p = Path::new(trimmed);
-                if p.is_absolute() && p.exists() {
-                    return Err("Application uninstaller executable exists on disk; this entry has a functional uninstaller and is not broken.".into());
-                }
-            }
-        } else {
-            return Err("Application uninstaller executable exists on disk; this entry has a functional uninstaller and is not broken.".into());
-        }
-    }
-
     Ok(())
 }
 
@@ -2114,6 +2117,54 @@ mod tests {
 
         // Clean up quarantine fixture
         let _ = fs::remove_dir_all(&quarantine_dir);
+    }
+
+    #[test]
+    fn an_installed_app_is_never_called_gone() {
+        let gone = BrokenEntryMetadata {
+            hive: "machine-64".into(),
+            subkey_name: "Old Toolbar".into(),
+            registry_key_path: String::new(),
+            display_name: "Old Toolbar".into(),
+            uninstall_string: Some(r"C:\Missing Cyron Test\uninstall.exe".into()),
+            quiet_uninstall_string: None,
+            install_location: Some(r"C:\Missing Cyron Test".into()),
+            publisher: None,
+            display_version: None,
+            system_component: false,
+            windows_installer: false,
+            is_protected: false,
+            fingerprint: String::new(),
+        };
+        let refused = |meta: &BrokenEntryMetadata| {
+            check_app_is_gone(meta).is_err() && verify_live_broken_status(meta).is_err()
+        };
+        assert!(check_app_is_gone(&gone).is_ok() && verify_live_broken_status(&gone).is_ok());
+
+        // Chrome's installer: a product code for a name and no folder recorded.
+        let product = "{7FC31B21-4F4E-39CB-ACE0-1E4E75460E5E}";
+        let command = Some(format!("MsiExec.exe /X{product}"));
+        assert!(refused(&BrokenEntryMetadata {
+            subkey_name: product.into(),
+            uninstall_string: command,
+            install_location: Some(String::new()),
+            ..gone.clone()
+        }));
+        assert!(refused(&BrokenEntryMetadata { windows_installer: true, ..gone.clone() }));
+        // A program found by name, and one that is there with an empty folder value.
+        let windir = std::env::var("WINDIR").unwrap();
+        for command in ["rundll32.exe app.dll,Remove".to_string(), format!(r"{windir}\System32\cmd.exe /c x")] {
+            assert!(refused(&BrokenEntryMetadata {
+                uninstall_string: Some(command),
+                install_location: Some(String::new()),
+                ..gone.clone()
+            }));
+        }
+        // The uninstaller is gone, but the app's folder isn't empty.
+        assert!(check_app_is_gone(&BrokenEntryMetadata { install_location: Some(windir), ..gone.clone() }).is_err());
+        // Nothing on record says it's gone.
+        assert!(check_app_is_gone(&BrokenEntryMetadata { uninstall_string: None, install_location: None, ..gone })
+            .is_err());
     }
 
     #[test]

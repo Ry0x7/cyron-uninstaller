@@ -232,30 +232,6 @@ pub fn list_dead_startup() -> Vec<DeadStartupEntry> {
     dead
 }
 
-fn uninstaller_still_exists(meta: &crate::leftovers::BrokenEntryMetadata) -> bool {
-    let command = meta
-        .uninstall_string
-        .as_deref()
-        .or(meta.quiet_uninstall_string.as_deref());
-    let Some(command) = command else {
-        return false;
-    };
-    let parsed = crate::uninstall::parse_uninstall_command(command.trim());
-    if parsed.is_msi {
-        return false;
-    }
-    let path = Path::new(&parsed.executable);
-    path.is_absolute() && path.exists()
-}
-
-fn broken_reason(meta: &crate::leftovers::BrokenEntryMetadata) -> String {
-    if uninstaller_still_exists(meta) {
-        "The registered install folder no longer exists.".into()
-    } else {
-        "The registered uninstaller no longer exists.".into()
-    }
-}
-
 pub fn list_dead_registry(warnings: &mut Vec<String>) -> Vec<DeadRegistryEntry> {
     let inventory = crate::apps::discover_apps();
     warnings.extend(inventory.warnings.iter().take(6).cloned());
@@ -299,7 +275,7 @@ pub fn list_dead_registry(warnings: &mut Vec<String>) -> Vec<DeadRegistryEntry> 
             publisher: meta.publisher.clone(),
             display_version: meta.display_version.clone(),
             install_location: meta.install_location.clone(),
-            reason: broken_reason(&meta),
+            reason: "The app and its uninstaller are gone.".into(),
             can_remove,
             requires_elevation: !can_remove && meta.hive.starts_with("machine"),
             is_protected: meta.is_protected,

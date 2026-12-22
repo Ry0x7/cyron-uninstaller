@@ -351,7 +351,8 @@ pub fn list_startup_items() -> Vec<StartupItem> {
         if let Ok(entries) = std::fs::read_dir(startup_dir) {
             for entry in entries.flatten() {
                 if let Ok(meta) = entry.metadata() {
-                    if meta.is_file() {
+                    // Windows keeps a desktop.ini of its own in here.
+                    if meta.is_file() && !entry.file_name().eq_ignore_ascii_case("desktop.ini") {
                         let path = entry.path();
                         let file_name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
                         let stem = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
@@ -382,7 +383,8 @@ pub fn list_startup_items() -> Vec<StartupItem> {
         if let Ok(entries) = std::fs::read_dir(common_startup) {
             for entry in entries.flatten() {
                 if let Ok(meta) = entry.metadata() {
-                    if meta.is_file() {
+                    // Windows keeps a desktop.ini of its own in here.
+                    if meta.is_file() && !entry.file_name().eq_ignore_ascii_case("desktop.ini") {
                         let path = entry.path();
                         let file_name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
                         let stem = path.file_stem().unwrap_or_default().to_string_lossy().to_string();

@@ -231,6 +231,9 @@ impl Workspace {
 
     /// Opens what a shortcut or Explorer's right-click menu asked for.
     fn open_route(&mut self, route: StartupRoute, window: &mut Window, cx: &mut Context<Self>) {
+        // A question left open belongs to the screen being left. The first frame
+        // has to exist before a dialog can sit on it, so these wait for it.
+        window.defer(cx, |window, cx| window.close_all_dialogs(cx));
         if let (Some(action), Some(path)) = (route.action.as_deref(), route.path.clone()) {
             let job = match action {
                 "force-delete" => Some(Job::Delete),
@@ -240,12 +243,7 @@ impl Workspace {
             };
             if let Some(job) = job {
                 self.navigate(Destination::Home, window, cx);
-                // The first frame has to exist before a dialog can sit on it.
-                window.defer(cx, move |window, cx| {
-                    // A second request replaces the first rather than covering it.
-                    window.close_all_dialogs(cx);
-                    target_dialog::open(job, path, window, cx)
-                });
+                window.defer(cx, move |window, cx| target_dialog::open(job, path, window, cx));
                 return;
             }
         }
