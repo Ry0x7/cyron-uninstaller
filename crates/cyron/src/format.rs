@@ -54,6 +54,15 @@ pub fn bits_rate(bits_per_sec: f64) -> String {
     format!("{value:.digits$} {}", units[unit])
 }
 
+/// A processor clock: `3.4 GHz`.
+pub fn clock(mhz: f64) -> String {
+    if mhz >= 1_000.0 {
+        format!("{:.2} GHz", mhz / 1_000.0)
+    } else {
+        format!("{mhz:.0} MHz")
+    }
+}
+
 /// Thousands separators: `12,480`.
 pub fn count(value: u64) -> String {
     let digits = value.to_string();

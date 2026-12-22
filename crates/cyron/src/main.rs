@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod apps_model;
+mod speed_model;
 mod assets;
 mod category;
 mod components;

@@ -21,7 +21,7 @@ use gpui_kit::{
 use crate::runtime::{AppEvent, Preferences};
 use crate::theme::{metrics, PaletteExt};
 use crate::views::{
-    apps::AppsView, overview::OverviewView, performance::PerformanceView,
+    apps::AppsView, overview::OverviewView, performance::{OpenStorage, PerformanceView},
     find_file::FindFile, free_space::FreeSpaceView, placeholder::PlaceholderView, settings::SettingsView,
 };
 
@@ -243,7 +243,12 @@ impl Workspace {
             }
             Destination::Performance => {
                 if self.performance.is_none() {
-                    self.performance = Some(cx.new(|cx| PerformanceView::new(window, cx)));
+                    let performance = cx.new(|cx| PerformanceView::new(window, cx));
+                    cx.subscribe_in(&performance, window, |this, _, _: &OpenStorage, window, cx| {
+                        this.navigate(Destination::Storage, window, cx)
+                    })
+                    .detach();
+                    self.performance = Some(performance);
                 }
             }
             Destination::Settings => {
