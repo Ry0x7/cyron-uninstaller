@@ -83,6 +83,25 @@ impl SettingsView {
         cx.notify();
     }
 
+    fn ask_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.open_alert_dialog(cx, |dialog, _, _| {
+            dialog
+                .confirm()
+                .title("Reset settings?")
+                .description(
+                    "The theme follows Windows again, no folders are left out, and cleaning and advanced \
+                     tools turn off. Your files, history and the right-click menu stay as they are.",
+                )
+                .ok_text("Reset")
+                .on_ok(|_, window, cx| {
+                    commands::set_cleanup_mode(&core(cx).state, true);
+                    update_preferences(window, cx, Preferences::reset);
+                    theme::apply(ThemePreference::System, Some(window), cx);
+                    true
+                })
+        });
+    }
+
     fn add_excluded(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: false,
@@ -367,6 +386,16 @@ impl Render for SettingsView {
                     .on_click(|_, _, _| {
                         let _ = commands::open_performance_settings("support".into());
                     })
+                    .into_any_element(),
+                cx,
+            ),
+            setting_row(
+                "Reset settings",
+                "Puts the theme, cleaning, advanced tools and left-out folders back to how they started.",
+                Button::new("settings-reset")
+                    .label("Reset")
+                    .small()
+                    .on_click(cx.listener(|view, _, window, cx| view.ask_reset(window, cx)))
                     .into_any_element(),
                 cx,
             ),

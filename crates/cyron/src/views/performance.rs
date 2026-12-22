@@ -1,6 +1,6 @@
 //! Speed: what slows this PC down, what starts with it, and what it is doing
-//! right now. Everything here reads, except switching a startup app and
-//! closing an app, and both of those can be asked for one at a time only.
+//! right now. Everything here reads, except switching startup apps and closing
+//! an app.
 
 mod check;
 mod hardware;
@@ -8,6 +8,7 @@ mod live;
 mod running;
 mod startup;
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use cyron_core::commands;
@@ -75,7 +76,12 @@ pub struct PerformanceView {
     trace: Option<TraceStatus>,
     trace_busy: bool,
 
-    switching: Option<String>,
+    /// Position in [`crate::speed_model::SYMPTOMS`].
+    symptom: usize,
+
+    switching: bool,
+    /// Ticked startup apps while several are being picked.
+    picked: Option<HashSet<String>>,
     microsoft_tasks: bool,
 
     live: Option<LivePerformance>,
@@ -124,7 +130,9 @@ impl PerformanceView {
             recording_baseline: false,
             trace: None,
             trace_busy: false,
-            switching: None,
+            symptom: 0,
+            switching: false,
+            picked: None,
             microsoft_tasks: false,
             live: None,
             live_error: None,
@@ -151,6 +159,7 @@ impl PerformanceView {
     fn select(&mut self, tab: Tab, cx: &mut Context<Self>) {
         self.tab = tab;
         self.notice = None;
+        self.picked = None;
         self.follow_tab(cx);
         cx.notify();
     }

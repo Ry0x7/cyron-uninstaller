@@ -137,6 +137,12 @@ impl Preferences {
             .unwrap_or_default()
     }
 
+    /// Settings back to their defaults. Project folders are a list the user
+    /// built on another screen, so they stay.
+    pub fn reset(&mut self) {
+        *self = Self { project_folders: std::mem::take(&mut self.project_folders), ..Self::default() };
+    }
+
     pub fn save(&self, core: &Core) {
         let Some(path) = preferences_path(core) else {
             return;
