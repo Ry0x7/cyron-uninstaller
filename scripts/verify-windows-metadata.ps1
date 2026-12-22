@@ -24,6 +24,8 @@ $nsisScript = Get-Content $nsisScriptPath -Raw -Encoding UTF8
 $wixSource = Get-Content $wixSourcePath -Raw -Encoding UTF8
 
 $expectedVersion = $pkg.version
+# An MSI version holds numbers only, so a beta carries its full version there.
+$expectedMsiVersion = $expectedVersion -replace '-.*$', ''
 # The GPUI app is a separate product from the Tauri-era "Cyron Uninstaller"
 # (UpgradeCode C2BCD648-205F-5904-9E5C-85726E376EC2) and installs beside it.
 $expectedProductName = "Cyron Uninstaller GPUI"
@@ -209,8 +211,8 @@ if (-not $msiFile) {
         if ($props["ProductName"] -ne $expectedProductName) {
             $failures += "MSI Property ProductName ('$($props["ProductName"])') != expected '$expectedProductName'"
         }
-        if ($props["ProductVersion"] -ne $expectedVersion) {
-            $failures += "MSI Property ProductVersion ('$($props["ProductVersion"])') != expected '$expectedVersion'"
+        if ($props["ProductVersion"] -ne $expectedMsiVersion) {
+            $failures += "MSI Property ProductVersion ('$($props["ProductVersion"])') != expected '$expectedMsiVersion'"
         }
         if ($props["Manufacturer"] -ne $expectedPublisher) {
             $failures += "MSI Property Manufacturer ('$($props["Manufacturer"])') != expected '$expectedPublisher'"
