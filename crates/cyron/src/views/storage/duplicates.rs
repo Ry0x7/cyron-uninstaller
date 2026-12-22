@@ -147,7 +147,10 @@ impl DuplicatesView {
             view.ticked.retain(|path| !gone.contains(path));
             if let Some(report) = &mut view.report {
                 for group in &mut report.groups {
+                    let before = group.files.len();
                     group.files.retain(|file| !gone.contains(&file.path));
+                    let freed = group.size * (before - group.files.len()) as u64;
+                    report.total_wasted = report.total_wasted.saturating_sub(freed);
                 }
                 report.groups.retain(|group| group.files.len() > 1);
             }
