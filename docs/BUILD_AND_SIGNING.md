@@ -78,7 +78,7 @@ Cyron classifies build and release artifacts into:
 
 Cyron provides automated signing with a Chryypt Organization **self-signed** certificate. This proves artifact integrity and signer identity, not public trust. The GitHub release workflow does not Authenticode-sign the published binaries. Published release assets remain unsigned unless a maintainer signs them locally before upload.
 
-The updater uses a separate minisign key pair. Its public key is committed in `tauri.conf.json`; its private key is never committed. Losing the private key prevents future in-app updates for installations that trust the current public key.
+The updater uses a separate minisign key pair. Its public key is in `crates/cyron-core/src/updates.rs`; its private key is never committed. Losing the private key prevents future in-app updates for installations that trust the current public key.
 
 ### Certificate Specification:
 - **Subject**: `CN=Chryypt Organization`
@@ -103,12 +103,26 @@ The updater uses a separate minisign key pair. Its public key is committed in `t
 
 ### Updater Signing (`TAURI_SIGNING_PRIVATE_KEY`)
 
-GPUI releases make no updater signature, and the release workflow no longer reads the signing
-secrets. Tauri-era installs check `releases/latest/download/latest.json`; each GPUI release attaches
+Tauri-era installs check `releases/latest/download/latest.json`; each GPUI release attaches
 the v0.2.10 `latest.json` unchanged (`scripts/verify-legacy-updater-feed.mjs` checks it first), so
 those installs keep reporting that 0.2.10 is current and are never offered the GPUI setup. Older
-0.2.x installs can still update to 0.2.10. The GPUI app has no in-app updater; it opens the
-releases page.
+0.2.x installs can still update to 0.2.10.
+
+The GPUI app has its own feed, `releases/latest/download/latest-gpui.json`, in the same format:
+
+```json
+{ "version": "0.3.0", "platforms": { "windows-x86_64-nsis": {
+  "url": "https://github.com/Ry0x7/cyron-uninstaller/releases/download/v0.3.0/<setup>.exe",
+  "signature": "<base64 of the setup's whole .sig file>" } } }
+```
+
+It installs a setup only when the signature was made with the updater key and its signed comment
+holds `file:Cyron Uninstaller GPUI_<version>_x64-setup.exe`, the name
+`scripts/package-windows.mjs` gives the setup.
+
+**The release workflow does not sign the setup or publish this feed yet**, and it no longer reads
+the signing secrets. Until a release does both, **Check for updates** finds no feed and points to
+the download page.
 
 A 0.2.x fix release would have to be built and signed from the `v0.2.10` tag, which still holds the
 Tauri app, its signing scripts and their instructions. It needs the same private key, because the

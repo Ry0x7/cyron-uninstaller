@@ -1,17 +1,20 @@
 //! Disk map: what fills a drive or folder, as a picture and as a list.
 
+use std::collections::HashSet;
 use std::ops::Range;
+use std::path::Path;
 
 use cyron_core::analyzer_actions::AnalyzerAction;
 use cyron_core::commands;
 use cyron_core::host::HostEvent;
-use cyron_core::scan::{ScanNode, ScanOptions, ScanProgress, ScanResult};
+use cyron_core::scan::{self, ScanNode, ScanOptions, ScanProgress, ScanResult};
 use cyron_core::volumes::VolumeInfo;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenuItem};
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{Icon, Sizable};
+use gpui_kit::component::{Disableable, Icon, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     div, px, relative, AnyElement, App, ClipboardItem, Context, Div, FontWeight, InteractiveElement,
@@ -40,6 +43,9 @@ enum Tab {
 const TABS: [(Tab, &str); 3] =
     [(Tab::Folders, "Folders"), (Tab::Files, "Largest files"), (Tab::Types, "Kinds of files")];
 
+/// How long ago a file changed, in days, for the largest files.
+const AGES: [(u64, &str); 3] = [(0, "Any age"), (30, "Over a month old"), (365, "Over a year old")];
+
 pub struct DiskMapView {
     drives: Vec<VolumeInfo>,
     /// The scan under way. A late result from an older one is dropped.
@@ -49,6 +55,11 @@ pub struct DiskMapView {
     trail: Vec<usize>,
     tab: Tab,
     notice: Option<Notice>,
+    /// Which of [`AGES`], and which kind, the largest files are narrowed to.
+    age: usize,
+    kind: Option<(String, String)>,
+    /// Locations ticked in the list on screen; `None` when not choosing.
+    picked: Option<HashSet<String>>,
 }
 
 impl DiskMapView {
@@ -62,6 +73,9 @@ impl DiskMapView {
             trail: Vec::new(),
             tab: Tab::Folders,
             notice: None,
+            age: 0,
+            kind: None,
+            picked: None,
         }
     }
 
@@ -73,6 +87,8 @@ impl DiskMapView {
         self.result = None;
         self.trail.clear();
         self.notice = None;
+        self.kind = None;
+        self.picked = None;
         let (include_hidden, exclusions) = skips(cx);
         let options = ScanOptions { include_hidden, exclusions, ..ScanOptions::default() };
         let core = core(cx);
@@ -120,9 +136,69 @@ impl DiskMapView {
         }
     }
 
-    fn take(&mut self, path: String, action: AnalyzerAction, window: &mut Window, cx: &mut Context<Self>) {
-        remove(vec![path], action, window, cx, |view: &mut Self, notice, gone, cx| {
+    /// Saves the whole map, not only the folder on screen.
+    fn save(&mut self, cx: &mut Context<Self>) {
+        let home = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from).unwrap_or_default();
+        let picked = cx.prompt_for_new_path(&home, Some("Cyron disk map.csv"));
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(path))) = picked.await else { return };
+            let _ = this.update(cx, |view, cx| {
+                let Some(result) = &view.result else { return };
+                view.notice = Some(match scan::save(result, &path) {
+                    Ok(()) => (Tone::Safe, "Disk map saved".into(), path.display().to_string().into()),
+                    Err(reason) => (Tone::Danger, "The disk map wasn't saved".into(), reason.into()),
+                });
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn pick(&mut self, path: &str, cx: &mut Context<Self>) {
+        if let Some(picked) = &mut self.picked {
+            if !picked.remove(path) {
+                picked.insert(path.to_string());
+            }
+            cx.notify();
+        }
+    }
+
+    /// "Select several", or what to do with the ticked rows.
+    fn several(&self, cx: &mut Context<Self>) -> AnyElement {
+        let bar = div().flex().flex_none().gap_2();
+        let Some(picked) = &self.picked else {
+            return bar
+                .child(Button::new("map-several").label("Select several").small().on_click(cx.listener(|view, _, _, cx| {
+                    view.picked = Some(HashSet::new());
+                    view.notice = None;
+                    cx.notify();
+                })))
+                .into_any_element();
+        };
+        let act = |id, label: String, action: AnalyzerAction| {
+            Button::new(id).label(label).small().disabled(picked.is_empty()).on_click(cx.listener(
+                move |view, _, window, cx| {
+                    let paths = view.picked.iter().flatten().cloned().collect();
+                    view.take(paths, action, window, cx)
+                },
+            ))
+        };
+        let label = if picked.is_empty() { "Move to the Recycle Bin".into() } else { format!("Move {} to the Recycle Bin", picked.len()) };
+        bar.child(Button::new("map-cancel").label("Cancel").ghost().small().on_click(cx.listener(|view, _, _, cx| {
+            view.picked = None;
+            cx.notify();
+        })))
+        .child(act("map-delete", "Delete for good".into(), AnalyzerAction::Permanent))
+        .child(act("map-recycle", label, AnalyzerAction::Recycle).primary())
+        .into_any_element()
+    }
+
+    fn take(&mut self, paths: Vec<String>, action: AnalyzerAction, window: &mut Window, cx: &mut Context<Self>) {
+        remove(paths, action, window, cx, |view: &mut Self, notice, gone, cx| {
             view.notice = Some(notice);
+            if !gone.is_empty() {
+                view.picked = None;
+            }
             // Taking out a file from another folder can move the ones on the
             // way to the folder that was open.
             if view.tab == Tab::Files {
@@ -143,8 +219,16 @@ impl DiskMapView {
     }
 
     fn go(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.untick();
         self.trail.push(index);
         cx.notify();
+    }
+
+    /// Only what is ticked on screen is ever removed.
+    fn untick(&mut self) {
+        if let Some(picked) = &mut self.picked {
+            picked.clear();
+        }
     }
 
     fn row(
@@ -162,6 +246,18 @@ impl DiskMapView {
         let known = !path.is_empty();
         let (path, view) = (plain(path).to_string(), cx.entity());
         let trash = path.clone();
+        let choosing = self.picked.is_some() && known;
+        let tick = self.picked.as_ref().filter(|_| known).map(|picked| {
+            let path = path.clone();
+            Checkbox::new(SharedString::from(format!("tick-{id}")))
+                .checked(picked.contains(&path))
+                .accessibility_label(name.to_string())
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    // The row behind it ticks too.
+                    cx.stop_propagation();
+                    view.pick(&path, cx)
+                }))
+        });
         div()
             .id(id.clone())
             .w_full()
@@ -172,6 +268,7 @@ impl DiskMapView {
             .gap_3()
             .rounded(metrics::RADIUS)
             .hover(|style| style.bg(p.surface_hover))
+            .children(tick)
             .child(Icon::new(if folder { IconName::Folder } else { IconName::File }).text_color(p.text_muted))
             .child(
                 div()
@@ -186,7 +283,7 @@ impl DiskMapView {
             )
             .child(div().w(px(120.)).flex_none().child(ui::meter(share, p.accent, cx)))
             .child(ui::muted(format::bytes(size), cx).w(px(76.)).flex_none().text_right())
-            .child(div().w(px(32.)).flex_none().when(known, |this| {
+            .child(div().w(px(32.)).flex_none().when(known && !choosing, |this| {
                 this.child(
                     Button::new(SharedString::from(format!("trash-{id}")))
                         .icon(IconName::Trash)
@@ -196,11 +293,15 @@ impl DiskMapView {
                         .accessibility_label("Move to the Recycle Bin")
                         .on_click(cx.listener(move |view, _, window, cx| {
                             cx.stop_propagation();
-                            view.take(trash.clone(), AnalyzerAction::Recycle, window, cx)
+                            view.take(vec![trash.clone()], AnalyzerAction::Recycle, window, cx)
                         })),
                 )
             }))
-            .when_some(opens, |this, index| {
+            .when(choosing, |this| {
+                let path = path.clone();
+                this.cursor_pointer().on_click(cx.listener(move |view, _, _, cx| view.pick(&path, cx)))
+            })
+            .when_some(opens.filter(|_| !choosing), |this, index| {
                 this.cursor_pointer().on_click(cx.listener(move |view, _, _, cx| view.go(index, cx)))
             })
             .context_menu(move |menu, _, _| {
@@ -218,11 +319,11 @@ impl DiskMapView {
                 .separator()
                 .item(PopupMenuItem::new("Move to the Recycle Bin").on_click(move |_, window, cx| {
                     let (view, path) = recycled.clone();
-                    view.update(cx, |view, cx| view.take(path, AnalyzerAction::Recycle, window, cx))
+                    view.update(cx, |view, cx| view.take(vec![path], AnalyzerAction::Recycle, window, cx))
                 }))
                 .item(PopupMenuItem::new("Delete for good").on_click(move |_, window, cx| {
                     let (view, path) = deleted.clone();
-                    view.update(cx, |view, cx| view.take(path, AnalyzerAction::Permanent, window, cx))
+                    view.update(cx, |view, cx| view.take(vec![path], AnalyzerAction::Permanent, window, cx))
                 }))
             })
             .into_any_element()
@@ -308,12 +409,66 @@ impl DiskMapView {
                             .when(!here, |this| {
                                 this.cursor_pointer().on_click(cx.listener(move |view, _, _, cx| {
                                     view.trail.truncate(depth);
+                                    view.untick();
                                     cx.notify();
                                 }))
                             })
                             .child(plain(&node.name).to_string()),
                     )
             }))
+            .into_any_element()
+    }
+
+    /// Which of the largest files to show.
+    fn narrow(&self, result: &ScanResult, cx: &mut Context<Self>) -> AnyElement {
+        let ages: Vec<SharedString> = AGES.iter().map(|(_, label)| (*label).into()).collect();
+        let (view, menu_view) = (cx.entity(), cx.entity());
+        let picked = self.kind.as_ref().map(|(key, _)| key.clone());
+        let mut kinds = vec![(None, "Every kind".to_string())];
+        let mut found: Vec<_> = result.categories.iter().filter(|one| one.bytes > 0).collect();
+        found.sort_by_key(|one| std::cmp::Reverse(one.bytes));
+        kinds.extend(found.iter().map(|one| (Some(one.key.clone()), one.label.clone())));
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(ui::segmented(
+                "map-age",
+                &ages,
+                self.age,
+                move |index, _, cx| {
+                    view.update(cx, |view, cx| {
+                        view.age = index;
+                        view.untick();
+                        cx.notify();
+                    })
+                },
+                cx,
+            ))
+            .child(div().flex().gap_2().child(
+                Button::new("map-kind")
+                    .label(self.kind.as_ref().map_or("Every kind".into(), |(_, label)| label.clone()))
+                    .small()
+                    .dropdown_caret(true)
+                    .dropdown_menu(move |menu, _, _| {
+                        kinds.iter().cloned().fold(menu, |menu, (key, label)| {
+                            let view = menu_view.clone();
+                            menu.item(PopupMenuItem::new(label.clone()).checked(key == picked).on_click(
+                                move |_, _, cx| {
+                                    let kind = key.clone().map(|key| (key, label.clone()));
+                                    view.update(cx, |view, cx| {
+                                        view.kind = kind;
+                                        view.untick();
+                                        cx.notify();
+                                    })
+                                },
+                            ))
+                        })
+                    }),
+            )
+            .child(self.several(cx)))
             .into_any_element()
     }
 
@@ -345,15 +500,34 @@ impl DiskMapView {
                     .flex()
                     .flex_col()
                     .gap_4()
-                    .child(self.crumbs(&result.root, cx))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .child(self.crumbs(&result.root, cx))
+                            .when(!empty, |this| this.child(self.several(cx))),
+                    )
                     .when(!empty, |this| this.child(self.picture(node, &order, cx)).child(list(rows, cx)))
                     .when(empty, |this| this.child(ui::muted("This folder is empty.", cx)))
             }
             Tab::Files => {
-                let most = result.largest_files.first().map_or(0, |file| file.size);
-                let rows = result
+                let before = format::now_secs().saturating_sub(AGES[self.age].0 * 86_400);
+                let root = Path::new(plain(&result.root_path));
+                let files: Vec<_> = result
                     .largest_files
                     .iter()
+                    .filter(|file| self.age == 0 || file.modified.is_some_and(|at| at < before))
+                    .filter(|file| {
+                        self.kind.as_ref().is_none_or(|(key, _)| {
+                            cyron_core::storage::classify(root, Path::new(plain(&file.path)), false) == key
+                        })
+                    })
+                    .collect();
+                let most = files.first().map_or(0, |file| file.size);
+                let rows: Vec<_> = files
+                    .into_iter()
                     .take(ROWS)
                     .enumerate()
                     .map(|(index, file)| {
@@ -366,7 +540,17 @@ impl DiskMapView {
                         )
                     })
                     .collect();
-                div().child(list(rows, cx))
+                let none = rows.is_empty();
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .child(self.narrow(result, cx))
+                    .child(if none {
+                        ui::muted("None of the largest files are like that.", cx)
+                    } else {
+                        list(rows, cx)
+                    })
             }
             Tab::Types => {
                 let mut kinds: Vec<_> = result.categories.iter().filter(|one| one.bytes > 0).collect();
@@ -427,6 +611,7 @@ impl DiskMapView {
                         move |index, _, cx| {
                             view.update(cx, |view, cx| {
                                 view.tab = TABS[index].0;
+                                view.untick();
                                 cx.notify();
                             })
                         },
@@ -479,13 +664,20 @@ pub(super) fn working<V: 'static>(
 impl Render for DiskMapView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let again = (self.result.is_some()).then(|| {
-            Button::new("map-again")
-                .label("Look somewhere else")
-                .on_click(cx.listener(|view, _, _, cx| {
+            div()
+                .flex()
+                .gap_2()
+                .child(
+                    Button::new("map-save")
+                        .label("Save as a list")
+                        .tooltip("Opens in Excel. End the name in .json to keep every detail.")
+                        .on_click(cx.listener(|view, _, _, cx| view.save(cx))),
+                )
+                .child(Button::new("map-again").label("Look somewhere else").on_click(cx.listener(|view, _, _, cx| {
                     view.result = None;
                     view.notice = None;
                     cx.notify();
-                }))
+                })))
                 .into_any_element()
         });
         let body = if self.job.is_some() {

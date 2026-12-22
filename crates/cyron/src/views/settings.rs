@@ -1,12 +1,18 @@
 //! Settings: Appearance, Safety and About, in the redesign's three groups.
 //!
-//! The native app has no updater, so updates open the download page.
+//! Cyron looks for an update only when asked, and installs only a setup that
+//! carries its own signature.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
 
 use cyron_core::commands;
 use cyron_core::explorer::ExplorerIntegrationStatus;
+use cyron_core::updates::{self, Answer, Update};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{Sizable, WindowExt};
+use gpui_kit::component::{Disableable, Sizable, WindowExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     div, px, AnyElement, App, Context, FontWeight, IntoElement, ParentElement, PathPromptOptions,
@@ -21,11 +27,24 @@ use crate::ui;
 pub struct SettingsView {
     explorer: Option<ExplorerIntegrationStatus>,
     error: Option<(SharedString, SharedString)>,
+    updating: Updating,
+}
+
+/// How far the Updates row has got.
+enum Updating {
+    NotAsked,
+    Checking,
+    Current,
+    /// This release can't update itself, or this copy didn't come from the
+    /// setup: the download page has the newest version.
+    OnThePage(Option<String>),
+    Ready(Update),
+    Downloading(Arc<AtomicU64>),
 }
 
 impl SettingsView {
     pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut view = Self { explorer: None, error: None };
+        let mut view = Self { explorer: None, error: None, updating: Updating::NotAsked };
         view.read_explorer(cx);
         view
     }
@@ -81,6 +100,144 @@ impl SettingsView {
             self.error = Some(("Cyron didn't restart".into(), reason.into()));
         }
         cx.notify();
+    }
+
+    fn check_for_updates(&mut self, cx: &mut Context<Self>) {
+        self.error = None;
+        self.updating = Updating::Checking;
+        runtime::run(
+            cx,
+            async { commands::check_for_updates().map(|answer| (answer, updates::installed_by_setup())) },
+            |view, result, _| {
+                view.updating = match result {
+                    Ok((Answer::Current, _)) => Updating::Current,
+                    Ok((Answer::Newer(update), true)) => Updating::Ready(update),
+                    Ok((Answer::Newer(update), false)) => Updating::OnThePage(Some(update.version)),
+                    Ok((Answer::NoFeed, _)) => Updating::OnThePage(None),
+                    Err(reason) => {
+                        view.error = Some(("Cyron couldn't look for updates".into(), reason.into()));
+                        Updating::NotAsked
+                    }
+                }
+            },
+        );
+        cx.notify();
+    }
+
+    fn ask_update(&mut self, update: Update, window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.entity();
+        window.open_alert_dialog(cx, move |dialog, _, _| {
+            let (view, update) = (view.clone(), update.clone());
+            dialog
+                .confirm()
+                .title(SharedString::from(format!("Update to version {}?", update.version)))
+                .description(
+                    "Cyron downloads it, checks that it's genuine, then closes and opens again. Your \
+                     settings and history stay.",
+                )
+                .ok_text("Update")
+                .on_ok(move |_, _, cx| {
+                    view.update(cx, |view, cx| view.update_now(update.clone(), cx));
+                    true
+                })
+        });
+    }
+
+    fn update_now(&mut self, update: Update, cx: &mut Context<Self>) {
+        self.error = None;
+        let percent = Arc::new(AtomicU64::new(0));
+        self.updating = Updating::Downloading(percent.clone());
+        cx.notify();
+        let (core, again) = (core(cx), update.clone());
+        runtime::run(
+            cx,
+            async move { commands::download_update(&core.host, &update, &percent) },
+            move |view, result, cx| {
+                // On success this never returns, because the new version takes over.
+                let result = result.and_then(|ready| commands::install_update(&runtime::core(cx).state, &ready));
+                if let Err(reason) = result {
+                    view.error = Some(("Cyron didn't update".into(), reason.into()));
+                    view.updating = Updating::Ready(again);
+                }
+            },
+        );
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_millis(200)).await;
+            let downloading = this.update(cx, |view, cx| {
+                cx.notify();
+                matches!(view.updating, Updating::Downloading(_))
+            });
+            if !downloading.unwrap_or(false) {
+                break;
+            }
+        })
+        .detach();
+    }
+
+    fn update_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let busy = |label: String| Button::new("settings-update").label(label).small().disabled(true).into_any_element();
+        let (detail, control): (SharedString, AnyElement) = match &self.updating {
+            Updating::NotAsked | Updating::Current => (
+                if matches!(self.updating, Updating::Current) {
+                    "You have the newest version.".into()
+                } else {
+                    "Cyron goes online only when you ask it to look.".into()
+                },
+                Button::new("settings-update")
+                    .label("Check for updates")
+                    .small()
+                    .on_click(cx.listener(|view, _, _, cx| view.check_for_updates(cx)))
+                    .into_any_element(),
+            ),
+            Updating::Checking => ("Asking GitHub for the newest version.".into(), busy("Checking".into())),
+            Updating::OnThePage(version) => (
+                match version {
+                    Some(version) => format!("Version {version} is on the download page.").into(),
+                    None => "The newest version is on the download page.".into(),
+                },
+                components::text_link("settings-updates", "Open the download page", None, cx)
+                    .on_click(|_, _, _| {
+                        let _ = commands::open_performance_settings("releases".into());
+                    })
+                    .into_any_element(),
+            ),
+            Updating::Ready(update) => {
+                let picked = update.clone();
+                (
+                    format!("Version {} is ready to install.", update.version).into(),
+                    Button::new("settings-update")
+                        .label("Update")
+                        .primary()
+                        .small()
+                        .on_click(cx.listener(move |view, _, window, cx| view.ask_update(picked.clone(), window, cx)))
+                        .into_any_element(),
+                )
+            }
+            Updating::Downloading(percent) => (
+                "Downloading. Cyron closes and opens again when it's done.".into(),
+                busy(format!("{}%", percent.load(Ordering::Relaxed))),
+            ),
+        };
+        setting_row("Updates", detail, control, cx)
+    }
+
+    fn ask_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.open_alert_dialog(cx, |dialog, _, _| {
+            dialog
+                .confirm()
+                .title("Reset settings?")
+                .description(
+                    "The theme follows Windows again, no folders are left out, and cleaning and advanced \
+                     tools turn off. Your files, history and the right-click menu stay as they are.",
+                )
+                .ok_text("Reset")
+                .on_ok(|_, window, cx| {
+                    commands::set_cleanup_mode(&core(cx).state, true);
+                    update_preferences(window, cx, Preferences::reset);
+                    theme::apply(ThemePreference::System, Some(window), cx);
+                    true
+                })
+        });
     }
 
     fn add_excluded(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -340,16 +497,7 @@ impl Render for SettingsView {
                 div().into_any_element(),
                 cx,
             ),
-            setting_row(
-                "Updates",
-                "Opens the download page in your browser. Cyron never goes online by itself.",
-                components::text_link("settings-updates", "Get the newest version", None, cx)
-                    .on_click(|_, _, _| {
-                        let _ = commands::open_performance_settings("releases".into());
-                    })
-                    .into_any_element(),
-                cx,
-            ),
+            self.update_row(cx),
             setting_row(
                 "Source code",
                 "Cyron's project page on GitHub.",
@@ -367,6 +515,16 @@ impl Render for SettingsView {
                     .on_click(|_, _, _| {
                         let _ = commands::open_performance_settings("support".into());
                     })
+                    .into_any_element(),
+                cx,
+            ),
+            setting_row(
+                "Reset settings",
+                "Puts the theme, cleaning, advanced tools and left-out folders back to how they started.",
+                Button::new("settings-reset")
+                    .label("Reset")
+                    .small()
+                    .on_click(cx.listener(|view, _, window, cx| view.ask_reset(window, cx)))
                     .into_any_element(),
                 cx,
             ),

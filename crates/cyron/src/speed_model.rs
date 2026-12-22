@@ -243,6 +243,55 @@ pub fn advice(one: &Recommendation) -> (String, String) {
     }
 }
 
+/* --------------------------------------------------------------- symptoms */
+
+/// What someone notices, where to look, and which advice answers it.
+pub struct Symptom {
+    pub label: &'static str,
+    pub tip: &'static str,
+    /// Empty means every kind of advice.
+    categories: &'static [&'static str],
+}
+
+pub const SYMPTOMS: [Symptom; 6] = [
+    Symptom {
+        label: "Everything",
+        tip: "If it slows down later, come back while it's happening.",
+        categories: &[],
+    },
+    Symptom {
+        label: "Starting up",
+        tip: "Fewer apps opening with Windows means a faster start. Startup apps lets you switch them off.",
+        categories: &["startup"],
+    },
+    Symptom {
+        label: "One app",
+        tip: "Use the app until it lags, then open Running apps to see what is busy.",
+        categories: &["cpu", "disk"],
+    },
+    Symptom {
+        label: "Short freezes",
+        tip: "Press Watch now while it happens. Cyron says if an app, or Windows and its drivers, caused it.",
+        categories: &["system", "cpu", "memory"],
+    },
+    Symptom {
+        label: "A full disk",
+        tip: "Windows needs free space for updates and temporary files.",
+        categories: &["storage", "disk"],
+    },
+    Symptom {
+        label: "A loud fan",
+        tip: "A fan speeds up when the processor stays busy. Right now shows how busy it is.",
+        categories: &["cpu"],
+    },
+];
+
+impl Symptom {
+    pub fn answers(&self, one: &Recommendation) -> bool {
+        self.categories.is_empty() || self.categories.contains(&one.category.as_str())
+    }
+}
+
 /* ---------------------------------------------------------------- capture */
 
 #[derive(Clone, Debug)]
@@ -293,6 +342,15 @@ pub fn capture_result(readings: &[Reading]) -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_kind_of_advice_answers_a_symptom() {
+        for category in ["startup", "cpu", "disk", "memory", "storage", "system"] {
+            let answers = |one: &&Symptom| one.categories.is_empty() || one.categories.contains(&category);
+            // The first shows everything; one of the others has to fit too.
+            assert!(SYMPTOMS.iter().filter(answers).count() > 1, "{category}");
+        }
+    }
 
     fn process(name: &str, pid: u32, cpu: f64, window: bool, critical: bool) -> LiveProcess {
         LiveProcess {

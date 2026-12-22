@@ -77,7 +77,7 @@ impl PerformanceView {
     fn follow_advice(&mut self, one: &Recommendation, cx: &mut Context<Self>) {
         let action = &one.action;
         match (action.kind.as_str(), &action.target_id, &action.page) {
-            ("startup", Some(id), _) => self.switch_startup(id.clone(), false, cx),
+            ("startup", Some(id), _) => self.switch_startup(vec![id.clone()], false, cx),
             ("view", ..) => cx.emit(OpenStorage),
             ("page", _, Some(page)) if page != "task-manager" => {
                 let page = page.clone();
@@ -124,7 +124,7 @@ impl PerformanceView {
             .child(
                 Button::new(SharedString::from(format!("advice-{}", one.id)))
                     .label(label)
-                    .disabled(self.switching.is_some())
+                    .disabled(self.switching)
                     .on_click(cx.listener(move |view, _, _, cx| view.follow_advice(&pressed, cx))),
             )
     }
@@ -340,8 +340,34 @@ impl PerformanceView {
         };
         let expert = advanced(cx);
         let p = *cx.palette();
-        let advice: Vec<Div> =
-            snapshot.recommendations.iter().map(|one| self.advice_card(one, cx)).collect();
+        let symptom = &speed_model::SYMPTOMS[self.symptom];
+        let advice: Vec<Div> = snapshot
+            .recommendations
+            .iter()
+            .filter(|one| symptom.answers(one))
+            .map(|one| self.advice_card(one, cx))
+            .collect();
+        let labels: Vec<SharedString> = speed_model::SYMPTOMS.iter().map(|one| one.label.into()).collect();
+        let view = cx.entity();
+        let question = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .child(ui::section_title("What feels slow?", cx))
+            .child(ui::segmented(
+                "speed-symptom",
+                &labels,
+                self.symptom,
+                move |index, _, cx| {
+                    view.update(cx, |view, cx| {
+                        view.symptom = index;
+                        cx.notify();
+                    })
+                },
+                cx,
+            ));
         let summary = ui::card(cx)
             .flex()
             .gap_6()
@@ -410,14 +436,20 @@ impl PerformanceView {
             .flex()
             .flex_col()
             .gap_4()
+            .child(question)
             .when(calm, |this| {
                 this.child(ui::banner(
                     Tone::Safe,
-                    "Nothing is slowing this PC down right now",
-                    "If it slows down later, come back while it's happening.",
+                    if self.symptom == 0 {
+                        "Nothing is slowing this PC down right now"
+                    } else {
+                        "Nothing Cyron measured explains this right now"
+                    },
+                    symptom.tip,
                     cx,
                 ))
             })
+            .when(!calm && self.symptom > 0, |this| this.child(ui::muted(symptom.tip, cx)))
             .children(advice)
             .child(summary)
             .child(self.capture_card(cx))

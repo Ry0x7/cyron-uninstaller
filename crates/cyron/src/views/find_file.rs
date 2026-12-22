@@ -7,7 +7,8 @@
 use cyron_core::commands;
 use cyron_core::searchindex::{SearchIndexPage, SearchIndexStatus, SearchQueryOptions};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
 use gpui_kit::component::{Icon, Sizable, WindowExt};
@@ -18,7 +19,7 @@ use gpui_kit::{
 };
 
 use crate::format;
-use crate::runtime::{core, run};
+use crate::runtime::{core, run, Preferences};
 use crate::theme::{metrics, PaletteExt};
 use crate::ui;
 
@@ -38,6 +39,16 @@ const KINDS: [(&str, &str); 6] = [
 const ORDERS: [(&str, bool, &str); 3] =
     [("name", false, "Name"), ("size", true, "Biggest"), ("modified", true, "Newest")];
 
+type Exact = fn(&mut SearchQueryOptions) -> &mut bool;
+
+/// Ways to match more exactly, shown with the advanced tools.
+const EXACT: [(&str, Exact); 4] = [
+    ("Match capitals", |options| &mut options.match_case),
+    ("Whole words", |options| &mut options.whole_word),
+    ("Look in folder names too", |options| &mut options.match_path),
+    ("Regular expression", |options| &mut options.regex),
+];
+
 pub struct FindFile {
     input: Entity<InputState>,
     status: SearchIndexStatus,
@@ -48,6 +59,8 @@ pub struct FindFile {
     building: bool,
     kind: usize,
     order: usize,
+    /// Which of [`EXACT`] are ticked.
+    exact: [bool; EXACT.len()],
     /// How opening or saving went, when there is something to say.
     note: Option<Result<String, String>>,
     _subscription: Subscription,
@@ -62,7 +75,8 @@ impl FindFile {
             }
         });
         let status = commands::search_index_status(&core(cx).state);
-        Self {
+        let reading = status.building || status.state == "loading";
+        let mut view = Self {
             input,
             status,
             results: None,
@@ -70,9 +84,14 @@ impl FindFile {
             building: false,
             kind: 0,
             order: 0,
+            exact: [false; EXACT.len()],
             note: None,
             _subscription: subscription,
+        };
+        if reading {
+            view.watch_build(cx);
         }
+        view
     }
 
     /// Opens the dialog over the current screen, focused on the field.
@@ -116,14 +135,20 @@ impl FindFile {
 
     fn options(&self, cx: &App) -> SearchQueryOptions {
         let (sort, descending, _) = ORDERS[self.order];
-        SearchQueryOptions {
+        let mut options = SearchQueryOptions {
             query: self.input.read(cx).value().trim().to_string(),
             filter: KINDS[self.kind].0.into(),
             sort: sort.into(),
             descending,
             limit: LIMIT,
             ..SearchQueryOptions::default()
+        };
+        if cx.global::<Preferences>().show_advanced {
+            for ((_, field), on) in EXACT.iter().zip(self.exact) {
+                *field(&mut options) = on;
+            }
         }
+        options
     }
 
     /// Opens the file the way Explorer would, or shows it there.
@@ -180,6 +205,23 @@ impl FindFile {
             .gap_2()
             .child(ui::segmented("find-kind", &kinds, self.kind, pick(|view, index| view.kind = index), cx))
             .child(ui::segmented("find-order", &orders, self.order, pick(|view, index| view.order = index), cx))
+    }
+
+    fn exact_choices(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div().flex().flex_wrap().gap_4().children(EXACT.iter().enumerate().map(|(index, (label, _))| {
+            Checkbox::new(("find-exact", index)).label(*label).small().checked(self.exact[index]).on_click(cx.listener(
+                move |view, on: &bool, _, cx| {
+                    view.exact[index] = *on;
+                    view.search(cx);
+                },
+            ))
+        }))
+    }
+
+    /// Search then covers what was read so far, or all of an older list.
+    fn stop_reading(&mut self, cx: &mut Context<Self>) {
+        self.status = commands::cancel_search_index_build(&core(cx).state);
+        cx.notify();
     }
 
     fn build_index(&mut self, cx: &mut Context<Self>) {
@@ -244,6 +286,11 @@ impl FindFile {
             )
             .when(!self.status.message.is_empty(), |this| {
                 this.child(ui::muted(self.status.message.clone(), cx))
+            })
+            .when(busy && self.status.state != "loading", |this| {
+                this.child(div().pt_1().flex().child(
+                    Button::new("find-stop").label("Stop").small().on_click(cx.listener(|this, _, _, cx| this.stop_reading(cx))),
+                ))
             })
             .when(!busy, |this| {
                 this.child(
@@ -350,6 +397,7 @@ impl FindFile {
 impl Render for FindFile {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ready = self.status.ready;
+        let reading = self.status.building;
         div()
             .flex()
             .flex_col()
@@ -362,24 +410,53 @@ impl Render for FindFile {
             .map(|this| {
                 if ready {
                     let found = matches!(&self.results, Some(Ok(page)) if !page.items.is_empty());
-                    this.when(self.results.is_some(), |this| this.child(self.choices(cx))).child(self.results(cx)).when(found, |this| {
-                        this.child(
+                    this.when(self.results.is_some(), |this| this.child(self.choices(cx)))
+                    .when(cx.global::<Preferences>().show_advanced, |this| this.child(self.exact_choices(cx)))
+                    .child(self.results(cx))
+                    .child(
                             div().flex().items_center().justify_between().gap_3().child(
                                 match &self.note {
                                     Some(Ok(text)) => ui::muted(text.clone(), cx),
                                     Some(Err(reason)) => ui::inline_error(reason.clone(), cx),
-                                    None => ui::muted("Click to show it in File Explorer. Right-click for more.", cx),
+                                    None if reading => ui::muted("Reading the file lists again. You can search meanwhile.", cx),
+                                    None if !self.status.complete => {
+                                        ui::muted("Some files are missing, because the reading stopped early.", cx)
+                                    }
+                                    None if found => {
+                                        ui::muted("Click to show it in File Explorer. Right-click for more.", cx)
+                                    }
+                                    None => ui::muted("", cx),
                                 }
                                 .min_w_0(),
                             )
                             .child(
-                                Button::new("find-save")
-                                    .label("Save as a list")
-                                    .small()
-                                    .on_click(cx.listener(|view, _, _, cx| view.save_list(cx))),
+                                div()
+                                    .flex()
+                                    .flex_none()
+                                    .gap_2()
+                                    .child(if reading {
+                                        Button::new("find-stop")
+                                            .label("Stop")
+                                            .small()
+                                            .on_click(cx.listener(|view, _, _, cx| view.stop_reading(cx)))
+                                    } else {
+                                        Button::new("find-again")
+                                            .label("Read lists again")
+                                            .ghost()
+                                            .small()
+                                            .tooltip("Finds files that are missing here. It can take a few minutes.")
+                                            .on_click(cx.listener(|view, _, _, cx| view.build_index(cx)))
+                                    })
+                                    .when(found, |this| {
+                                        this.child(
+                                            Button::new("find-save")
+                                                .label("Save as a list")
+                                                .small()
+                                                .on_click(cx.listener(|view, _, _, cx| view.save_list(cx))),
+                                        )
+                                    }),
                             ),
                         )
-                    })
                 } else {
                     this.child(self.not_ready(cx))
                 }

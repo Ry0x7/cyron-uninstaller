@@ -36,6 +36,7 @@ pub mod storage;
 pub mod store;
 pub mod system;
 pub mod uninstall;
+pub mod updates;
 mod uninstall_process;
 pub mod volumes;
 

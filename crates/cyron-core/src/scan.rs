@@ -2,6 +2,7 @@ use crate::fs::{self, DirEntryInfo};
 use crate::storage::Accumulator;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -116,6 +117,31 @@ pub struct Measured {
     pub dir_count: u64,
     pub elapsed_ms: u64,
     pub errors: Vec<String>,
+}
+
+/// Saves a finished map: everything when the name ends in `.json`, otherwise
+/// a table with one row for each folder and file.
+pub fn save(result: &ScanResult, to: &Path) -> Result<(), String> {
+    let failed = |error: std::io::Error| format!("The list couldn't be saved: {error}");
+    let mut out = std::io::BufWriter::new(std::fs::File::create(to).map_err(failed)?);
+    if to.extension().is_some_and(|end| end.eq_ignore_ascii_case("json")) {
+        serde_json::to_writer_pretty(&mut out, result).map_err(|error| failed(error.into()))?;
+    } else {
+        out.write_all(b"Path,Name,Kind,SizeBytes,SizeOnDiskBytes,Files,Folders,Modified\r\n").map_err(failed)?;
+        save_rows(&mut out, &result.root)?;
+    }
+    out.flush().map_err(failed)
+}
+
+fn save_rows(out: &mut impl Write, node: &ScanNode) -> Result<(), String> {
+    for text in [display_path(&node.path).as_str(), &node.name, &node.kind] {
+        crate::searchindex::write_csv_field(out, text)?;
+        out.write_all(b",").map_err(|error| error.to_string())?;
+    }
+    let modified = node.modified.map_or(String::new(), |at| at.to_string());
+    write!(out, "{},{},{},{},{modified}\r\n", node.size, node.allocated, node.file_count, node.dir_count)
+        .map_err(|error| error.to_string())?;
+    node.children.iter().try_for_each(|child| save_rows(out, child))
 }
 
 /// Strips the `\\?\` verbatim prefix a canonicalized local path carries, for
@@ -1176,6 +1202,15 @@ mod tests {
             .iter()
             .any(|stat| stat.extension.is_empty()));
         assert_eq!(result.largest_files[0].name, "video.mp4");
+
+        let out = TempDir::new("stats-saved");
+        let (table, whole) = (out.path().join("map.csv"), out.path().join("map.json"));
+        save(&result, &table).unwrap();
+        save(&result, &whole).unwrap();
+        let rows = std::fs::read_to_string(table).unwrap();
+        assert!(rows.lines().any(|row| row.contains("video.mp4,file,5000,")), "{rows}");
+        let whole: serde_json::Value = serde_json::from_slice(&std::fs::read(whole).unwrap()).unwrap();
+        assert_eq!(whole["fileCount"], 3);
     }
 
     #[test]
