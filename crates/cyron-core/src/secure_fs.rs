@@ -57,6 +57,7 @@ const FILE_CREATE: u32 = 2;
 const OPT_DIRECTORY: u32 = 0x1;
 const OPT_SYNC: u32 = 0x20;
 const OPT_NON_DIRECTORY: u32 = 0x40;
+const OPT_DELETE_ON_CLOSE: u32 = 0x1000;
 const OPT_BACKUP: u32 = 0x4000;
 const OPT_NO_RECALL: u32 = 0x40_0000;
 const OPT_REPARSE: u32 = 0x20_0000;
@@ -317,7 +318,7 @@ pub fn open(path: &Path, access: u32) -> FsResult<Handle> {
 }
 
 /// Opens the folder `path`, creating what is missing, and returns the last
-/// folder held so nobody can rename it or turn it into a link meanwhile.
+/// folder held so nobody can rename it meanwhile. See [`Handle::pin`].
 pub fn open_or_create_folder(path: &Path, created: &mut Vec<PathBuf>) -> FsResult<Handle> {
     let (drive, names) = split(path)?;
     let mut current = open_drive(drive, path)?;
@@ -325,25 +326,16 @@ pub fn open_or_create_folder(path: &Path, created: &mut Vec<PathBuf>) -> FsResul
     let last = names.len() - 1;
     for (index, name) in names.iter().enumerate() {
         shown.push(OsString::from_wide(name));
-        // Listing access makes the share mode count, which is what holds it.
+        // Listing access makes the share mode count. Without delete sharing
+        // the folder can't be renamed; writing must stay shared, because
+        // moving a file in opens the folder for writing.
         let (access, share) = if index == last {
-            (ACCESS_ATTRIBUTES | ACCESS_LIST, SHARE_READ)
+            (ACCESS_ATTRIBUTES | ACCESS_LIST, SHARE_READ | SHARE_WRITE)
         } else {
             (ACCESS_ATTRIBUTES, SHARE_ALL)
         };
         let next = match nt_open(Some(&current), name, access, share, FILE_OPEN, OPT_DIRECTORY, &shown)
         {
-            // Another program is adding files here right now. Hold it against
-            // renames only; it isn't empty, so it can't become a link.
-            Err(error) if error.refusal == Refusal::InUse && index == last => nt_open(
-                Some(&current),
-                name,
-                access,
-                SHARE_READ | SHARE_WRITE,
-                FILE_OPEN,
-                OPT_DIRECTORY,
-                &shown,
-            )?,
             Err(error) if error.refusal == Refusal::Missing => {
                 let made = nt_open(
                     Some(&current),
@@ -366,6 +358,18 @@ pub fn open_or_create_folder(path: &Path, created: &mut Vec<PathBuf>) -> FsResul
 }
 
 impl Handle {
+    /// Keeps this folder from becoming a link while the answer lives: only an
+    /// empty folder can, and this puts a file in it that nobody else can
+    /// remove and that disappears by itself.
+    pub fn pin(&self, shown: &Path) -> FsResult<Handle> {
+        let name = format!(".cyron-{}", crate::leftovers::generate_crypto_nonce(8));
+        let wide: Vec<u16> = name.encode_utf16().collect();
+        let options = OPT_NON_DIRECTORY | OPT_DELETE_ON_CLOSE;
+        let pin = nt_open(Some(self), &wide, ACCESS_DELETE, 0, FILE_CREATE, options, shown)?;
+        refuse_link(self, shown)?;
+        Ok(pin)
+    }
+
     /// Opens a name inside this folder. A link is opened as itself.
     pub fn child(&self, name: &OsStr, access: u32, shown: &Path) -> FsResult<Handle> {
         let wide: Vec<u16> = name.encode_wide().collect();
