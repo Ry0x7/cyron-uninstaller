@@ -42,10 +42,14 @@ jobs:
           (Get-ItemProperty $k).ConsentPromptBehaviorAdmin
           # Throwaway machine: answer Yes to the permission question by itself.
           Set-ItemProperty $k ConsentPromptBehaviorAdmin 0
-          schtasks /create /tn CyronUnelevated /tr C:\cyrontest\go.cmd /sc once /st 23:59 /rl LIMITED /it /f
-          schtasks /run /tn CyronUnelevated
-          foreach ($i in 1..40) { Start-Sleep 1; if ((Test-Path C:\cyrontest\out.txt) -and (Select-String -Quiet OUTCOME C:\cyrontest\out.txt)) { break } }
-          schtasks /query /tn CyronUnelevated /v /fo list | Select-String "Result|Status"
+          # The runner's own account always has full rights, so use a second one.
+          $pw = ConvertTo-SecureString ("Aa1!" + [guid]::NewGuid().ToString("N")) -AsPlainText -Force
+          New-LocalUser cyrontest -Password $pw | Out-Null
+          Add-LocalGroupMember -SID S-1-5-32-544 -Member cyrontest
+          icacls C:\cyrontest /grant "cyrontest:(OI)(CI)F" | Out-Null
+          $c = New-Object Management.Automation.PSCredential("cyrontest", $pw)
+          Start-Process C:\cyrontest\go.cmd -Credential $c -WorkingDirectory C:\cyrontest
+          foreach ($i in 1..60) { Start-Sleep 1; if ((Test-Path C:\cyrontest\out.txt) -and (Select-String -Quiet OUTCOME C:\cyrontest\out.txt)) { break } }
           Get-Content C:\cyrontest\out.txt
           Test-Path $f
           Get-Process helper -ErrorAction SilentlyContinue
