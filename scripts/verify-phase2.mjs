@@ -14,7 +14,6 @@ import process from "node:process";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CARGO_TIMEOUT_MS = 20 * 60 * 1000;
-const NPM_TIMEOUT_MS = 10 * 60 * 1000;
 const MAX_BUFFER = 64 * 1024 * 1024;
 
 const USAGE = `Cyron Phase 2 verification
@@ -29,7 +28,6 @@ Runnable:
   --quarantine   cross-volume leftover quarantine tests
   --completion   vendor completion/reconciliation tests
   --safety       security boundary suite
-  --frontend     typecheck, Vitest, production build
   --regression   full Rust suite and docs:check
   --fixture      disposable Win32 install/uninstall example
 
@@ -38,10 +36,6 @@ Unavailable on this machine (fails closed):
   --live-msi     requires a disposable MSI product
   --manual-ui    record desktop evidence in the gate ledger instead
 `;
-
-function npmCommand() {
-  return process.platform === "win32" ? "npm.cmd" : "npm";
-}
 
 function run(command, args, timeout) {
   const result = spawnSync(command, args, {
@@ -90,7 +84,7 @@ function passedTests(output) {
 function cargoTest(args, timeout = CARGO_TIMEOUT_MS) {
   return run(
     process.execPath,
-    ["scripts/msvc-env.mjs", "cargo", "test", "--manifest-path", "src-tauri/Cargo.toml", ...args],
+    ["scripts/msvc-env.mjs", "cargo", "test", "--manifest-path", "crates/cyron-core/Cargo.toml", ...args],
     timeout,
   );
 }
@@ -120,34 +114,6 @@ function runFullRustSuite() {
     return result;
   }
   reportFailure("full Rust suite", result);
-  return null;
-}
-
-function runNpm(args, timeout = NPM_TIMEOUT_MS) {
-  // npm is a .cmd shim on Windows; invoke it through cmd.exe with the shim
-  // quoted so an installation path containing spaces is not split.
-  if (process.platform === "win32") {
-    return run(
-      process.env.ComSpec || "cmd.exe",
-      ["/d", "/c", `${npmCommand()} ${args.join(" ")}`],
-      timeout,
-    );
-  }
-  return run(npmCommand(), args, timeout);
-}
-
-function runNpmScript(label, script, { requireTests = false } = {}) {
-  const result = runNpm(["run", script]);
-  if (!result.timedOut && result.status === 0) {
-    if (!requireTests) return result;
-    // Vitest colorizes the summary; strip ANSI before reading counts.
-    const plain = result.output.replace(/\u001b\[[0-9;]*m/g, "");
-    const match = plain.match(/Tests\s+(\d+)\s+passed/);
-    if (match && Number(match[1]) > 0) return result;
-    reportFailure(`${label} (no passing tests found)`, result);
-    return null;
-  }
-  reportFailure(label, result);
   return null;
 }
 
@@ -210,13 +176,6 @@ const handlers = {
     return mark("PHASE2_SAFETY_OK");
   },
 
-  "--frontend": () => {
-    if (!runNpmScript("TypeScript typecheck", "typecheck")) return false;
-    if (!runNpmScript("frontend tests", "test", { requireTests: true })) return false;
-    if (!runNpmScript("production frontend build", "build")) return false;
-    return mark("PHASE2_FRONTEND_OK");
-  },
-
   "--regression": () => {
     if (!runFullRustSuite()) return false;
     if (!runDocsCheck()) return false;
@@ -231,7 +190,7 @@ const handlers = {
         "cargo",
         "run",
         "--manifest-path",
-        "src-tauri/Cargo.toml",
+        "crates/cyron-core/Cargo.toml",
         "--example",
         "phase2_win32_fixture",
       ],

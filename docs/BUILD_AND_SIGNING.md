@@ -6,19 +6,18 @@ This document describes how to compile, package, sign, and verify Cyron Uninstal
 
 ## 1. Prerequisites & Toolchain Setup
 
-Cyron is built with **Tauri v2**, **Rust**, and **React 19 / TypeScript / Vite 7**. It runs exclusively on 64-bit Windows and invokes native Win32 APIs directly.
+Cyron is written in **Rust** with a **GPUI** window. It runs exclusively on 64-bit Windows and invokes native Win32 APIs directly.
 
 ### Required Software:
 - **Windows 10 (1809+) or Windows 11** (x64)
-- **Node.js 22.23.4+ (LTS) or 24.22.1+** and `npm` (declared in `package.json` `engines`; older patches warn `EBADENGINE` from the WebDriver test stack)
+- **Node.js 22** or newer for the helper scripts. There are no npm packages to install.
 - **Rust stable (1.77+)** targeting `x86_64-pc-windows-msvc`
 - **Visual Studio 2022 Build Tools** with the *Desktop development with C++* workload
 - **Windows 10/11 SDK** (provides `signtool.exe` and Win32 headers)
-- **Evergreen Microsoft Edge WebView2 Runtime** (pre-installed on Windows 11 and current Windows 10)
 
 > [!IMPORTANT]
 > Git for Windows bundles a coreutils `link.exe` that shadows the Microsoft Visual C++ linker.
-> To prevent linker collisions, all compilation scripts and npm build commands use `node scripts/msvc-env.mjs`, which locates Visual Studio via `vswhere` and configures the environment automatically.
+> To prevent linker collisions, the build commands use `node scripts/msvc-env.mjs`, which locates Visual Studio via `vswhere` and configures the environment automatically.
 
 ---
 
@@ -27,44 +26,40 @@ Cyron is built with **Tauri v2**, **Rust**, and **React 19 / TypeScript / Vite 7
 Run these commands from the repository root in PowerShell:
 
 ```powershell
-# 1. Install dependencies
-npm install
-
-# 2. Validate types and run test suites
-npm run typecheck
+# 1. Run the tests
 npm test
 npm run docs:check
 
-# 3. Development desktop window (debug build, loads Vite dev server)
-npm run dev:desktop
+# 2. Open the app (debug build)
+npm run dev
 
-# 4. Standalone debug binary (no installer bundling)
-npm run build:desktop
+# 3. Debug executable only
+npm run build
 
-# 5. Build unsigned production release bundles (NSIS setup & WiX MSI)
+# 4. Build unsigned production release bundles (NSIS setup & WiX MSI)
 npm run build:unsigned
 
-# 5a. Same bundles, as the release workflow builds them. GPUI releases make no
+# 4a. Same bundles, as the release workflow builds them. GPUI releases make no
 #     updater signature; see "Updater Signing" below.
 npm run build:release
 
-# 6. Build and sign release bundles with Chryypt Organization certificate
+# 5. Build and sign release bundles with Chryypt Organization certificate
 npm run build:signed
 
-# 7. Verify Authenticode cryptographic integrity & run negative checks
+# 6. Verify Authenticode cryptographic integrity & run negative checks
 npm run verify:signatures
 
-# 8. Verify Windows PE VERSIONINFO, MSI properties, and NSIS headers
+# 7. Verify Windows PE VERSIONINFO, MSI properties, and NSIS headers
 npm run verify:metadata
 ```
 
 ### Build Types Explained:
-- **`npm run build:desktop`**: Invokes `tauri build --debug --no-bundle`. Emits `src-tauri/target/debug/cyron.exe` with embedded production assets; it runs standalone and is the executable used by the desktop E2E suite. The debug profile is not an optimized release build.
+- **`npm run build`**: Runs `cargo build` and leaves `target/debug/cyron.exe`. The debug profile is not an optimized release build.
 - **`npm run build:unsigned`**: Runs `cargo build -p cyron --release --locked`, then `scripts/package-windows.mjs`, which builds the per-user NSIS setup from `packaging/windows/cyron.nsi` (NSIS 3) and the per-machine MSI from `packaging/windows/cyron.wxs` (WiX Toolset v5 with `WixToolset.UI.wixext`) under `target/release/bundle/`. Artifacts are Authenticode-unsigned (`UNSIGNED_RC`).
 - **`npm run build:release`**: The same command; the release workflow runs it as `node scripts/package-windows.mjs` after its own cargo build.
 
 The GPUI app is a separate product, **Cyron Uninstaller GPUI**, that installs beside the Tauri-era **Cyron Uninstaller** (0.2.10 and earlier). It has its own name, install folder (`%LOCALAPPDATA%\Cyron Uninstaller GPUI`, or `Program Files\Cyron Uninstaller GPUI` for the MSI), uninstall entry, shortcuts, `HKCU\Software\Chryypt\Cyron Uninstaller GPUI` key and MSI UpgradeCode, so installing, updating or removing one never touches the other. Both read and write the same app data in `%APPDATA%\dev.cyron.uninstaller`. The next GPUI release needs a version above 0.2.10.
-- **`npm run build:signed`**: Builds release bundles and invokes `scripts/sign-build.ps1` to sign `cyron.exe`, NSIS setup, and WiX MSI packages with the Chryypt Organization Authenticode certificate (`CHRYYPT_SIGNED`). Authenticode signing is separate from the Tauri updater signature.
+- **`npm run build:signed`**: Builds release bundles and invokes `scripts/sign-build.ps1` to sign `cyron.exe`, NSIS setup, and WiX MSI packages with the Chryypt Organization Authenticode certificate (`CHRYYPT_SIGNED`).
 
 ---
 
@@ -76,7 +71,6 @@ Cyron classifies build and release artifacts into:
 |---|---|---|---|
 | `UNSIGNED_RC` | None | Maintainers & core developers | Private testing; verify SHA-256 against `SHA256SUMS.txt`. |
 | `CHRYYPT_SIGNED` | Self-signed certificate (`CN=Chryypt Organization`) | Local or manually signed builds | Authenticode-signed binaries and installers; cryptographically intact but not publicly trusted. |
-| `UPDATER_SIGNED` | Minisign signature from the Tauri updater key | In-app update packages | Verifies the NSIS setup against the committed updater public key; separate from Authenticode trust. |
 
 ---
 
@@ -113,45 +107,12 @@ GPUI releases make no updater signature, and the release workflow no longer read
 secrets. Tauri-era installs check `releases/latest/download/latest.json`; each GPUI release attaches
 the v0.2.10 `latest.json` unchanged (`scripts/verify-legacy-updater-feed.mjs` checks it first), so
 those installs keep reporting that 0.2.10 is current and are never offered the GPUI setup. Older
-0.2.x installs can still update to 0.2.10. The rest of this section describes how the Tauri-era
-feed was signed; keep the private key backed up in case a 0.2.x fix release is ever needed.
+0.2.x installs can still update to 0.2.10. The GPUI app has no in-app updater; it opens the
+releases page.
 
-```powershell
-# One-time key generation. Keep the private key out of Git.
-npm run tauri -- signer generate -w .tauri/cyron-updater.key
-
-# Build the release feed after setting the key path or content.
-$env:TAURI_SIGNING_PRIVATE_KEY = (Resolve-Path ".tauri/cyron-updater.key").Path
-npm run build:release
-node scripts/generate-updater-manifest.mjs --tag v<version>
-npm run verify:updater
-```
-
-The matching public key was committed in `src-tauri/tauri.conf.json` under `plugins.updater.pubkey`
-(removed with the GPUI move; see git history before `7f9fb21`) and is built into every installed 0.2.x
-copy, so any further 0.2.x release must be signed with the same private key. The GPUI app itself has
-no in-app updater yet. The Tauri-era release workflow read the private key and optional password
-from repository secrets:
-
-- `TAURI_SIGNING_PRIVATE_KEY`
-- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (empty if the key has no password)
-
-From a checkout that holds the generated key, set the content secret without printing it:
-
-```powershell
-gh secret set TAURI_SIGNING_PRIVATE_KEY < .tauri/cyron-updater.key
-# Only if the key has a password:
-gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-```
-
-`build:release` writes the signed NSIS setup and its `.sig` next to the normal bundle. The manifest
-script embeds that signature and the GitHub release asset URL in `latest.json` under
-`windows-x86_64-nsis`; the workflow uploads the setup, MSI, standalone executable, manifest and
-checksums. The updater downloads the NSIS setup only after the user confirms, so the per-user
-installer path remains the update path. The manifest deliberately has no generic
-`windows-x86_64` or `windows-x86_64-msi` entry: Tauri would otherwise hand the per-user NSIS
-package to an MSI installation. The app enables the check only for an NSIS bundle; MSI
-installations are directed to the release page instead.
+A 0.2.x fix release would have to be built and signed from the `v0.2.10` tag, which still holds the
+Tauri app, its signing scripts and their instructions. It needs the same private key, because the
+matching public key is built into every installed 0.2.x copy.
 
 > [!IMPORTANT]
 > Back up the updater private key. Existing installations trust the public key embedded in the app;
@@ -165,7 +126,7 @@ Windows metadata is enforced consistently across all artifacts and audited autom
 
 - **Product Name**: `Cyron Uninstaller GPUI` (Tauri-era releases up to 0.2.10: `Cyron Uninstaller`)
 - **File Description**: `Windows Application Uninstaller, Disk Analyzer & Cleaner`
-- **Version**: Derived dynamically from `package.json` and `tauri.conf.json` (`0.2.6`)
+- **Version**: `package.json` and the Cargo workspace, which must agree
 - **Original Filename**: `cyron.exe`
 - **Publisher**: `Chryypt`
 - **Copyright**: `Copyright © 2026 Chryypt`
@@ -173,14 +134,12 @@ Windows metadata is enforced consistently across all artifacts and audited autom
 - **MSI UpgradeCode**: `{1B682DAD-2AD3-44B7-8461-BA5B96E6896E}` (Tauri-era: `{C2BCD648-205F-5904-9E5C-85726E376EC2}`)
 
 ### Generated Release Bundles:
-- **NSIS Setup (current user)**: `src-tauri/target/release/bundle/nsis/Cyron Uninstaller_0.2.6_x64-setup.exe`
-- **WiX MSI Package (per machine)**: `src-tauri/target/release/bundle/msi/Cyron Uninstaller_0.2.6_x64_en-US.msi`
-- **Standalone Binary**: `src-tauri/target/release/cyron.exe`
-- **Updater signature**: `src-tauri/target/release/bundle/nsis/Cyron Uninstaller_0.2.6_x64-setup.exe.sig`
-- **Updater manifest**: `src-tauri/target/release/bundle/latest.json`
+- **NSIS Setup (current user)**: `target/release/bundle/nsis/Cyron Uninstaller GPUI_<version>_x64-setup.exe`
+- **WiX MSI Package (per machine)**: `target/release/bundle/msi/Cyron Uninstaller GPUI_<version>_x64_en-US.msi`
+- **Standalone Binary**: `target/release/cyron.exe`
 
 The WiX package is per-machine and its install requires administrator elevation. The NSIS package
-installs per user under `%LOCALAPPDATA%\Cyron Uninstaller` and is the verified per-user path.
+installs per user under `%LOCALAPPDATA%\Cyron Uninstaller GPUI` and is the verified per-user path.
 
 ### Historical Verified Audit Build (2026-11-17, version 0.2.0)
 
@@ -244,7 +203,4 @@ Cyron strictly separates its application state from browser rendering caches:
     - `cleanup-log.json`: Audit log of cleanup and quarantine operations.
     - `quarantine\`: Active quarantine batches, manifests, and write-ahead recovery journals (`recovery_journal.jsonl`).
   - This directory is preserved across application upgrades.
-- **WebView2 Browser Cache**:
-  - Located at `%LOCALAPPDATA%\dev.cyron.uninstaller\EBWebView\` (`FOLDERID_LocalAppData`).
-  - Managed exclusively by the Microsoft Edge WebView2 runtime for web rendering caches, GPU caches, and local storage.
 - **No Telemetry**: Cyron contains no analytics, diagnostics uploads or background telemetry. The only network path is the user-initiated updater check described in section 4.

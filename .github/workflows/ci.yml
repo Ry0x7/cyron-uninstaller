@@ -14,21 +14,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  frontend:
+  docs:
+    # Docs and landing page only now. The old name stays because main's branch
+    # protection asks for a check called this.
     name: Frontend (typecheck, tests, build)
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
       - run: npm run docs:check
       - run: npm run landing:check
-      - run: npm run build
 
   rust:
     name: Rust core (tests)

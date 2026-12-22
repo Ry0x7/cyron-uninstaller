@@ -2,7 +2,7 @@
 
 ## Purpose and boundary
 
-Cyron is a Tauri v2 desktop application for Windows. Scanning is read-only: the backend enumerates
+Cyron is a Windows desktop application written in Rust, with a GPUI window. Scanning is read-only: the backend enumerates
 applications, measures folders, scans a disk tree, verifies duplicate files and reports storage
 categories and volumes. Cleaning is a separate, review-first path: the backend can move
 catalog cache files into a recoverable quarantine after a preview and an explicit plan confirmation.
@@ -16,13 +16,11 @@ communication for non-technical users.
 
 | Part | Implementation |
 | --- | --- |
-| Window/shell | Tauri v2, one native window (`main`), 1320×860, minimum 1000×680 |
-| Frontend | React 19 + TypeScript, Vite 7, no router |
-| Backend | Rust, `tauri`, `tauri-plugin-dialog`, `tauri-plugin-updater`, `tauri-plugin-process`, `winreg`, `windows-sys`, `sha2` |
-| Storage | localStorage (preferences, tree width), `history.json`, `cleanup-log.json`, `recovery_journal.jsonl` and `quarantine/` in the Tauri app-data dir |
-| Frontend tests | Vitest, 120 tests in 15 files |
-| Desktop E2E | WebdriverIO + `@wdio/tauri-service` + `tauri-driver` + matching `msedgedriver`, driving the compiled Tauri/WebView2 window; 10 journeys in 2 spec files |
-| Backend tests | `cargo test`: 273 passed (230 library, 26 security, 5 cleanup-stress, 5 scanner-stress, 3 Phase 3 project, 2 analyzer-actions, 1 real-system, 1 performance), 4 ignored |
+| Window | GPUI through `gpui-kit`, one native window, minimum 1000×680. A named pipe hands a second launch to the open one |
+| Backend | `cyron-core`: Rust, `winreg`, `windows-sys`, `sha2`. No UI dependency |
+| Storage | `ui-preferences.json`, `history.json`, `cleanup-log.json`, `recovery_journal.jsonl` and `quarantine/` in `%APPDATA%\dev.cyron.uninstaller` |
+| App tests | `cargo test -p cyron`: the rules behind each screen (`*_model.rs`, formatting, themes) |
+| Backend tests | `cargo test -p cyron-core`: library, security, cleanup-stress, scanner-stress, project, analyzer-actions, real-system and performance suites |
 
 Native APIs used by the backend:
 
@@ -38,33 +36,15 @@ Native APIs used by the backend:
 ## Repository layout
 
 ```text
-src/
-  App.tsx                     shell, sidebar, view switching
-  main.tsx                    React root + SettingsProvider
-  components/ui.tsx           Button, Badge, Panel, Drawer, Segmented, Toggle, ...
-  components/Icons.tsx        inline SVG icon set
-  features/overview/          Home summary: system, volumes, applications, cleanup, recent activity
-  features/uninstaller/       Applications inventory, uninstaller, batch queue, process manager & residual drawer
-  features/analyzer/          Storage & Cleanup → Disk space: scan controls, treemap, tree, filters, duplicates, storage
-  features/cleaner/           Storage & Cleanup → Cleanup: caches, Projects, preview drawer, execution
-  features/storage/           Storage & Cleanup destination shell and page tabs
-  features/activity/          History & Recovery → Activity
-  features/history/          History & Recovery destination shell, Recovery and cleanup log
-  features/performance/       live metrics, 20-second spike capture, kernel/driver/event evidence, startup checks, baselines, optional trace
-  features/settings/          theme, scan scope, exclusions, startup apps, Explorer integration, safety, updates
-  lib/api.ts                  typed invoke wrapper + cached cache-inventory request
-  lib/updates.ts              updater check, progress, close and relaunch wrapper
-  lib/types.ts                shared IPC contract (camelCase)
-  lib/analyzerFilters.ts      tree/file filtering, sorting and filtered totals
-  lib/treemap.ts              squarified treemap layout
-  lib/categories.ts           extension → category → color
-  lib/risk.ts                 safe / caution / protected vocabulary
-  lib/settings.tsx            persisted settings context
-  lib/hooks.ts                useAsync, useDebouncedValue, useEscape
-  styles/tokens.css           light/dark design tokens
-  styles/app.css              layout, panels, tables, forms and responsive rules
-  styles/app.css              shell, primitives and shared layout
-src-tauri/
+crates/cyron/src/             the window
+  main.rs                     startup, single instance, the --mcp hand-off
+  shell.rs                    sidebar, screen switching, keyboard shortcuts, Explorer routes
+  runtime.rs                  runs backend work off the UI thread, preferences
+  theme.rs, ui.rs, components.rs   colors, sizes and shared pieces
+  review_sheet.rs             the last look before anything is removed
+  *_model.rs                  the rules behind a screen, with their tests
+  views/                      one file or folder per screen
+crates/cyron-core/            the backend
   src/apps.rs                 multi-source application discovery (Win32, Store/MSIX, Steam, Portable)
   src/fs.rs                   native directory enumeration + std::fs fallback
   src/mft.rs                  NTFS MFT reader and subtree construction
@@ -84,8 +64,8 @@ src-tauri/
   src/providers.rs            declarative cleanup provider system, schema validator, safety enforcement
   src/volumes.rs              local volume capacity
   src/history.rs              app-data history persistence
-  src/commands.rs             validated Tauri command layer
-  src/lib.rs                  state, dialog plugin, command registration
+  src/commands.rs             validated command layer
+  src/lib.rs                  shared state and startup routes
   tests/real_system.rs        live registry/cache/scan integration test
   tests/security.rs           permission boundaries, protected paths, links, fixtures
   tests/cleanup_stress.rs     locked files, cancellation, wide cleanup fixtures
@@ -108,7 +88,7 @@ scripts/                      MSVC env shim, build/bundle/binary/smoke/benchmark
 | `duplicates.rs` | Walks a root for files at or above `minSize`, groups by size, confirms groups with 4 KiB head/tail SHA-256, then full streaming SHA-256. Tracks hard links by file id, polls cancellation, emits `cyron-duplicate-progress`, caps candidates/groups/files and reports truncation. |
 | `storage.rs` | Classifies bytes into ten categories by known root and extension, marks known vs inferred confidence, buckets files by age, and derives up to six explained insights (large, old, developer-heavy). |
 | `caches.rs` | Fixed catalog of 66 developer, AI, container and Windows cache locations. Expands `%VAR%` segments, resolves paths, measures each existing folder with `scan::measure_path`, deduplicates paths and computes totals per risk level. Each target also records `install_state` (`detected`, `not-detected`, `unknown`); only an explicit `not-detected` appears as an orphaned cache and nothing is auto-selected. |
-| `devscan.rs` | Read-only developer-storage scanner. Discovers projects from package manifests, Git roots and framework metadata, measures only named regenerable artifacts (`node_modules`, `dist`, `build`, `target`, `.next/cache`, `.turbo`, Python caches and equivalents), records confidence and ownership evidence, and reports protected components (`.git`, `.env`, credentials, project databases, model weights) separately. Artifact ids are resolved from a server-held scan; no frontend path reaches cleanup. Also re-measures selected artifacts after a run for verification. |
+| `devscan.rs` | Read-only developer-storage scanner. Discovers projects from package manifests, Git roots and framework metadata, measures only named regenerable artifacts (`node_modules`, `dist`, `build`, `target`, `.next/cache`, `.turbo`, Python caches and equivalents), records confidence and ownership evidence, and reports protected components (`.git`, `.env`, credentials, project databases, model weights) separately. Artifact ids are resolved from a server-held scan; the window never supplies a path. Also re-measures selected artifacts after a run for verification. |
 | `providers.rs` | Declarative versioned (`schema_version: 1`) cleanup provider system. Enforces approved environment roots, validates path templates and patterns, rejects path traversals, wildcards in roots, and attempts to mark protected data safe. |
 | `cleanup.rs` | The primary cache cleanup engine. Resolves catalog ids to specs, enforces `guard_path`, plans and measures a preview, executes a server-held plan by moving files into a quarantine batch, and implements list/restore/purge plus the capped cleanup log. |
 | `mcp.rs` | Local MCP server for `cyron.exe --mcp` (newline-delimited JSON-RPC over stdio, routed in `main.rs` before the window starts). Tools: `scan_folder` and `prepare_cleanup_plan` (read-only) and `execute_cleanup_plan`. Plans reuse `cleanup::plan_specs_with_exclusions`, `guard_path`, `execute_plan` and `append_log`, are held server-side and bound by a SHA-256 digest, and execute only after an MCP elicitation that the person confirms with a one-time code. See [MCP.md](MCP.md). |
@@ -125,12 +105,12 @@ scripts/                      MSVC env shim, build/bundle/binary/smoke/benchmark
 | `history.rs` | Reads/writes `history.json` in the app-data directory, newest first, capped at 100, atomic temp-file replace with a direct-write fallback. Corrupt files read as empty. |
 | `searchindex.rs` | Native, read-only file index and Everything-compatible query engine. Walks every fixed local volume with `fs::read_dir` on up to four workers, records each accessible file/folder name, parent link, size, created/accessed/modified times and raw attributes, never follows reparse points, and never opens file contents. Entries live in compact name pools plus parallel vectors; full paths are reconstructed on demand. Only directory paths enter the lookup map, and a sorted name order answers name queries without sorting every match. Persists the index to `<app_data>\search-index.bin` with an atomic temp-file publish, loads it in the background at startup, and keeps it current with one recursive `ReadDirectoryChangesW` watcher per volume (add/remove/rename/metadata). The query parser supports AND/OR/NOT, quotes, wildcards, regex, `ext:`, `size:`, `dm:`/`dc:`/`da:`, `type:`/kind macros, `path:`, `attrib:`, `dupe:`, `empty:` and match-case/whole-word/path/regex options; results are sorted and paginated server-side. CSV/TXT export streams the selected or complete result set to a user-chosen destination, capped at 1,000,000 rows. It never executes a result path or writes to an indexed file. |
 | `commands.rs` | Path/job/plan validation, background execution, cancellation registries, single-use plan registries, Store removal plans, app lifecycle history, event emission, history and log recording, Explorer reveal, and validated IPC commands. |
-| `lib.rs` | Registers the single-instance, dialog, updater and process plugins, `AppState`, startup route resolution, the background load of the persisted search index, and all Tauri commands. `read_only` starts `true`. The single-instance plugin is registered first: a repeat launch, including another Explorer verb, exits before creating a window, stores its command line in the pending startup-route slot for the running webview, and restores and focuses the main window. |
+| `lib.rs` | `AppState`, startup route resolution and the background load of the saved search index. `read_only` starts `true`. The app takes a per-session lock first: a repeat launch, including another Explorer verb, sends its command line to the open window through a named pipe and exits without a window of its own. |
 
-## IPC surface
+## Command surface
 
-All payloads use `#[serde(rename_all = "camelCase")]`; the TypeScript mirror is
-`src/lib/types.ts`. Command arguments are camelCase on the JS side and snake_case in Rust.
+The window calls these functions in `commands.rs` directly. The table shows arguments and payloads as
+they serialize (camelCase); in Rust they are snake_case.
 
 | Command | Arguments | Returns | Notes |
 | --- | --- | --- | --- |
@@ -256,20 +236,11 @@ All three registries reject a job id that is already running instead of replacin
 flag, so a cancel call cannot target a flag that no longer controls the running task. Cleanup plan
 ids are opaque, single-use and swept when expired.
 
-## In-app updates
+## Updates
 
-**Settings → About → Software updates** is the only application network path. The Tauri updater
-plugin fetches the fixed `https://github.com/Ry0x7/cyron-uninstaller/releases/latest/download/latest.json`
-manifest only after the user clicks **Check for updates**. The manifest names the version, notes, a
-signed NSIS setup URL and the minisign signature checked against the public key in
-`tauri.conf.json`. Its only platform entry is `windows-x86_64-nsis`; an MSI installation is not
-offered the per-user NSIS package. Download progress is reported to the renderer; installation
-starts only after a native confirmation, and the Windows installer restarts Cyron when it finishes.
-There is no background polling, telemetry, caller-supplied URL or update private key in the
-application.
-Release builds use `src-tauri/tauri.release.conf.json` to create the updater signatures, and
-`scripts/generate-updater-manifest.mjs` writes `latest.json`. The updater private key is a local or
-CI secret; the public key is committed in `tauri.conf.json`.
+Cyron makes no network request. **Settings → About → Get the newest version** opens the GitHub
+releases page in the browser. 0.2.x installs have their own updater and stay on their own feed; see
+[Build and signing](BUILD_AND_SIGNING.md).
 
 Progress event payloads:
 
@@ -565,97 +536,26 @@ by file id; links and junctions are skipped.
 Project and artifact activity is informational: active (writes within 30 days), recent (180 days),
 old, or unknown. Nothing is preselected because a project is old or an artifact is large. `.git`,
 `.env`-style files, credentials, keys and model weights are measured into a separate protected list.
-The frontend never supplies a path; `preview_developer_cleanup` resolves artifact ids from the
+The window never supplies a path; `preview_developer_cleanup` resolves artifact ids from the
 server-held scan, and `verify_developer_cleanup` re-measures them after a run.
 
-## Frontend architecture
+## Window architecture
 
-`App` owns the active view and a `visited` list. Visited views stay mounted but `hidden`, so an
-in-progress scan or a populated table survives navigation; there is no router dependency. The
-sidebar has five primary destinations — Home, Applications, Storage & Cleanup, Performance, and
-History & Recovery — with Settings in the footer and a system/light/dark theme switch inside
-Settings. It is collapsible (persisted under `cyron.sidebar.collapsed`) and exposes `aria-current`.
-Hunter Mode is launched from **Find by window** inside Applications, not from navigation.
+`Workspace` in `shell.rs` owns the sidebar and one entity per screen, made on first visit and kept, so
+a scan under way survives moving around. The screens are Overview, Free up space, Apps, Leftovers and
+Speed, then Recently removed and Settings. The visual rules are in [DESIGN.md](DESIGN.md).
 
-The visual system is centralized in `src/styles/tokens.css`, shared primitives in
-`src/components/ui.tsx`, and the navigation and component rules in [DESIGN.md](DESIGN.md). Feature
-styles consume tokens instead of defining their own palette, radius or shadow scales.
-
-List views share three primitives. `src/lib/listView.ts` holds `sortRows` (stable, rows with no
-value sort last in either direction), `matchesQuery` and `useListPrefs(id, defaults, allowed)`, which
-remembers only sort, direction and filter under `cyron.view.<id>.v1`. A stored value that is no longer
-in `allowed` falls back to the default, and every storage call is wrapped in try/catch. Search text is
-never stored. `src/components/ListToolbar.tsx` is the search, filter, sort and count row, and
-`src/components/ContextMenu.tsx` (`useContextMenu`, `ContextMenu`, `pathEntries`, `menuGroups`) renders
-a viewport-clamped, keyboard-accessible menu in a portal. Menu actions call the same handlers as the row
-buttons, so every destructive path keeps its existing review plan; no menu adds a new IPC command.
-
-`SettingsProvider` reads `cyron.settings.v1`, writes changes back to localStorage, resolves
-`system` through `prefers-color-scheme`, and sets `data-theme` on `<html>`. Settings are:
-`theme`, `includeHidden`, `exclusions[]`, `projectRoots[]`, `readOnly`. Exclusions feed both
-`ScanOptions` and the cleanup preview; `projectRoots` extends the developer project scan without
-automatically selecting anything; `readOnly` is pushed to the backend with `set_cleanup_mode` so the
-UI and the backend switch always agree (the backend also defaults to read-only on its own).
-
-`lib/api.ts` is the single IPC boundary. It rejects with a clear message when the app runs outside
-Tauri, normalizes errors, and memoizes `list_caches` so Home and Storage & Cleanup share one
-measurement pass; `invalidateCaches()` forces the next request to run again after a cleanup changes
-files.
-
-### Views
-
-- **Home** joins volumes, application inventory, cache inventory and history. All figures come from
-  those responses; loading, error and empty states are explicit.
-- **Applications** filters/sorts the registry inventory, shows missing sizes as "—", opens a
-  drawer with metadata, real folder measurement and Explorer reveal, and launches Hunter Mode from
-  **Find by window**.
-- **Storage & Cleanup → Disk space** starts from volumes or the native folder picker, subscribes to
-  progress events filtered by a generated job id, supports cancel and cancels on unmount. Results
-  are nodes held in a stack for breadcrumbs. Tabs: **Map**, **Files**, **Duplicates**, **By type**.
-- **Treemap** measures its container with `ResizeObserver` (coalesced per animation frame), lays
-  out up to four levels with `nestedSquarify` in `lib/treemap.ts`, and draws them on one `<canvas>`.
-  Folders get a header strip and a frame so siblings separate visually; file tiles are colored by
-  extension category, folders whose contents were summarized are grey and load on demand (index
-  query first, focused directory scan fallback). Hover is hit-tested once per frame; invisible
-  top-level buttons keep keyboard and screen-reader access. Click selects, double-click/Enter
-  drills, hover shows the path and the share of the parent. Selection is shared with
-  the tree and details.
-- **Tree column** (`TreeView.tsx`) is a persistent, resizable (220–520 px, persisted) column with
-  virtualized rows, ARIA tree keyboard navigation, expand/collapse, scroll-to-selection and reset
-  when the scan root changes. It renders the pruned IPC tree, not a complete file listing.
-- **Filters** (`AnalyzerFilters.tsx`, `lib/analyzerFilters.ts`) filter by name, minimum size, age,
-  extension and type, and sort by size, name, files or modified date. Filtered totals are labelled
-  as such.
-- **Duplicates panel** cancels its job and resets when the scan scope changes, so an old folder's
-  report cannot be shown as the new folder's result.
-- **Storage panel** presents categories, confidence, age buckets and insights, and states that
-  observations are not removal guidance.
-- **Storage & Cleanup → Cleanup → Caches & leftovers** groups cache targets into Windows /
-  Applications / Developer tools / AI tools, filters by risk, category and search, expands rows for
-  path, impact and dates, and separates protected data into a read-only section. Selecting targets
-  opens a preview drawer that lists the planned files (capped at 400 with an explicit note),
-  skipped items, warnings and the quarantine promise; a confirmation checkbox enables the run.
-  Progress comes from `cyron-cleanup-progress` and results are per item.
-  The **Projects** tab (`DeveloperStorage.tsx`) scans recognised repositories on the selected
-  drives plus user-added folders, shows project activity, exact artifact evidence, rebuild/loss
-  copy and protected components, and sends only selected server-held artifact ids into the same
-  preview/cleanup engine. A successful run re-measures the selected artifacts and surfaces
-  remaining files and restorable quarantine batches.
-- **History & Recovery** combines **Activity** (persisted scans and cleanup runs with a two-step
-  clear confirmation that Escape cancels) and **Recovery** (quarantine restore/purge plus the
-  cleanup log). Opening Recovery refreshes quarantine so a just-finished run cannot look empty.
-- **Performance** (`features/performance/Performance.tsx`) renders measured system, disk, process,
-  startup and scheduled-task evidence, symptom guides, local baselines and the optional WPR trace.
-  The **Hardware** tab adds a CPU-Z-style read-only sheet (CPU identity, mainboard/BIOS, SMBIOS
-  modules and sensors) whose sensor list only contains sources the machine exposes. All sampling is
-  read-only; the two mutations are the existing reversible startup toggle and the Processes table's
-  **End task**, which goes through the separate review-first approval described above.
-- **Settings** validates exclusions (drive-letter or UNC paths, no wildcards), debounces saving by
-  450 ms, and resets to defaults. Appearance, scanning, startup, Explorer and safety each have a
-  dedicated tab.
-
-The treemap layout is pure TypeScript (`squarify`) with no chart dependency; extension families,
-colors and labels live in `lib/categories.ts`.
+- `runtime::run` runs a command on a background thread and hands the result back to the screen that
+  asked. Progress arrives as `HostEvent`s, which `Workspace` passes to the screens that show them.
+  Each scan carries an id, so a late result from an older one is dropped.
+- Rules that decide what is offered, ticked or said live in plain `*_model.rs` files with tests, apart
+  from the drawing code.
+- Every removal goes through `review_sheet.rs` or a confirmation that names the item, and then through
+  a server-held plan. The first cleanup of each session also asks to allow cleaning.
+- The disk map, duplicate files, project build files and the longer Speed and Settings sections show
+  only with **Show advanced tools** on. Explorer's right-click items open them directly.
+- Preferences are `ui-preferences.json`: theme, sidebar, advanced tools, hidden files, folders to leave
+  out and extra project folders.
 
 ## Store/MSIX inventory and removal
 
@@ -674,16 +574,13 @@ Windows Store, UWP, and modern packaged applications (MSIX) do not write standar
 
 | Data | Location | Lifetime |
 | --- | --- | --- |
-| Theme, scan scope, exclusions | `localStorage["cyron.settings.v1"]` | Until cleared by the user/profile reset |
-| Sidebar collapsed | `localStorage["cyron.sidebar.collapsed"]` | Same |
-| Tree column width | `localStorage["cyron.analyzer.treeWidth"]` | Same |
-| List sort, direction and filter | `localStorage["cyron.view.<id>.v1"]` | Same; Reset on each list clears it |
+| Theme, scan scope, folders to leave out | `<app_data_dir>/ui-preferences.json` | Until changed or the profile is removed |
 | Scan history | `<app_data_dir>/history.json` | Until cleared from Activity or the profile is removed |
 | Quarantine batches | `<app_data_dir>/quarantine/<run-id>/` | Until restored and retired or purged by the user |
 | Recovery journal | `<quarantine>/<run-id>/recovery_journal.jsonl` | Append-only per-move write-ahead log |
 | Application lifecycle history | `<app_data_dir>/app-history.json` | Newest 2,000 installed/removed records |
 | Cleanup log | `<app_data_dir>/cleanup-log.json` | Newest 100 entries |
-| Scan and duplicate results | Rust memory / React state | Session only |
+| Scan and duplicate results | Rust memory | Session only |
 | Pending cleanup plans | Rust memory (`AppState::plans`) | 10 minutes or until executed |
 | Pending uninstall plans | Rust memory (`AppState::uninstall_plans`) | 10 minutes or until executed |
 | Process snapshots | Rust memory (`AppState::process_snapshots`) | 5 minutes or until refreshed |
@@ -705,8 +602,7 @@ measurements and are not logged.
 - Command inputs are validated before use: job ids are 1–64 characters of `[A-Za-z0-9_-]`; paths must be non-empty, absolute, existing, canonicalized and directories.
 - Reparse points are skipped during traversal, preventing cycle and mount-point escapes.
 - Scan depth, returned child counts, retained nodes, file nodes, largest-file output, extension stats and keys, errors, tracked file ids, the native directory buffer and the MFT record budget are all capped.
-- The WebView runs with a strict CSP (`default-src 'self'`, IPC allowed, no remote scripts) and only the dialog-open and dialog-ask capabilities are granted beyond Tauri core defaults. Native confirmations cannot be spoofed by renderer content.
-- No telemetry, analytics or background update polling is present. The only user-initiated network path is the signed updater checked from Settings → About. The renderer cannot supply an update URL, and the update private key is never bundled.
+- No telemetry, analytics, update polling or other network request is present.
 - Without administrator access, MFT is unavailable, the directory walk reports unreadable folders, and locked cache files are skipped. The user can request an elevated session from Settings → Safety.
 - Cleanup starts in read-only mode.
 
@@ -728,7 +624,7 @@ bounded but slower; neither is a WizTree comparison.
 
 ## Testing and CI
 
-- `src/lib/*.test.ts` — Frontend unit test suites covering formatting, categories, risk ratings, analyzer filters, cleanup selection rules, treemap geometry, and Tauri IPC contracts.
+- `crates/cyron` unit tests — what each screen offers, ticks, sorts and says; the disk map layout; themes and contrast.
 - Rust unit tests — Tests covering registry discovery, directory traversal, MFT parsing, duplicate detection, storage categorization, cache catalog validity, quarantine roundtrip, uninstaller tokenization, process filters, and recursive registry backup/restore.
 - `tests/real_system.rs` — live registry count, live cache targets, a temporary fixture tree with exact byte assertions.
 - `tests/security.rs` — Architectural boundary and security tests: module boundaries for destructive APIs, protected-path refusal, hostile IDs, junction/symlink swaps, shell rejection, process termination boundaries, and registry backup verification.
@@ -736,9 +632,8 @@ bounded but slower; neither is a WizTree comparison.
 - `examples/cleanup_fixture.rs` + `scripts/verify-cleanup.mjs` — end-to-end plan → quarantine → restore → purge against `%TEMP%\cyron-cleanup-<pid>`, printing `CLEANUP_FIXTURE_OK`.
 - `tests/stress_scan.rs` — 20,000-file wide directory with exact totals and bounded children, deep nesting, access-denied folders, exclusion subtree and cancellation.
 - `tests/performance.rs` and `perf::tests` — live read-only snapshot consistency, CPU accounting, command parsing, exact executable-to-boot-event matching, scheduled-task provenance, driver-date/event classification, the kernel-share threshold, evidence on every recommendation, an idle-disk/high-process-I/O non-recommendation, and baseline persistence.
-- `tests/desktop/*.spec.mjs` + `scripts/desktop-e2e.mjs` — real Windows desktop E2E. Builds the disposable fixture, starts `tauri-driver`/`msedgedriver`, drives the compiled Tauri WebView2 window, exercises real IPC and destructive plans, and records named screenshots, JSON results and the tested revision. `npm run test:desktop` runs the suite; `node scripts/desktop-uia.ps1` exposes Windows UI Automation for native dialogs.
-- `.github/workflows/ci.yml` & `release.yml` — Windows CI for typecheck, Vitest, frontend build, `cargo test`, security and cleanup-stress suites, release packaging, checksum generation, and GitHub release automation.
-- `scripts/verify-dist.mjs`, `verify-desktop-binary.mjs`, `smoke-desktop.mjs`, `verify-release-bundles.mjs`, `bench-scan.mjs` — artefact verification, desktop launch smoke checks, and release bundle verification.
+- `.github/workflows/ci.yml` & `release.yml` — CI for documentation, the landing page, `cargo test`, security and cleanup-stress suites, release packaging, checksum generation, and GitHub release automation.
+- `scripts/verify-desktop-binary.mjs`, `smoke-desktop.mjs`, `verify-release-bundles.mjs`, `bench-scan.mjs` — artefact verification, desktop launch smoke checks, and release bundle verification.
 
 ## Deferred design work
 

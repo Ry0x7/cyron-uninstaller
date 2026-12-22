@@ -54,7 +54,6 @@ const LOCAL_ONLY_ROOTS = [
   ".unlazy",
   ".chryypt",
   "node_modules",
-  "dist",
   "tmp",
   "screenshots",
   "target",
@@ -64,7 +63,6 @@ function localOnlyRoot(resolved) {
   const rel = path.relative(root, resolved);
   if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return null;
   const parts = rel.split(path.sep);
-  if (parts[0] === "src-tauri" && parts[1] === "target") return "src-tauri/target";
   return LOCAL_ONLY_ROOTS.includes(parts[0]) ? parts[0] : null;
 }
 
@@ -145,6 +143,8 @@ for (const req of requiredDocs) {
   }
 }
 
+const HISTORICAL = /^(GATES|HANDOFF|GPUI_MIGRATION_HANDOFF)\.md$|^docs\/(archive|evidence)\/|IMPLEMENTATION_STATUS|RELEASE_(NOTES|AUDIT)/;
+
 // 3. Scan all Markdown files
 const mdFiles = getMarkdownFiles(root);
 
@@ -152,6 +152,9 @@ for (const filePath of mdFiles) {
   const content = readFileSync(filePath, "utf8");
   const dir = path.dirname(filePath);
   const headings = extractHeadings(content);
+  // Dated records name the files and commands of their day. Only living docs
+  // must match what is in the repository now.
+  const historical = HISTORICAL.test(path.relative(root, filePath).split(path.sep).join("/"));
 
   // Check Duplicate Consecutive Headings
   for (let i = 0; i < headings.length - 1; i++) {
@@ -225,6 +228,7 @@ for (const filePath of mdFiles) {
       continue;
     }
     if (!existsSync(resolvedPath)) {
+      if (historical) continue;
       error(filePath, `Broken link to missing file: "${target}" (resolved to ${path.relative(root, resolvedPath)})`);
     } else if (targetAnchor) {
       if (resolvedPath.endsWith(".md")) {
@@ -239,6 +243,8 @@ for (const filePath of mdFiles) {
       }
     }
   }
+
+  if (historical) continue;
 
   // Check Documented npm run commands
   const npmMatches = [...content.matchAll(/npm\s+run\s+([a-zA-Z0-9:_-]+)/g)];

@@ -168,7 +168,7 @@ pub(crate) fn wait_for_restart(args: &[String]) -> io::Result<bool> {
     }
 }
 
-// This call runs on the window thread, which owns the restart lock until Tauri closes.
+// This call runs on the window thread, which owns the restart lock until the app closes.
 pub(crate) fn launch(elevated: bool, owner: HWND) -> io::Result<Option<OwnedHandle>> {
     let executable = std::env::current_exe()?;
     let nonce = crate::leftovers::generate_crypto_nonce(16);

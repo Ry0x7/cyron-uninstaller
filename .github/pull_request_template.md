@@ -16,12 +16,10 @@
 
 <!-- List what you ran and the result. Say what you could not check. -->
 
-- [ ] `npm run typecheck`
-- [ ] `npm test`
-- [ ] `node scripts/msvc-env.mjs cargo test --manifest-path src-tauri/Cargo.toml` (Rust changes)
+- [ ] `npm test` (every Rust test)
 - [ ] `npm run docs:check` (documentation changes)
 - [ ] `node scripts/verify-landing.mjs` (website changes)
-- [ ] Checked the change in the desktop app on Windows
+- [ ] Checked the change in the app on Windows
 
 ## Screenshots
 

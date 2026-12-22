@@ -96,15 +96,15 @@ Exclusions are validated like the Settings exclusions: absolute, non-root, at mo
 
 ## Verification
 
-- `src-tauri/src/mcp.rs` unit tests drive the server in-process against disposable `%TEMP%\cyron-mcp-<pid>-*` fixtures:
+- `crates/cyron-core/src/mcp.rs` unit tests drive the server in-process against disposable `%TEMP%\cyron-mcp-<pid>-*` fixtures:
   - clearing a cache folder while keeping the folder and an excluded file;
   - removing older release packages while keeping rollback versions;
   - refusal when the client has no elicitation support, even with an agent-supplied `approved` flag;
   - wrong code, decline, digest mismatch, expiry, replay and cancellation;
   - a file changed after review;
   - protected, relative, top-level, Cyron-data, nested and duplicate selections.
-- `src-tauri/tests/mcp_stdio.rs` spawns the built `cyron --mcp` and runs the whole flow over real stdio pipes, with `APPDATA` pointed at a fixture.
+- `crates/cyron-core/tests/mcp_stdio.rs` spawns the built `cyron --mcp` and runs the whole flow over real stdio pipes, with `APPDATA` pointed at a fixture.
 
 ```powershell
-node scripts/msvc-env.mjs cargo test --manifest-path src-tauri/Cargo.toml mcp
+node scripts/msvc-env.mjs cargo test --workspace mcp
 ```

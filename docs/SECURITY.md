@@ -46,7 +46,7 @@ Child processes are strictly controlled:
   junction swapped in after the preview cannot redirect the move. Quarantined files are stored in a
   flat per-run folder with an index prefix, so a crafted file name cannot escape it.
 - **Quarantine and log storage:** quarantine batches and `cleanup-log.json` live in the per-user
-  Tauri app-data directory. Restoration and purge take a `run-id` validated against
+  app-data directory. Restoration and purge take a `run-id` validated against
   `[A-Za-z0-9_-]`, and purge deletes only files recorded in that batch's manifest whose canonical
   path is still inside the batch folder.
 - **Local MCP client (`cyron.exe --mcp`):** the agent is untrusted. It may scan and prepare plans,
@@ -56,9 +56,6 @@ Child processes are strictly controlled:
   never appears in a tool result. A client without `elicitation` cannot execute. Paths pass
   `guard_path`, and links and Cyron's own data folder are refused. The guarantee depends on the
   client showing the elicitation to the person, not to the model; [MCP.md](MCP.md) documents this limit.
-- **Tauri webview/plugins:** the dialog plugin can request a folder selection. It does not grant
-  delete or registry-write operations. Keep capabilities minimal and review new plugins before
-  adding them.
 
 ## Scanner guarantees and limits
 
@@ -151,26 +148,8 @@ Child processes are strictly controlled:
 
 Cyron has no telemetry, analytics, diagnostics uploads or account data. Scanned paths, duplicate
 hashes, quarantine manifests, performance baselines and traces, and the cleanup log remain local.
-The sole user-initiated network path is the in-app updater described below. Tauri's dependency graph
-includes HTTP crates transitively; that is not a Cyron network call.
-
-### In-app updater boundary
-
-- The check runs only after **Settings → About → Software updates → Check for updates**. There is no
-  background polling, startup check, telemetry identifier or usage payload.
-- The endpoint is the fixed GitHub Releases URL configured in `tauri.conf.json`; the renderer cannot
-  supply an arbitrary update URL, proxy or executable.
-- Tauri downloads `latest.json`, verifies the advertised package signature against the embedded
-  minisign public key, and downloads the pinned NSIS setup URL. Cyron asks for native confirmation
-  before running the installer. A failed signature check leaves the installed app unchanged.
-- The updater private key exists only outside the repository and in the release CI secret; it is
-  never bundled with the application. The public key is safe to embed.
-- The NSIS setup is the per-user update package. The manifest exposes only
-  `windows-x86_64-nsis`, so an MSI installation is never handed the per-user NSIS bundle. The app
-  offers the check only when it detects an NSIS bundle; MSI installations are directed to the
-  published release page instead.
-- Authenticode signing is a separate trust layer; release artifacts are currently unsigned and the
-  release notes say so.
+Cyron makes no network request. **Get the newest version**, **GitHub** and **Support Cyron** hand a
+fixed address to the default browser; the window cannot supply one of its own.
 
 ### Native search index
 
@@ -199,9 +178,9 @@ dates, and compiles regex terms with a bounded size in Rust's linear-time regex 
 pathological query cannot trigger catastrophic backtracking. Results contain display metadata only.
 A result is never opened or executed by the backend; the UI may pass its path to the existing
 `reveal_path` command, which requires an existing path and launches Explorer. The explicit **Copy
-path** action uses the WebView clipboard and never touches the filesystem.
+path** action uses the Windows clipboard and never touches the filesystem.
 
-**CSV/TXT export** is the only user-file write in Search. The renderer obtains the destination from
+**CSV/TXT export** is the only user-file write in Search. The window obtains the destination from
 the native save dialog; the backend revalidates that it is absolute, ends in `.csv` or `.txt` to
 match the requested format, and sits in an existing folder. It writes only generated rows from the
 index (the selected paths or the current sorted result set), caps a single export at 1,000,000 rows,

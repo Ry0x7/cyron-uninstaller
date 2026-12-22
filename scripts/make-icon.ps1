@@ -3,7 +3,7 @@
 # on any Windows build machine without image tooling.
 [CmdletBinding()]
 param(
-    [string]$Output = "src-tauri/icons/source.png",
+    [string]$Output = "assets/icons/source.png",
     [int]$Size = 1024
 )
 

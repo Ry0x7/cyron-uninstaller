@@ -6,7 +6,7 @@
 
 web
 
-Cyron ships only as a native Windows desktop application (Tauri v2 + WebView2). There is no website product or mobile build; "web" records the rendering surface this design work targets.
+Cyron ships only as a native Windows desktop application (Rust and GPUI). There is no website product or mobile build.
 
 ## Users
 
@@ -24,13 +24,13 @@ Cyron is a review-first cleanup tool, not a one-click booster. Every number come
 
 ## Operating Context
 
-- Windows 10 (1809 or later) and Windows 11, x64. Microsoft Edge WebView2 Runtime is required.
-- Per-user NSIS install by default; an MSI package exists but does not use in-app updates.
+- Windows 10 (1809 or later) and Windows 11, x64.
+- Per-user NSIS install by default; an MSI package exists too.
 - Normal scanning, analysis and cleanup run without administrator rights. Elevation is optional and explicit: raw-volume MFT reads, administrator mode, and advanced WPR tracing.
 - Users run the app occasionally, often under mild stress about disk space or a stubborn program. Third-party uninstallers may open their own windows and ask their own questions.
-- Application data and quarantine live in `%APPDATA%\dev.cyron.uninstaller`; the WebView2 runtime cache lives under `%LOCALAPPDATA%`.
-- Cyron is local-only: no account, no telemetry, no background update polling. The only network request is the user-initiated update check.
-- Updates are user-initiated from Settings → About. The installer closes and restarts the app.
+- Application data and quarantine live in `%APPDATA%\dev.cyron.uninstaller`.
+- Cyron is local-only: no account, no telemetry and no network requests.
+- Settings → About opens the download page for updates.
 - The app can be driven by keyboard and is expected to remain usable at common Windows display scales and in both light and dark appearance.
 
 ## Capabilities and Constraints
@@ -68,7 +68,7 @@ Durable constraints:
 
 ## Evidence on Hand
 
-- The working application and its design system: `src/`, `docs/DESIGN.md`, `src/styles/tokens.css`, `src/components/ui.tsx`.
+- The working application and its design system: `crates/cyron/src/`, `docs/DESIGN.md`, `crates/cyron/src/theme.rs`, `crates/cyron/src/ui.rs`.
 - Product and safety invariants: `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/SECURITY.md`.
 - User-facing behavior: `docs/USER_GUIDE.md`, `docs/IMPLEMENTATION_STATUS.md`.
 - Browser-preview screenshots with illustrative sample data: `docs/screenshots/`.
