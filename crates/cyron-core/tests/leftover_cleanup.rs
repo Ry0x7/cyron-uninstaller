@@ -350,14 +350,17 @@ fn put_back_never_replaces_or_goes_through_a_new_link() {
     let outcome = fixture.remove(vec![fixture.folder_item()]);
     // The program was installed again.
     fs::create_dir(&fixture.folder).unwrap();
-    fs::write(fixture.folder.join("new.txt"), b"new").unwrap();
+    fs::write(fixture.folder.join("app.txt"), b"new").unwrap();
     let report = fixture.put_back(&outcome);
-    assert_eq!((report.restored, report.skipped), (0, 2), "{report:?}");
-    assert_eq!(fs::read(fixture.folder.join("new.txt")).unwrap(), b"new");
+    assert_eq!((report.restored, report.skipped), (1, 1), "{report:?}");
+    assert_eq!(fs::read(fixture.folder.join("app.txt")).unwrap(), b"new");
+    assert_eq!(fs::read(fixture.folder.join(r"data\notes.txt")).unwrap(), b"notes!");
 
     // One file of a folder that has become a link in the meantime.
     fs::remove_dir_all(&fixture.folder).unwrap();
-    fixture.put_back(&outcome);
+    assert_eq!(fixture.put_back(&outcome).restored, 1);
+    fs::create_dir(fixture.folder.join("data")).unwrap();
+    fs::write(fixture.folder.join(r"data\notes.txt"), b"notes!").unwrap();
     let holder = Holder::open(&fixture.folder.join("app.txt"));
     let partly = fixture.remove(vec![fixture.folder_item()]);
     drop(holder);
@@ -723,7 +726,9 @@ fn a_store_someone_else_made_is_not_trusted() {
         return;
     }
     let store = leftover_store::store_folder();
-    let _ = fs::remove_dir_all(&store);
+    if store.exists() {
+        fs::rename(&store, store.with_extension(leftovers::generate_crypto_nonce(4))).unwrap();
+    }
     fs::create_dir_all(store.join("Recently removed")).unwrap();
     fs::write(store.join("Recently removed").join("planted.txt"), b"x").unwrap();
     assert!(leftover_store::protected_root().is_none(), "a folder with inherited rules was trusted");

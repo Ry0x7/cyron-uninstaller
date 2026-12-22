@@ -442,8 +442,8 @@ impl<'a> Run<'a> {
     fn remove_path(&mut self, item: &ChosenItem, outcome: &mut ItemOutcome) {
         let path = PathBuf::from(&item.path);
         let is_folder = item.kind == "directory";
-        // Refuse Windows' own places before opening a single file in them.
-        // The opened object is checked again below.
+        // Refuse Windows' own places, by name and by what the name really
+        // leads to, before opening a single file in them.
         let allowed = if is_folder {
             guard::check_folder(&path, &self.places)
         } else {
@@ -451,6 +451,15 @@ impl<'a> Run<'a> {
         };
         if let Err(why) = allowed {
             return outcome.block(Reason::Protected, why);
+        }
+        match secure_fs::open(&path, 0) {
+            Ok(handle) => {
+                if let Err((reason, why)) = self.check_object(item, &path, &handle, is_folder) {
+                    return outcome.block(reason, why);
+                }
+            }
+            Err(error) if error.refusal == Refusal::Missing => return,
+            Err(error) => return outcome.block(self.reason(&error), error.to_string()),
         }
         let survey = {
             let _rights = self.elevated.then(BackupRights::acquire);
@@ -948,10 +957,14 @@ pub fn put_back(root: &Path, run_id: &str, elevated: bool) -> Result<RestoreRepo
                     undo.counts.remove(name.to_string_lossy().as_ref());
                 }
                 Err(why) => {
+                    // Part of a folder can be back already.
+                    let left = secure_fs::survey(&stored).map_or(files, |rest| rest.files.min(files));
+                    undo.counts.insert(name.to_string_lossy().into_owned(), left);
+                    report.restored += files - left;
                     if why.exists {
-                        report.skipped += files;
+                        report.skipped += left;
                     } else {
-                        report.failed += files;
+                        report.failed += left;
                     }
                     push_error(&mut report, why.text);
                     remaining.push(item);
@@ -1070,6 +1083,8 @@ fn check_restore(
     }
 }
 
+/// Moves `name` out of `batch`, or out of a folder in it, to `original`. A
+/// folder that exists again is filled up; a file that exists stays as it is.
 fn move_back(
     batch: &Handle,
     name: &std::ffi::OsStr,
@@ -1084,6 +1099,24 @@ fn move_back(
     let folder = secure_fs::open_or_create_folder(parent, &mut Vec::new())?;
     let _pin = folder.pin(parent)?;
     match object.move_into(&folder, original_name, original) {
+        Err(error) if error.refusal == Refusal::Exists && stat.is_dir() && !stat.is_link() => {
+            drop((object, _pin, folder));
+            let access = secure_fs::ACCESS_DELETE | secure_fs::ACCESS_LIST;
+            let source = batch.child(name, access, original)?;
+            let mut problem = None;
+            for entry in source.entries(original)? {
+                if let Err(why) = move_back(&source, &entry.name, &original.join(&entry.name), elevated) {
+                    // A real failure says more than a file that is there already.
+                    if problem.as_ref().is_none_or(|first: &PutBackError| first.exists && !why.exists) {
+                        problem = Some(why);
+                    }
+                }
+            }
+            match problem {
+                None => Ok(source.delete(original)?),
+                Some(why) => Err(why),
+            }
+        }
         Err(error) if error.refusal == Refusal::OtherVolume && !stat.is_dir() => {
             drop(object);
             let source = batch.child(name, secure_fs::copy_access(), original)?;
