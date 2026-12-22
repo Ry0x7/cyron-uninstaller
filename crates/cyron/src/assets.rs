@@ -18,6 +18,7 @@ gpui_kit::assets::icon_assets!(
         CircleStop,
         Clock,
         CodeXml,
+        Crosshair,
         Gamepad2,
         Gauge,
         HeartHandshake,

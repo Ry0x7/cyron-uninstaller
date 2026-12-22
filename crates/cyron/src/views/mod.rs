@@ -8,3 +8,4 @@ pub mod placeholder;
 pub mod settings;
 pub mod uninstall_flow;
 pub mod uninstall_queue;
+pub mod window_finder;

@@ -75,9 +75,9 @@ impl AppDetails {
     fn size_text(&self) -> String {
         match (&self.size, self.facts.size) {
             (Size::Measured(measured), _) => format!(
-                "{} in {} files",
+                "{} in {}",
                 format::bytes(measured.size),
-                format::count(measured.file_count)
+                format::files(measured.file_count)
             ),
             (Size::Measuring, Some(size)) => format!("About {}. Measuring…", format::bytes(size)),
             (Size::Measuring, None) => "Measuring…".into(),

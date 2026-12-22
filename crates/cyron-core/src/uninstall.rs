@@ -121,7 +121,7 @@ pub fn reconcile_status(
         return if app_still_registered {
             (
                 "failed".into(),
-                "The uninstaller timed out and the application is still registered. Removal is not verified."
+                "Its uninstaller took too long, and Windows still lists the app."
                     .into(),
             )
         } else {
@@ -165,7 +165,7 @@ pub fn reconcile_status(
         _ => (
             "failed".into(),
             format!(
-                "The uninstaller exited with code {code} and the application is still registered. Removal is not verified."
+                "Its uninstaller stopped with an error (code {code}), and Windows still lists the app."
             ),
         ),
     }

@@ -4,16 +4,14 @@
 //! stops the rest, and Stop waits for the uninstaller that is open instead of
 //! killing it. Leftovers stay a separate, reviewed step on Leftovers.
 
-use std::collections::HashMap;
 
-use cyron_core::commands::{self, BatchUninstallReport};
+use cyron_core::commands::{self, BatchUninstallItemResult, BatchUninstallReport};
 use cyron_core::host::HostEvent;
 use cyron_core::uninstall::BatchUninstallPlan;
-use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{Disableable, Icon, Placement, Sizable, WindowExt};
+use gpui_kit::component::{Disableable, Placement, Sizable, WindowExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     div, px, AnyElement, App, Context, Entity, EventEmitter, FontWeight, InteractiveElement,
@@ -48,8 +46,8 @@ pub struct UninstallQueue {
     quiet: bool,
     phase: Phase,
     generation: u64,
-    /// The position of the program whose uninstaller is open.
-    current: usize,
+    /// One per finished program, in order. The next one is running.
+    results: Vec<BatchUninstallItemResult>,
 }
 
 impl EventEmitter<FlowEvent> for UninstallQueue {}
@@ -61,7 +59,7 @@ impl UninstallQueue {
             quiet: true,
             phase: Phase::Preparing,
             generation: 0,
-            current: 0,
+            results: Vec::new(),
         };
         queue.prepare(cx);
         queue
@@ -80,7 +78,7 @@ impl UninstallQueue {
     pub fn status_line(&self) -> Option<SharedString> {
         match &self.phase {
             Phase::Running { .. } => Some(
-                format!("Uninstalling {} of {}…", self.current + 1, self.apps.len()).into(),
+                format!("Uninstalling {} of {}…", self.results.len() + 1, self.apps.len()).into(),
             ),
             _ => None,
         }
@@ -120,7 +118,6 @@ impl UninstallQueue {
             return;
         };
         let plan_id = plan.plan_id.clone();
-        self.current = 0;
         self.phase = Phase::Running { plan_id: plan_id.clone(), stopping: false };
         let core = core(cx);
         runtime::run(
@@ -130,7 +127,10 @@ impl UninstallQueue {
             },
             |queue, result, cx| {
                 queue.phase = match result {
-                    Ok(report) => Phase::Finished(report),
+                    Ok(mut report) => {
+                        queue.results = std::mem::take(&mut report.results);
+                        Phase::Finished(report)
+                    }
                     Err(reason) => Phase::Failed(reason),
                 };
                 cx.emit(FlowEvent::InventoryChanged);
@@ -157,7 +157,8 @@ impl UninstallQueue {
             return;
         };
         if progress["planId"].as_str() == Some(plan_id) {
-            self.current = progress["completed"].as_u64().unwrap_or(0) as usize;
+            self.results =
+                serde_json::from_value(progress["results"].clone()).unwrap_or_default();
             cx.notify();
         }
     }
@@ -172,32 +173,22 @@ impl UninstallQueue {
         }
     }
 
-    fn row(
-        &self,
-        index: usize,
-        app: &QueuedApp,
-        results: &HashMap<&str, (&str, &str)>,
-        cx: &App,
-    ) -> AnyElement {
+    fn row(&self, index: usize, app: &QueuedApp, cx: &App) -> AnyElement {
         let p = *cx.palette();
-        let result = results.get(app.id.as_str()).copied();
-        let running = self.busy();
+        let result = self.results.iter().find(|one| one.app_id == app.id);
         let mark: AnyElement = match result {
-            Some((status, _)) => {
-                let (tone, label) = model::queue_item_label(status);
+            Some(result) => {
+                let (tone, label) = model::queue_item_label(&result.status);
                 ui::badge(label, tone_of(tone), cx).into_any_element()
             }
-            None if running && index == self.current => {
+            None if self.busy() && index == self.results.len() => {
                 Spinner::new().small().color(p.accent).into_any_element()
-            }
-            None if running && index < self.current => {
-                Icon::new(IconName::Check).small().text_color(p.text_muted).into_any_element()
             }
             None => div().into_any_element(),
         };
-        let note = result.and_then(|(status, message)| {
-            (!matches!(status, "completed")).then(|| SharedString::from(message.to_string()))
-        });
+        let note = result
+            .filter(|one| one.status != "completed")
+            .map(|one| model::outcome(&one.status, &app.name, &one.message).body);
         div()
             .min_h(px(44.))
             .py_2()
@@ -234,19 +225,11 @@ impl Render for UninstallQueue {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *cx.palette();
         let must_be_quiet = self.apps.iter().any(|app| app.silent_only);
-        let results: HashMap<&str, (&str, &str)> = match &self.phase {
-            Phase::Finished(report) => report
-                .results
-                .iter()
-                .map(|one| (one.app_id.as_str(), (one.status.as_str(), one.message.as_str())))
-                .collect(),
-            _ => HashMap::new(),
-        };
         let rows: Vec<AnyElement> = self
             .apps
             .iter()
             .enumerate()
-            .map(|(index, app)| self.row(index, app, &results, cx))
+            .map(|(index, app)| self.row(index, app, cx))
             .collect();
         let choosing = matches!(self.phase, Phase::Preparing | Phase::Ready(_) | Phase::Refused(_));
         let notice = match &self.phase {

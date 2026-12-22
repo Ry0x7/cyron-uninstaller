@@ -67,6 +67,11 @@ pub fn count(value: u64) -> String {
     out
 }
 
+/// `1 file`, `12,480 files`.
+pub fn files(value: u64) -> String {
+    format!("{} {}", count(value), if value == 1 { "file" } else { "files" })
+}
+
 /// A 0–100 percentage, one decimal under 10%.
 pub fn percent(value: f64) -> String {
     if !value.is_finite() {

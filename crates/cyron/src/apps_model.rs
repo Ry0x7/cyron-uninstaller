@@ -98,8 +98,8 @@ pub fn removal_for(protected: bool, source: &str, support: &str) -> Removal {
     match (source, support) {
         ("store", _) => Removal::Windows,
         ("steam", _) => Removal::Steam,
-        (_, "missing") => Removal::ListingOnly,
         ("portable", _) | (_, "manual_only") => Removal::FilesOnly,
+        (_, "missing") => Removal::ListingOnly,
         _ => Removal::Uninstaller,
     }
 }
@@ -277,7 +277,7 @@ pub fn leftover_place(kind: &str, path: &str) -> &'static str {
     if path.ends_with(".lnk") || has("\\start menu\\") {
         "Shortcut"
     } else if has("\\appdata\\roaming\\") {
-        "Your settings in it"
+        "Your saved settings"
     } else if has("\\appdata\\local") {
         "Its data and cache"
     } else if has("\\programdata\\") {
@@ -299,7 +299,8 @@ pub fn subtitle(app: &AppFacts) -> String {
     if app.removal == Removal::ListingOnly {
         parts.push("Already gone. Only its entry in Windows' list is left");
     } else {
-        if let Some(publisher) = app.publisher.as_deref().filter(|text| !text.is_empty()) {
+        // Steam lists itself as the maker of every game.
+        if let Some(publisher) = app.publisher.as_deref().filter(|_| app.source != Source::Game).filter(|text| !text.is_empty()) {
             parts.push(publisher);
         }
         if app.source != Source::Program {
@@ -395,7 +396,7 @@ pub fn queue_summary(done: usize, restart: usize, still: usize, cancelled: usize
         parts.push(format!("{still} still installed"));
     }
     if cancelled > 0 {
-        parts.push(format!("{cancelled} not run"));
+        parts.push(format!("{cancelled} cancelled"));
     }
     if failed > 0 {
         parts.push(format!("{failed} failed"));
@@ -416,7 +417,7 @@ pub fn queue_item_label(status: &str) -> (OutcomeTone, &'static str) {
         "completed" => (OutcomeTone::Good, "Uninstalled"),
         "restart_required" => (OutcomeTone::Attention, "Restart needed"),
         "remaining" => (OutcomeTone::Attention, "Still installed"),
-        "cancelled" => (OutcomeTone::Attention, "Not run"),
+        "cancelled" => (OutcomeTone::Attention, "Cancelled"),
         _ => (OutcomeTone::Bad, "Failed"),
     }
 }
@@ -457,6 +458,8 @@ mod tests {
         assert_eq!(removal_for(true, "store", "store_managed"), Removal::Protected);
         assert_eq!(removal_for(false, "store", "store_managed"), Removal::Windows);
         assert_eq!(removal_for(false, "steam", "store_managed"), Removal::Steam);
+        // Found by its window and not in Windows' list: still very much there.
+        assert_eq!(removal_for(false, "portable", "missing"), Removal::FilesOnly);
         assert_eq!(removal_for(false, "win32", "missing"), Removal::ListingOnly);
         assert_eq!(removal_for(false, "portable", "manual_only"), Removal::FilesOnly);
         assert_eq!(removal_for(false, "win32", "standard"), Removal::Uninstaller);
@@ -563,7 +566,7 @@ mod tests {
     #[test]
     fn leftovers_with_the_same_name_are_told_apart() {
         let place = |path| leftover_place("directory", path);
-        assert_eq!(place(r"C:\Users\me\AppData\Roaming\Notes"), "Your settings in it");
+        assert_eq!(place(r"C:\Users\me\AppData\Roaming\Notes"), "Your saved settings");
         assert_eq!(place(r"C:\Users\me\AppData\Local\Notes"), "Its data and cache");
         assert_eq!(place(r"C:\ProgramData\Notes"), "Data shared by everyone on this PC");
         assert_eq!(place(r"C:\Program Files\Notes"), "Program files");

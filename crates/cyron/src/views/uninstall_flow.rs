@@ -87,6 +87,8 @@ pub struct UninstallFlow {
     step: Step,
     ticked: HashSet<String>,
     find_error: Option<String>,
+    /// Asked Windows once already, and Steam still had the game.
+    steam_checked: bool,
     /// The program was confirmed gone in this flow.
     removed: bool,
     details_open: bool,
@@ -112,6 +114,7 @@ impl UninstallFlow {
             step: Step::Review,
             ticked: HashSet::new(),
             find_error: None,
+            steam_checked: false,
             removed: false,
             details_open: false,
         };
@@ -381,7 +384,10 @@ impl UninstallFlow {
             },
             |flow, listed, cx| match listed {
                 Ok(false) => flow.finish_removal(Ok(("completed".into(), String::new())), cx),
-                Ok(true) => flow.step = Step::WaitingForSteam,
+                Ok(true) => {
+                    flow.steam_checked = true;
+                    flow.step = Step::WaitingForSteam;
+                }
                 Err(reason) => flow.finish_removal(Err(reason), cx),
             },
         );
@@ -480,9 +486,8 @@ impl UninstallFlow {
                 let mut moved = Vec::new();
                 if report.quarantined_files > 0 {
                     moved.push(format!(
-                        "{} {} ({})",
-                        format::count(report.quarantined_files),
-                        if report.quarantined_files == 1 { "file" } else { "files" },
+                        "{} ({})",
+                        format::files(report.quarantined_files),
                         format::bytes(report.quarantined_bytes)
                     ));
                 }
@@ -785,11 +790,7 @@ impl UninstallFlow {
         let entity = cx.entity();
         let place = model::leftover_place(&one.kind, &one.path);
         let kind = if one.kind == "directory" {
-            format!(
-                "{place} · {} {}",
-                format::count(one.file_count),
-                if one.file_count == 1 { "file" } else { "files" }
-            )
+            format!("{place} · {}", format::files(one.file_count))
         } else {
             place.to_string()
         };
@@ -877,7 +878,11 @@ impl UninstallFlow {
             Step::WaitingForSteam => div()
                 .text_size(metrics::TEXT_BODY)
                 .text_color(p.text)
-                .child("Choose Uninstall in the Steam window. When Steam is done, press Check again.")
+                .child(if self.steam_checked {
+                    "It's still installed. Choose Uninstall in the Steam window, wait for it to finish, then press Check again."
+                } else {
+                    "Choose Uninstall in the Steam window. When Steam is done, press Check again."
+                })
                 .into_any_element(),
             Step::Result(outcome) => plain(outcome.body.clone(), cx).into_any_element(),
             Step::Finding => self.waiting(

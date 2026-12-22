@@ -2295,7 +2295,7 @@ pub async fn execute_batch_uninstall(
                 results.push(BatchUninstallItemResult { app_id: item.app_id, name: item.app_name, status: "cancelled".into(), exit_code: None, message: "Not launched: queue stopped by the user.".into() });
                 continue;
             }
-            let _ = app.emit("cyron-batch-uninstall-progress", serde_json::json!({"planId": plan_id, "completed": results.len(), "total": total, "currentApp": item.app_name}));
+            let _ = app.emit("cyron-batch-uninstall-progress", serde_json::json!({"planId": plan_id, "completed": results.len(), "results": results, "total": total, "currentApp": item.app_name}));
             if !item.is_valid {
                 results.push(BatchUninstallItemResult {
                     app_id: item.app_id,

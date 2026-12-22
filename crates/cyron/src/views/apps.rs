@@ -34,6 +34,7 @@ use crate::ui;
 use crate::views::app_details::AppDetails;
 use crate::views::uninstall_flow::{FlowEvent, UninstallFlow};
 use crate::views::uninstall_queue::{QueuedApp, UninstallQueue};
+use crate::views::window_finder::{Found, WindowFinder};
 
 /// Every row has this height, so a long list only draws what is on screen.
 const ROW: gpui_kit::Pixels = px(60.);
@@ -88,6 +89,7 @@ pub struct AppsView {
     scroll: UniformListScrollHandle,
     _search_changed: Subscription,
     watching: Vec<Subscription>,
+    finding: Option<Subscription>,
 }
 
 impl AppsView {
@@ -116,6 +118,7 @@ impl AppsView {
             scroll: UniformListScrollHandle::new(),
             _search_changed: changed,
             watching: Vec::new(),
+            finding: None,
         };
         view.reload(cx);
         view
@@ -268,6 +271,24 @@ impl AppsView {
     fn show_details(&mut self, app: InstalledApp, window: &mut Window, cx: &mut Context<Self>) {
         let view = cx.entity();
         AppDetails::open(app, view, window, cx);
+    }
+
+    fn find_by_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let finder = WindowFinder::open(window, cx);
+        self.finding = Some(cx.subscribe_in(&finder, window, |view, _, Found(target), window, cx| {
+            let listed = view.apps.iter().find(|app| Some(&app.id) == target.matched_app_id.as_ref());
+            let app = listed.cloned().or_else(|| {
+                let core = core(cx);
+                let app = core.state.hunter_app_snapshots.lock().ok()?.get(&target.hunter_target_id)?.clone();
+                // The leftover search only knows apps from the list or from here.
+                core.state.app_snapshots.lock().ok()?.insert(app.id.clone(), app.clone());
+                Some(app)
+            });
+            if let Some(app) = app {
+                window.activate_window();
+                view.show_details(app, window, cx);
+            }
+        }));
     }
 
     /* ------------------------------------------------------------ pieces */
@@ -577,6 +598,13 @@ impl AppsView {
                         let on = !view.choosing;
                         view.set_choosing(on, cx)
                     })),
+            )
+            .child(
+                Button::new("apps-find-window")
+                    .icon(IconName::Crosshair)
+                    .tooltip("Find an app by its window")
+                    .accessibility_label("Find an app by its window")
+                    .on_click(cx.listener(|view, _, window, cx| view.find_by_window(window, cx))),
             )
             .child(
                 Button::new("apps-reload")
