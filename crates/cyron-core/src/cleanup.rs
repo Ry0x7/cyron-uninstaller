@@ -186,8 +186,8 @@ pub struct QuarantineBatch {
     pub file_count: u64,
     pub dir: String,
     pub target_ids: Vec<String>,
-    /// The folder everything in the batch came from, or one of the files when
-    /// they share nothing more telling than a drive.
+    /// The file or folder everything in the batch came from. Empty when the
+    /// files share nothing more telling than a drive.
     pub came_from: String,
     /// The batch holds registry settings that Put back must also apply.
     pub has_registry_backup: bool,
@@ -1109,7 +1109,8 @@ fn came_from(items: &[ManifestItem]) -> String {
         // Back to the last whole folder name, unless one path holds the other.
         if same == shared.len() { shared } else { shared[..same].rsplit_once('\\').map_or("", |(folder, _)| folder) }
     });
-    let path = if shared.matches('\\').count() < 2 { &first.original_path } else { shared };
+    // Only a drive or C:\Users in common says nothing useful.
+    let path = if !rest.is_empty() && shared.matches('\\').count() < 2 { "" } else { shared };
     path.strip_prefix(r"\\?\").unwrap_or(path).to_string()
 }
 
@@ -2202,7 +2203,7 @@ mod tests {
         assert_eq!(from(&[r"C:\Users\a\app\x.log"]), r"C:\Users\a\app\x.log");
         assert_eq!(from(&[r"C:\Users\a\app\x.log", r"C:\Users\a\app\cache\y"]), r"C:\Users\a\app");
         assert_eq!(from(&[r"C:\Users\a\app\one", r"C:\Users\a\apple\y"]), r"C:\Users\a");
-        assert_eq!(from(&[r"C:\ProgramData\app\x", r"D:\y"]), r"C:\ProgramData\app\x");
+        assert_eq!(from(&[r"C:\ProgramData\app\x", r"D:\y"]), "");
     }
 
     struct Fixture {
