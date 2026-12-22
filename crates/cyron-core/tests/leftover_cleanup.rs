@@ -449,7 +449,7 @@ fn installed_programs_and_windows_are_left_alone() {
         .collect();
     let outcome = run(app("Other", Path::new(r"C:\x\y")), vec![], items).unwrap();
     for result in &outcome.items {
-        assert_ne!(result.state, ItemState::Removed, "{result:?}");
+        assert_eq!(result.state, ItemState::Kept, "{result:?}");
         assert_eq!(result.files_removed, 0);
     }
     assert!(outcome.run_ids.is_empty());

@@ -442,6 +442,16 @@ impl<'a> Run<'a> {
     fn remove_path(&mut self, item: &ChosenItem, outcome: &mut ItemOutcome) {
         let path = PathBuf::from(&item.path);
         let is_folder = item.kind == "directory";
+        // Refuse Windows' own places before opening a single file in them.
+        // The opened object is checked again below.
+        let allowed = if is_folder {
+            guard::check_folder(&path, &self.places)
+        } else {
+            guard::check_file(&path, &self.places)
+        };
+        if let Err(why) = allowed {
+            return outcome.block(Reason::Protected, why);
+        }
         let survey = {
             let _rights = self.elevated.then(BackupRights::acquire);
             match secure_fs::survey(&path) {
