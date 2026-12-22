@@ -769,6 +769,30 @@ pub fn restart_with_administrator_mode(
     std::process::exit(0)
 }
 
+pub fn check_for_updates() -> Result<crate::updates::Answer, String> {
+    crate::updates::check(env!("CARGO_PKG_VERSION"))
+}
+
+/// `percent` rises to 100 while the setup downloads.
+pub fn download_update(
+    app: &crate::host::Host,
+    update: &crate::updates::Update,
+    percent: &AtomicU64,
+) -> Result<crate::updates::Ready, String> {
+    crate::updates::download(update, &app_data_dir(app)?.join("update"), percent)
+}
+
+/// On success the program ends here, and the new version opens in its place.
+pub fn install_update(state: &AppState, ready: &crate::updates::Ready) -> Result<std::convert::Infallible, String> {
+    // Held until the program ends, so nothing starts that this would cut off.
+    let _closing = state.session_writes.restart()?;
+    if state.performance_trace.lock().map_err(|_| "Performance trace state is unavailable.")?.is_some() {
+        return Err("Stop the performance trace before updating Cyron.".into());
+    }
+    crate::updates::start(ready)?;
+    std::process::exit(0)
+}
+
 pub fn set_cleanup_mode(state: &AppState, read_only: bool) -> bool {
     state.read_only.store(read_only, Ordering::Relaxed);
     read_only

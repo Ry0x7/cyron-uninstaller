@@ -13,6 +13,9 @@ rust-version = "1.77"
 name = "cyron_core"
 
 [dependencies]
+# The in-app updater: the same signature check the Tauri updater used.
+base64 = "0.22"
+minisign-verify = "0.3"
 futures-channel = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -39,6 +42,7 @@ windows-sys = { version = "0.101", features = [
   "Wdk_System_Registry",
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
+  "Win32_Networking_WinHttp",
   "Win32_System_Com",
   "Win32_System_DataExchange",
   "Win32_Security",
