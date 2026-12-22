@@ -34,6 +34,7 @@ fn main() {
             let quarantine = data_dir.join("quarantine");
             std::fs::create_dir_all(&quarantine).expect("quarantine");
             println!("ELEVATED {}", cyron_core::mft::is_elevated());
+            println!("LIST {:?}", cyron_core::apps::discover_apps().warnings);
             let outcome = leftover_waiting::remove(
                 &request,
                 &quarantine,

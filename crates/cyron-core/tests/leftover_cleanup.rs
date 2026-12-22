@@ -126,9 +126,16 @@ fn nothing_installed() -> Installed {
     Installed::from_inventory(&AppInventory { apps: Vec::new(), warnings: Vec::new() })
 }
 
+/// Windows' own PowerShell, without the newer one's modules in its way.
+fn powershell() -> Command {
+    let mut command = Command::new("powershell");
+    command.env_remove("PSModulePath");
+    command
+}
+
 fn security(path: &Path) -> String {
     let script = format!("(Get-Acl -LiteralPath '{}').Sddl", path.display());
-    let output = Command::new("powershell").args(["-NoProfile", "-Command", &script]).output().unwrap();
+    let output = powershell().args(["-NoProfile", "-Command", &script]).output().unwrap();
     String::from_utf8_lossy(&output.stdout).trim().to_string()
 }
 
@@ -148,7 +155,7 @@ impl Holder {
             "$f=[IO.File]::Open('{}','Open','Read','None'); 'open'; Start-Sleep 120",
             file.display()
         );
-        let mut child = Command::new("powershell")
+        let mut child = powershell()
             .args(["-NoProfile", "-Command", &script])
             .stdout(Stdio::piped())
             .spawn()
@@ -489,16 +496,19 @@ fn settings_of_every_type_come_back_exactly() {
 const OWNER_ONLY: &str = r"NT SERVICE\TrustedInstaller";
 
 /// Only TrustedInstaller may do anything, like Windows' own files.
-fn lock_down(fixture: &Fixture, path: &Path) {
-    fixture.icacls(path, &["/inheritance:r", "/grant:r", &format!("{OWNER_ONLY}:(OI)(CI)F"), "/t", "/q"]);
-    // Resetting children first would inherit again; the owner goes last.
-    fixture.icacls(path, &["/setowner", OWNER_ONLY, "/q"]);
+fn lock_down(fixture: &Fixture) {
+    // Files first: a locked folder can't be looked into any more.
+    for (name, rights) in [(r"data\notes.txt", ""), ("app.txt", ""), ("data", "(OI)(CI)"), ("", "(OI)(CI)")] {
+        let path = if name.is_empty() { fixture.folder.clone() } else { fixture.folder.join(name) };
+        fixture.icacls(&path, &["/setowner", OWNER_ONLY, "/q"]);
+        fixture.icacls(&path, &["/inheritance:r", "/grant:r", &format!("{OWNER_ONLY}:{rights}F"), "/q"]);
+    }
 }
 
 #[test]
 fn files_owned_by_trusted_installer_go_and_keep_their_rules() {
     let Some(fixture) = Fixture::machine() else { return };
-    lock_down(&fixture, &fixture.folder);
+    lock_down(&fixture);
     let before = security(&fixture.folder);
     assert!(
         fs::rename(&fixture.folder, fixture.scratch.join("moved")).is_err(),
@@ -527,7 +537,8 @@ fn files_of_another_account_that_deny_everyone_go() {
     let Some(fixture) = Fixture::machine() else { return };
     let file = fixture.folder.join(r"data\notes.txt");
     fixture.icacls(&file, &["/setowner", r"NT AUTHORITY\SYSTEM", "/q"]);
-    fixture.icacls(&fixture.folder.join("data"), &["/deny", "*S-1-1-0:(OI)(CI)F", "/t", "/q"]);
+    fixture.icacls(&file, &["/deny", "*S-1-1-0:F", "/q"]);
+    fixture.icacls(&fixture.folder.join("data"), &["/deny", "*S-1-1-0:(OI)(CI)F", "/q"]);
     assert!(fs::read(&file).is_err());
     // One open file elsewhere, so that every file is handled on its own.
     let holder = Holder::open(&fixture.folder.join("app.txt"));
@@ -642,7 +653,7 @@ fn a_locked_machine_key_goes_and_comes_back() {
          $a.AddAccessRule((New-Object Security.AccessControl.RegistryAccessRule('NT AUTHORITY\\SYSTEM','FullControl','ContainerInherit','None','Allow'))); \
          Set-Acl $k $a"
     );
-    let output = Command::new("powershell").args(["-NoProfile", "-Command", &script]).output().unwrap();
+    let output = powershell().args(["-NoProfile", "-Command", &script]).output().unwrap();
     assert!(output.status.success(), "{output:?}");
     assert!(machine.open_subkey_with_flags(&path, KEY_ALL_ACCESS).is_err(), "the key isn't locked");
 
@@ -689,7 +700,7 @@ fn another_drive_keeps_contents_times_and_rules() {
     let fixture = Fixture::new(&drive.join("CyronFixtures"), Some(root));
     let file = fixture.folder.join("app.txt");
     fs::write(format!("{}:extra", file.display()), b"stream").unwrap();
-    lock_down(&fixture, &fixture.folder);
+    lock_down(&fixture);
     let rules = security(&file);
     let outcome = fixture.remove(vec![fixture.folder_item()]);
     assert_removed(&outcome);

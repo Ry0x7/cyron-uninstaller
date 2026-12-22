@@ -2254,7 +2254,7 @@ mod tests {
             report
                 .candidates
                 .iter()
-                .any(|candidate| Path::new(&candidate.path) == root),
+                .any(|candidate| fs::canonicalize(&candidate.path).ok() == fs::canonicalize(&root).ok()),
             "the supplied install path should be reported"
         );
         let (_, empty) = scan_named_leftovers("   ", None, None);
@@ -2275,7 +2275,7 @@ mod tests {
         let candidate = report
             .candidates
             .iter()
-            .find(|candidate| Path::new(&candidate.path) == root)
+            .find(|candidate| fs::canonicalize(&candidate.path).ok() == fs::canonicalize(&root).ok())
             .expect("exact install location candidate");
         assert_eq!(candidate.risk, "safe");
         assert!(candidate.selected);

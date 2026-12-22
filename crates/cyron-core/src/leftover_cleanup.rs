@@ -1072,6 +1072,7 @@ fn move_back(
     let object = batch.child(name, secure_fs::ACCESS_DELETE, original)?;
     let stat = object.stat(original)?;
     let folder = secure_fs::open_or_create_folder(parent, &mut Vec::new())?;
+    let _pin = folder.pin(parent)?;
     match object.move_into(&folder, original_name, original) {
         Err(error) if error.refusal == Refusal::OtherVolume && !stat.is_dir() => {
             drop(object);
