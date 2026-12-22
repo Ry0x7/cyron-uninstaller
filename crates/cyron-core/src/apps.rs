@@ -574,7 +574,7 @@ fn parse_steam_manifest(content: &str, library_dir: &Path) -> Option<InstalledAp
 /// Returns a braced Windows Installer product GUID from a command string or
 /// from a GUID-named uninstall subkey. Only syntactically valid braces and hex
 /// positions are accepted, so an arbitrary path cannot be mistaken for an MSI.
-fn msi_product_code(raw_command: &str, key_name: &str) -> Option<String> {
+pub(crate) fn msi_product_code(raw_command: &str, key_name: &str) -> Option<String> {
     fn valid_guid(candidate: &str) -> bool {
         let bytes = candidate.as_bytes();
         if bytes.len() != 38 || bytes[0] != b'{' || bytes[37] != b'}' {

@@ -498,14 +498,20 @@ fn settings_of_every_type_come_back_exactly() {
 
 const OWNER_ONLY: &str = r"NT SERVICE\TrustedInstaller";
 
-/// Only TrustedInstaller may do anything, like Windows' own files.
-fn lock_down(fixture: &Fixture) {
+/// Only TrustedInstaller may do anything, like Windows' own files. Returns the
+/// rules of `app.txt`, read before its folder is locked.
+fn lock_down(fixture: &Fixture) -> String {
+    let mut rules = String::new();
     // Files first: a locked folder can't be looked into any more.
     for (name, rights) in [(r"data\notes.txt", ""), ("app.txt", ""), ("data", "(OI)(CI)"), ("", "(OI)(CI)")] {
         let path = if name.is_empty() { fixture.folder.clone() } else { fixture.folder.join(name) };
+        if name == "data" {
+            rules = security(&fixture.folder.join("app.txt"));
+        }
         fixture.icacls(&path, &["/setowner", OWNER_ONLY, "/q"]);
         fixture.icacls(&path, &["/inheritance:r", "/grant:r", &format!("{OWNER_ONLY}:{rights}F"), "/q"]);
     }
+    rules
 }
 
 #[test]
@@ -703,18 +709,15 @@ fn another_drive_keeps_contents_times_and_rules() {
     let fixture = Fixture::new(&drive.join("CyronFixtures"), Some(root));
     let file = fixture.folder.join("app.txt");
     fs::write(format!("{}:extra", file.display()), b"stream").unwrap();
-    lock_down(&fixture);
+    let before = lock_down(&fixture);
     let outcome = fixture.remove(vec![fixture.folder_item()]);
     assert_removed(&outcome);
     assert!(!fixture.folder.exists());
     let report = fixture.put_back(&outcome);
     assert_eq!((report.restored, report.failed), (2, 0), "{report:?}");
-    // Not compared with a look taken before: nobody can see into the locked
-    // folder then. The folder itself is made again with ordinary rules.
-    const INSTALLER: &str = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
-    let rules = security(&file);
-    assert!(rules.starts_with(&format!("O:{INSTALLER}G:")), "{rules}");
-    assert!(rules.ends_with(&format!("D:PAI(A;;FA;;;{INSTALLER})")), "{rules}");
+    // The folder itself is made again with ordinary rules.
+    assert!(before.contains("S-1-5-80-956008885"), "the fixture isn't locked: {before}");
+    assert_eq!(security(&file), before);
     let _ = Command::new("takeown").args(["/f"]).arg(&fixture.folder).args(["/r", "/d", "y"]).output();
     fixture.icacls(&fixture.folder, &["/reset", "/t", "/q"]);
     assert_eq!(fs::read(&file).unwrap(), b"program");
