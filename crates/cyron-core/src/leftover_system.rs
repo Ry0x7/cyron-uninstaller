@@ -284,47 +284,17 @@ fn task_belongs(path: &str, xml: &str, folders: &[String]) -> bool {
         })
 }
 
-mod com {
-    use windows::core::{Result, BSTR};
-    use windows::Win32::System::Com::{
-        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
-        COINIT_MULTITHREADED,
-    };
-    use windows::Win32::System::TaskScheduler::{ITaskFolder, ITaskService, TaskScheduler};
+/// The top folder of Windows' Task Scheduler.
+fn tasks_root() -> windows::core::Result<windows::Win32::System::TaskScheduler::ITaskFolder> {
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+    use windows::Win32::System::TaskScheduler::{ITaskService, TaskScheduler};
     use windows::Win32::System::Variant::VARIANT;
-
-    pub struct Scheduler {
-        pub service: Option<ITaskService>,
-        uninitialize: bool,
-    }
-
-    impl Scheduler {
-        pub fn connect() -> Result<Self> {
-            unsafe {
-                let uninitialize = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
-                let mut scheduler = Self { service: None, uninitialize };
-                let service: ITaskService =
-                    CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER)?;
-                let empty = VARIANT::default();
-                service.Connect(&empty, &empty, &empty, &empty)?;
-                scheduler.service = Some(service);
-                Ok(scheduler)
-            }
-        }
-
-        pub fn folder(&self, path: &str) -> Result<ITaskFolder> {
-            let service = self.service.as_ref().expect("connected");
-            unsafe { service.GetFolder(&BSTR::from(path)) }
-        }
-    }
-
-    impl Drop for Scheduler {
-        fn drop(&mut self) {
-            self.service = None;
-            if self.uninitialize {
-                unsafe { CoUninitialize() };
-            }
-        }
+    crate::system::keep_com_on();
+    let empty = VARIANT::default();
+    unsafe {
+        let service: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER)?;
+        service.Connect(&empty, &empty, &empty, &empty)?;
+        service.GetFolder(&windows::core::BSTR::from("\\"))
     }
 }
 
@@ -370,24 +340,21 @@ pub fn find_tasks(folders: &[String]) -> Vec<String> {
     if folders.is_empty() {
         return found;
     }
-    if let Ok(scheduler) = com::Scheduler::connect() {
-        if let Ok(root) = scheduler.folder("\\") {
-            look(&root, folders, 0, &mut found);
-        }
+    if let Ok(root) = tasks_root() {
+        look(&root, folders, 0, &mut found);
     }
     found
 }
 
 /// True as well when Windows can't say, so nothing is dropped by mistake.
 pub fn task_exists(path: &str) -> bool {
-    let Ok(scheduler) = com::Scheduler::connect() else { return true };
-    let Ok(root) = scheduler.folder("\\") else { return true };
+    let Ok(root) = tasks_root() else { return true };
     const NOT_FOUND: i32 = 0x8007_0002_u32 as i32;
     const NO_FOLDER: i32 = 0x8007_0003_u32 as i32;
-    // Let go of the task here: as part of the last expression it would outlive
-    // `scheduler`, and be released after COM has shut down.
-    let found = unsafe { root.GetTask(&windows::core::BSTR::from(path)) }.map(|_| ());
-    found.map_or_else(|error| !matches!(error.code().0, NOT_FOUND | NO_FOLDER), |()| true)
+    match unsafe { root.GetTask(&windows::core::BSTR::from(path)) } {
+        Ok(_) => true,
+        Err(error) => !matches!(error.code().0, NOT_FOUND | NO_FOLDER),
+    }
 }
 
 /// Reads a task after checking again that it belongs to the program.
@@ -395,11 +362,8 @@ pub fn save_task(path: &str, folders: &[String]) -> Result<SavedTask, String> {
     let failed = |error: windows::core::Error| {
         format!("The scheduled task {path} couldn't be saved: {}", error.message())
     };
-    let scheduler = com::Scheduler::connect().map_err(failed)?;
-    let task = unsafe {
-        scheduler.folder("\\").map_err(failed)?.GetTask(&windows::core::BSTR::from(path))
-    }
-    .map_err(failed)?;
+    let root = tasks_root().map_err(failed)?;
+    let task = unsafe { root.GetTask(&windows::core::BSTR::from(path)) }.map_err(failed)?;
     let xml = text(&unsafe { task.Xml() }.map_err(failed)?);
     if !task_belongs(path, &xml, folders) {
         return Err(format!("The scheduled task {path} doesn't belong to this program."));
@@ -414,8 +378,7 @@ pub fn save_task(path: &str, folders: &[String]) -> Result<SavedTask, String> {
 /// Stops and deletes a task. The error is a Windows error code.
 pub fn remove_task(path: &str) -> Result<(), i32> {
     let code = |error: windows::core::Error| error.code().0 & 0xffff;
-    let scheduler = com::Scheduler::connect().map_err(code)?;
-    let root = scheduler.folder("\\").map_err(code)?;
+    let root = tasks_root().map_err(code)?;
     let name = windows::core::BSTR::from(path);
     unsafe {
         if let Ok(task) = root.GetTask(&name) {
@@ -438,8 +401,7 @@ pub fn restore_task(saved: &SavedTask) -> Result<(), String> {
     let failed = |error: windows::core::Error| {
         format!("The scheduled task {} couldn't be put back: {}", saved.path, error.message())
     };
-    let scheduler = com::Scheduler::connect().map_err(failed)?;
-    let root = scheduler.folder("\\").map_err(failed)?;
+    let root = tasks_root().map_err(failed)?;
     let empty = VARIANT::default();
     let security = saved
         .security

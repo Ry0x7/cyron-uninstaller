@@ -38,6 +38,17 @@ pub struct StartupItem {
 // 5-second in-memory cache for system specs to avoid rapid repeated WMI/Registry queries
 static SPECS_CACHE: Mutex<Option<(Instant, SystemSpecs)>> = Mutex::new(None);
 
+/// Starts COM for every thread that hasn't, and leaves it on until Cyron ends.
+/// Stopping it after each use let Windows unload a library that another thread
+/// was still running in, which crashed the whole program.
+pub(crate) fn keep_com_on() {
+    static ON: std::sync::Once = std::sync::Once::new();
+    ON.call_once(|| {
+        // If this fails, so does the call that needed it, and that is reported.
+        let _ = unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() };
+    });
+}
+
 pub fn query_system_specs() -> SystemSpecs {
     if let Ok(guard) = SPECS_CACHE.lock() {
         if let Some((ts, ref specs)) = *guard {

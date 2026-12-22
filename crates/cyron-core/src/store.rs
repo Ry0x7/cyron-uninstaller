@@ -5,10 +5,7 @@ use serde::{Deserialize, Serialize};
 use windows::core::HSTRING;
 use windows::ApplicationModel::PackageSignatureKind;
 use windows::Management::Deployment::PackageManager;
-use windows_sys::Win32::Foundation::{E_ACCESSDENIED, RPC_E_CHANGED_MODE};
-use windows_sys::Win32::System::Com::{
-    CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED,
-};
+use windows_sys::Win32::Foundation::E_ACCESSDENIED;
 
 const ERROR_PACKAGE_NOT_FOUND: u32 = 0x8007_3CF1;
 const ERROR_PACKAGE_IN_USE: u32 = 0x8007_3D02;
@@ -92,41 +89,10 @@ pub struct StoreUninstallResult {
     pub elapsed_ms: u64,
 }
 
-/// Keeps a WinRT/MTA apartment alive for the duration of a blocking package call.
-/// `RPC_E_CHANGED_MODE` means another part of the process already initialized COM,
-/// so this guard must not uninitialize it.
-struct ComGuard {
-    initialized: bool,
-}
-
-impl ComGuard {
-    fn new() -> Result<Self, String> {
-        let hr = unsafe { CoInitializeEx(std::ptr::null(), COINIT_MULTITHREADED as u32) };
-        if hr >= 0 {
-            Ok(Self { initialized: true })
-        } else if hr == RPC_E_CHANGED_MODE {
-            Ok(Self { initialized: false })
-        } else {
-            Err(format!(
-                "Windows Runtime initialization failed (0x{:08X}).",
-                hr as u32
-            ))
-        }
-    }
-}
-
-impl Drop for ComGuard {
-    fn drop(&mut self) {
-        if self.initialized {
-            unsafe { CoUninitialize() };
-        }
-    }
-}
-
 /// Returns only main packages for the current user. Framework, resource and bundle
 /// packages are dependency components and must never be offered for removal.
 pub fn list_store_apps() -> Result<Vec<StoreApp>, String> {
-    let _com = ComGuard::new()?;
+    crate::system::keep_com_on();
     let manager = PackageManager::new()
         .map_err(|error| format!("Windows Package Manager is unavailable: {error}"))?;
     let packages = manager
@@ -270,10 +236,7 @@ pub fn remove_package(full_name: &str) -> StoreRemovalOutcome {
     if full_name.is_empty() {
         return failure("No Store package identity was provided.", false);
     }
-    let _com = match ComGuard::new() {
-        Ok(guard) => guard,
-        Err(error) => return failure(&error, false),
-    };
+    crate::system::keep_com_on();
     let manager = match PackageManager::new() {
         Ok(manager) => manager,
         Err(error) => {
