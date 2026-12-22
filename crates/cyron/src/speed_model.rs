@@ -272,7 +272,7 @@ pub const SYMPTOMS: [Symptom; 6] = [
     Symptom {
         label: "Short freezes",
         tip: "Press Watch now while it happens. Cyron says if an app, or Windows and its drivers, caused it.",
-        categories: &["system", "cpu"],
+        categories: &["system", "cpu", "memory"],
     },
     Symptom {
         label: "A full disk",
@@ -342,6 +342,15 @@ pub fn capture_result(readings: &[Reading]) -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_kind_of_advice_answers_a_symptom() {
+        for category in ["startup", "cpu", "disk", "memory", "storage", "system"] {
+            let answers = |one: &&Symptom| one.categories.is_empty() || one.categories.contains(&category);
+            // The first shows everything; one of the others has to fit too.
+            assert!(SYMPTOMS.iter().filter(answers).count() > 1, "{category}");
+        }
+    }
 
     fn process(name: &str, pid: u32, cpu: f64, window: bool, critical: bool) -> LiveProcess {
         LiveProcess {

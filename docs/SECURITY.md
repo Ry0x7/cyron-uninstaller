@@ -151,8 +151,11 @@ Child processes are strictly controlled:
 
 Cyron has no telemetry, analytics, diagnostics uploads or account data. Scanned paths, duplicate
 hashes, quarantine manifests, performance baselines and traces, and the cleanup log remain local.
-Cyron makes no network request. **Get the newest version**, **GitHub** and **Support Cyron** hand a
-fixed address to the default browser; the window cannot supply one of its own.
+Cyron goes online only when you press **Check for updates** or **Update** in **Settings → About**. It
+asks GitHub for the newest version and downloads its setup over HTTPS. The setup runs only when its
+minisign signature fits Cyron's built-in public key and names that exact product and version; the
+file stays locked from the check until it starts. **GitHub**, **Support Cyron** and the download
+page hand a fixed address to the default browser; the window cannot supply one of its own.
 
 ### Native search index
 

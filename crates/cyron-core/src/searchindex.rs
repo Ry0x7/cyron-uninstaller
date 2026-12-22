@@ -112,6 +112,8 @@ pub struct SearchIndexStatus {
     pub state: String,
     pub building: bool,
     pub ready: bool,
+    /// False when the reading behind it stopped early.
+    pub complete: bool,
     pub entries: u64,
     pub files: u64,
     pub folders: u64,
@@ -1036,6 +1038,7 @@ impl SearchState {
             state: state.to_string(),
             building: runtime.building,
             ready: entries > 0 && !runtime.loading,
+            complete: index.complete,
             entries,
             files: index.files,
             folders: index.folders,
@@ -1263,6 +1266,18 @@ impl SearchState {
                 "The index stopped at its {} entry limit; some files are not indexed.",
                 format_number(MAX_ENTRIES as u64)
             ));
+        }
+        // Stopping a second reading must not trade a full list for a partial one.
+        let keeps_older = cancelled
+            && self.index.read().unwrap_or_else(|poisoned| poisoned.into_inner()).count() > index.count();
+        if keeps_older {
+            let mut runtime = self.runtime.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            runtime.building = false;
+            runtime.progress = None;
+            runtime.volumes.clear();
+            runtime.message = "Stopped. Search still uses the list from before.".into();
+            self.building.store(false, Ordering::SeqCst);
+            return;
         }
         if cancelled && !index.is_empty() {
             warnings.push(
@@ -3033,7 +3048,7 @@ fn export_index(
     })
 }
 
-fn write_csv_field(writer: &mut impl Write, value: &str) -> Result<(), String> {
+pub(crate) fn write_csv_field(writer: &mut impl Write, value: &str) -> Result<(), String> {
     if value.contains([',', '"', '\r', '\n']) {
         let escaped = value.replace('"', "\"\"");
         writer

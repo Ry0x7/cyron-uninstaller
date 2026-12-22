@@ -251,8 +251,10 @@ ids are opaque, single-use and swept when expired.
 
 ## Updates
 
-Cyron makes no network request. **Settings → About → Get the newest version** opens the GitHub
-releases page in the browser. 0.2.x installs have their own updater and stay on their own feed; see
+`updates.rs` goes online only on **Settings → About → Check for updates** and **Update**. It reads
+`latest-gpui.json` from the newest GitHub release, offers strictly newer versions, checks the
+setup's signature and signed name, starts it and ends the program. Only copies installed by the
+per-user setup update this way; the others are sent to the releases page. 0.2.x installs have their own updater and stay on their own feed; see
 [Build and signing](BUILD_AND_SIGNING.md).
 
 Progress event payloads:
