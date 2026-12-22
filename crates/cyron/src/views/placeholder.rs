@@ -8,7 +8,6 @@ use cyron_core::commands;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::Sizable;
-use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     div, Context, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
     Styled, Window,
@@ -19,31 +18,15 @@ use crate::runtime::{core, run};
 use crate::theme::{PaletteExt, Tone};
 use crate::ui;
 
-enum Kind {
-    Leftovers,
-    History,
-}
-
 pub struct PlaceholderView {
-    kind: Kind,
     batches: Option<Vec<QuarantineBatch>>,
     restoring: Option<String>,
     last_restore: Option<Result<RestoreReport, String>>,
 }
 
 impl PlaceholderView {
-    pub fn leftovers() -> Self {
-        Self {
-            kind: Kind::Leftovers,
-            batches: None,
-            restoring: None,
-            last_restore: None,
-        }
-    }
-
     pub fn history(cx: &mut Context<Self>) -> Self {
         let mut view = Self {
-            kind: Kind::History,
             batches: None,
             restoring: None,
             last_restore: None,
@@ -80,24 +63,14 @@ impl PlaceholderView {
     }
 
     fn missing_tools(&self, cx: &Context<Self>) -> impl IntoElement {
-        match self.kind {
-            Kind::Leftovers => ui::coming_soon(
-                "Coming to this screen",
-                &[
-                    ("Removed programs", "Folders and settings that programs left behind after they were removed."),
-                    ("Broken entries", "Startup and uninstall entries that point at programs that are gone."),
-                ],
-                cx,
-            ),
-            Kind::History => ui::coming_soon(
-                "Coming later",
-                &[
-                    ("Activity", "A timeline of scans, cleanups and removals."),
-                    ("Cleanup log", "Every file Cyron moved or deleted, with its checksum."),
-                ],
-                cx,
-            ),
-        }
+        ui::coming_soon(
+            "Coming later",
+            &[
+                ("Activity", "A timeline of scans, cleanups and removals."),
+                ("Cleanup log", "Every file Cyron moved or deleted, with its checksum."),
+            ],
+            cx,
+        )
     }
 
     fn recovery(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -218,17 +191,14 @@ impl PlaceholderView {
 
 impl Render for PlaceholderView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (title, subtitle) = match self.kind {
-            Kind::Leftovers => ("Leftovers", "What removed programs left behind."),
-            Kind::History => (
-                "Recently removed",
-                "Everything Cyron removes waits here, so you can put it back.",
-            ),
-        };
-        let is_history = matches!(self.kind, Kind::History);
         ui::page("placeholder-scroll", div()
-                    .child(ui::page_header(title, subtitle, None, cx))
-                    .when(is_history, |this| this.child(self.recovery(cx)))
+                    .child(ui::page_header(
+                        "Recently removed",
+                        "Everything Cyron removes waits here, so you can put it back.",
+                        None,
+                        cx,
+                    ))
+                    .child(self.recovery(cx))
                     .child(self.missing_tools(cx)),
             )
     }
