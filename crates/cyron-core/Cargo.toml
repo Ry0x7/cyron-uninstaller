@@ -14,7 +14,7 @@ name = "cyron_core"
 
 [dependencies]
 # The in-app updater: the same signature check the Tauri updater used.
-base64 = "0.22"
+base64 = "0.23"
 minisign-verify = "0.3"
 futures-channel = "0.3"
 serde = { version = "1", features = ["derive"] }
