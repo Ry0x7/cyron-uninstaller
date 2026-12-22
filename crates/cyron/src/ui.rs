@@ -136,7 +136,7 @@ pub fn card(cx: &App) -> Div {
         .border_1()
         .border_color(p.line_soft)
         .shadow_xs()
-        .p_4()
+        .p_5()
 }
 
 pub fn muted(text: impl Into<SharedString>, cx: &App) -> Div {

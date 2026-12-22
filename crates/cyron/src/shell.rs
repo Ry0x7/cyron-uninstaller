@@ -393,7 +393,6 @@ impl Workspace {
         let p = *cx.palette();
         let width = if self.collapsed { px(64.) } else { metrics::SIDEBAR_W };
         let admin = cyron_core::mft::is_elevated();
-        let collapsed = self.collapsed;
         div()
             .w(width)
             .flex_none()
@@ -430,6 +429,8 @@ impl Workspace {
                     .when(!self.collapsed, |this| {
                         this.child(
                             div()
+                                .flex_1()
+                                .min_w_0()
                                 .flex()
                                 .flex_col()
                                 .child(
@@ -446,8 +447,12 @@ impl Workspace {
                                         .child(if admin { "Administrator" } else { "Standard user" }),
                                 ),
                         )
+                        .child(self.toggle_button(cx))
                     }),
             )
+            .when(self.collapsed, |this| {
+                this.child(div().flex().justify_center().pb_3().child(self.toggle_button(cx)))
+            })
             .child(self.find_item(cx))
             .child(
                 div()
@@ -462,31 +467,43 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .gap(px(2.))
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(p.line_soft)
                     .child(self.nav_item(Destination::History, cx))
                     .child(self.nav_item(Destination::Settings, cx))
-                    .child(self.support_item(cx))
-                    .child(
-                        div()
-                            .id("toggle-sidebar")
-                            .h(px(30.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(metrics::RADIUS)
-                            .cursor_pointer()
-                            .hover(|style| style.bg(p.fill))
-                            .child(Icon::new(IconName::PanelLeft).text_color(p.text_faint))
-                            .tooltip(move |window, cx| {
-                                let label = if collapsed {
-                                    "Expand sidebar  (Ctrl+B)"
-                                } else {
-                                    "Collapse sidebar  (Ctrl+B)"
-                                };
-                                gpui_kit::component::tooltip::Tooltip::new(label).build(window, cx)
-                            })
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
-                    ),
+                    .child(self.support_item(cx)),
             )
+    }
+
+    /// Collapse or expand, at the top of the sidebar beside the app name,
+    /// where it stays in the same place in both states.
+    fn toggle_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = *cx.palette();
+        let collapsed = self.collapsed;
+        div()
+            .id("toggle-sidebar")
+            .size(px(28.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(metrics::RADIUS_SM)
+            .cursor_pointer()
+            .hover(|style| style.bg(p.fill))
+            .child(
+                Icon::new(if collapsed { IconName::PanelLeftOpen } else { IconName::PanelLeftClose })
+                    .text_color(p.text_muted),
+            )
+            .tooltip(move |window, cx| {
+                let label = if collapsed {
+                    "Expand sidebar  (Ctrl+B)"
+                } else {
+                    "Collapse sidebar  (Ctrl+B)"
+                };
+                gpui_kit::component::tooltip::Tooltip::new(label).build(window, cx)
+            })
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx)))
     }
 }
 
