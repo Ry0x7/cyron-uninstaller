@@ -269,8 +269,12 @@ pub fn visible(apps: &[AppFacts], query: &str, filter: Filter, sort: SortBy) -> 
 /// What a leftover is, said by where it sits. One app often leaves several
 /// folders that all carry its name, so the name alone doesn't tell them apart.
 pub fn leftover_place(kind: &str, path: &str) -> &'static str {
-    if kind == "registry_key" {
-        return "Settings entry";
+    match kind {
+        "registry_key" => return "Settings entry",
+        "registry_value" => return "Starts with Windows",
+        "service" => return "Background service",
+        "scheduled_task" => return "Scheduled task",
+        _ => {}
     }
     let path = path.to_lowercase();
     let has = |part: &str| path.contains(part);
@@ -573,5 +577,7 @@ mod tests {
         assert_eq!(place(r"D:\Notes"), "Folder");
         assert_eq!(leftover_place("file", r"C:\Users\me\Desktop\Notes.lnk"), "Shortcut");
         assert_eq!(leftover_place("registry_key", r"HKCU\Software\Notes"), "Settings entry");
+        assert_eq!(leftover_place("registry_value", r"HKCU\Software\Run|Notes"), "Starts with Windows");
+        assert_eq!(leftover_place("service", "NotesUpdater"), "Background service");
     }
 }
