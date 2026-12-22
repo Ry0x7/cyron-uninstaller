@@ -44,7 +44,7 @@ jobs:
           key: app
       - run: cargo build -p cyron --locked
       - name: Use the app
-        timeout-minutes: 12
+        timeout-minutes: 25
         shell: pwsh
         run: ./temp/shots.ps1
       - if: always()

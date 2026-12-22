@@ -38,7 +38,7 @@ function Shot($name) {
 }
 function Click($x, $y, $wait = 1.2) { $o = Origin; [W]::SetCursorPos($o.x + $x, $o.y + $y) | Out-Null; Start-Sleep -Milliseconds 150; [W]::mouse_event(2,0,0,0,0); Start-Sleep -Milliseconds 60; [W]::mouse_event(4,0,0,0,0); Start-Sleep $wait }
 function RightClick($x, $y) { $o = Origin; [W]::SetCursorPos($o.x + $x, $o.y + $y) | Out-Null; Start-Sleep -Milliseconds 150; [W]::mouse_event(8,0,0,0,0); Start-Sleep -Milliseconds 60; [W]::mouse_event(16,0,0,0,0); Start-Sleep 1 }
-function Park { $o = Origin; [W]::SetCursorPos($o.x + 900, $o.y + 8) | Out-Null; Start-Sleep -Milliseconds 700 }
+function Park { $o = Origin; foreach ($x in 860, 880, 900) { [W]::SetCursorPos($o.x + $x, $o.y + 8) | Out-Null; Start-Sleep -Milliseconds 60 }; Start-Sleep -Milliseconds 700 }
 function Open-Route($flag, $path, $wait = 4) { Start-Process $exe -ArgumentList $flag, "`"$path`"" -Wait; Start-Sleep $wait }
 function Keys($k, $wait = 1.5) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep $wait }
 ./temp/seed.ps1

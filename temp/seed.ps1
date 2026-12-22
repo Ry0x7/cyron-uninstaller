@@ -35,4 +35,7 @@ $w = "$u\Documents\Projects\weather-app"; New-Item -ItemType Directory "$w\src" 
 Blob "$w\target\debug\weather.exe" 41000000; "Signature: 8a477f597d28d172789f06886806bc55" | Set-Content "$w\target\CACHEDIR.TAG"
 $s = "$u\Documents\Projects\shop-website"; New-Item -ItemType Directory "$s\src" -Force | Out-Null
 '{"name":"shop-website","version":"1.0.0"}' | Set-Content "$s\package.json"; '{}' | Set-Content "$s\package-lock.json"; Blob "$s\node_modules\react\index.js" 26000000
+# Old temporary files for the cleanup, so each run through the app has some.
+foreach ($i in 1..40) { $f = "$env:TEMP\setup-cache\part$i.tmp"; Blob $f (6000000 + $i * 90000); (Get-Item $f).LastWriteTime = (Get-Date).AddDays(-40); (Get-Item $f).CreationTime = (Get-Date).AddDays(-40) }
+(Get-Item "$env:TEMP\setup-cache").LastWriteTime = (Get-Date).AddDays(-40)
 "seeded"
