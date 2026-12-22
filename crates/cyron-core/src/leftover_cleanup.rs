@@ -452,6 +452,7 @@ impl<'a> Run<'a> {
         if let Err(why) = allowed {
             return outcome.block(Reason::Protected, why);
         }
+        let _rights = self.elevated.then(BackupRights::acquire);
         match secure_fs::open(&path, 0) {
             Ok(handle) => {
                 if let Err((reason, why)) = self.check_object(item, &path, &handle, is_folder) {
@@ -461,14 +462,11 @@ impl<'a> Run<'a> {
             Err(error) if error.refusal == Refusal::Missing => return,
             Err(error) => return outcome.block(self.reason(&error), error.to_string()),
         }
-        let survey = {
-            let _rights = self.elevated.then(BackupRights::acquire);
-            match secure_fs::survey(&path) {
-                Ok(survey) => survey,
-                // Someone else removed it already. That is what was wanted.
-                Err(error) if error.refusal == Refusal::Missing => return,
-                Err(error) => return outcome.block(self.reason(&error), error.to_string()),
-            }
+        let survey = match secure_fs::survey(&path) {
+            Ok(survey) => survey,
+            // Someone else removed it already. That is what was wanted.
+            Err(error) if error.refusal == Refusal::Missing => return,
+            Err(error) => return outcome.block(self.reason(&error), error.to_string()),
         };
         // Half a folder moved here and half by the helper would be two entries
         // to undo, so a folder that needs permission waits as a whole.
@@ -483,7 +481,6 @@ impl<'a> Run<'a> {
             return outcome.block(Reason::NoRoom, why);
         }
 
-        let _rights = self.elevated.then(BackupRights::acquire);
         let list = if is_folder { secure_fs::ACCESS_LIST } else { 0 };
         let mut held_open = false;
         let handle = match secure_fs::open(&path, secure_fs::ACCESS_DELETE | list) {
