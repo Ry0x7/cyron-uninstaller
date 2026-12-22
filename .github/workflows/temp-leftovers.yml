@@ -17,6 +17,8 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
       - run: cargo build -p cyron-core --locked --examples
       - name: Leftover tests
         timeout-minutes: 4
@@ -36,6 +38,8 @@ jobs:
           $f = "C:\Program Files\CyronFixtureHelper"
           New-Item -ItemType Directory "$f\data" -Force | Out-Null
           Set-Content "$f\app.txt" program
+          icacls "$f\app.txt" /setowner "NT SERVICE\TrustedInstaller" /q
+          icacls "$f\app.txt" /inheritance:r /grant:r "NT SERVICE\TrustedInstaller:F" /q
           New-Item -ItemType Directory C:\cyrontest -Force | Out-Null
           Copy-Item (Get-ChildItem target\debug -Recurse -Filter leftovers_helper.exe | Select-Object -First 1).FullName C:\cyrontest\helper.exe
           Set-Content C:\cyrontest\go.cmd '@C:\cyrontest\helper.exe remove "C:\Program Files\CyronFixtureHelper" CyronFixtureHelper C:\cyrontest\data > C:\cyrontest\out.txt 2>&1'
@@ -50,10 +54,28 @@ jobs:
           icacls C:\cyrontest /grant "cyrontest:(OI)(CI)F" | Out-Null
           $c = New-Object Management.Automation.PSCredential("cyrontest", $pw)
           Start-Process C:\cyrontest\go.cmd -Credential $c -WorkingDirectory C:\cyrontest
-          foreach ($i in 1..60) { Start-Sleep 1; if ((Test-Path C:\cyrontest\out.txt) -and (Select-String -Quiet OUTCOME C:\cyrontest\out.txt)) { break } }
+          foreach ($i in 1..60) { Start-Sleep 1; if ((Test-Path C:\cyrontest\out.txt) -and (Select-String -Quiet PUTBACK C:\cyrontest\out.txt)) { break } }
           Get-Content C:\cyrontest\out.txt
-          Test-Path $f
+          Get-ChildItem $f -Recurse | Select-Object -ExpandProperty FullName
+          (Get-Acl "$f\app.txt").Owner
           Get-Process helper -ErrorAction SilentlyContinue
-      - name: Everything else in the core
-        if: always()
-        run: cargo test -p cyron-core --locked --no-fail-fast
+
+  everything:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+      - run: cargo test --workspace --locked --no-fail-fast
+      - if: always()
+        run: node scripts/verify-cleanup.mjs
+      - if: always()
+        run: node scripts/verify-e2e.mjs
