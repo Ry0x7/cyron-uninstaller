@@ -4,7 +4,8 @@ function Tour($theme) {
   Start-App $theme true
   S overview
   Click 775 205 4; S overview-scanning
-  Start-Sleep 45; S overview-scanned
+  Start-Sleep 25; S overview-scanned
+  if ($theme -eq "light") { Keys "^k" 3; S find-a-file-first; Click 367 208 3; S find-a-file-reading; Keys "{ESC}" }
   Keys "^2" 20; S free-up-space
   Click 1167 190 2; S free-up-space-review
   Click 840 186 1; S free-up-space-allowed
@@ -28,8 +29,7 @@ function Tour($theme) {
   Click 661 135 6; S speed-hardware
   Keys "^6" 2; S removed
   Click 402 131 2; S removed-activity
-  Keys "^k" 2; Click 367 208 2; S find-a-file-reading
-  Start-Sleep 40; Click 600 138 0.5; Keys "beach" 3; S find-a-file
+  Keys "^k" 3; Keys "beach" 4; S find-a-file
   Keys "{ESC}"; Keys "^," 2; S settings
   Open-Route "--duplicates" "$env:USERPROFILE\Pictures" 6; S duplicates
   Click 1034 197 2; S duplicates-picked
@@ -38,7 +38,7 @@ function Tour($theme) {
   Open-Route "--storage" "$env:USERPROFILE\Documents\Projects" 8; S project-files
   Click 326 339 1; Click 1187 197 3; S project-files-review
   Keys "{ESC}"
-  Open-Route "--analyze" "$env:USERPROFILE" 15; S disk-map
+  Open-Route "--analyze" "$env:USERPROFILE" 35; S disk-map
   Click 400 173 2; S disk-map-largest
   Open-Route "--force-delete" "$env:USERPROFILE\Pictures\Phone backup" 4; S remove-dialog
   Click 846 221 4; S remove-dialog-done
@@ -46,4 +46,4 @@ function Tour($theme) {
 Tour light
 ./temp/seed.ps1
 Tour dark
-[W]::MoveWindow($script:h, 40, 40, 900, 640, $true) | Out-Null; Keys "^1" 2; Shot small-window-dark
+Keys "{ESC}"; [W]::MoveWindow($script:h, 40, 40, 900, 640, $true) | Out-Null; Keys "^1" 2; Shot small-window-dark; Keys "^3" 5; Shot small-window-apps-dark

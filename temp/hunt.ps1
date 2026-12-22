@@ -10,11 +10,11 @@ $exe = [regex]::Match(($built -join "`n"), "\((target\\[^)]*leftover_cleanup[^)]
 $exe = (Resolve-Path $exe).Path; Set-Location crates/cyron-core
 
 $bad = 0; $begin = Get-Date
-foreach ($i in 1..400) {
-  if (((Get-Date) - $begin).TotalMinutes -gt 17) { break }
-  $out = & $cdb -hd -g -G -y (Split-Path $exe) -c "g; .echo STACK; .exr -1; k 45; .echo OTHERS; ~*k 16; lm; q" $exe 2>&1
-  $text = $out -join "`n"
-  if ($text -match "c0000005|Access violation") { $bad++; "RUN $i CRASH"; $at = ($out | Select-String "Access violation" | Select-Object -First 1).LineNumber; $out | Select-Object -Skip ([Math]::Max(0, $at - 40)) -First 330; if ($bad -ge 2) { break } }
-  elseif ($i % 20 -eq 1) { "RUN $i $($out | Select-String 'test result' | Select-Object -First 1)" }
+foreach ($i in 1..500) {
+  if (((Get-Date) - $begin).TotalMinutes -gt 15) { break }
+  $out = & $exe 2>&1; $code = $LASTEXITCODE
+  if ($code -ne 0) { $bad++; "RUN $i CODE $('{0:x}' -f $code)"; $out | Select-Object -Last 25; if ($bad -ge 5) { break } }
+  elseif ($i % 50 -eq 1) { "RUN $i $($out | Select-String 'test result' | Select-Object -First 1)" }
 }
-"hunt finished after $i, $bad crashes"
+"hunt finished after $i, $bad bad"
+if ($bad) { exit 1 }
