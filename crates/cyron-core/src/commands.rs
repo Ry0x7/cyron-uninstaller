@@ -662,6 +662,7 @@ pub(crate) fn cleanup_log_entry(report: &cleanup::CleanupReport, at: u64) -> cle
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
         .collect();
+    let some = |count: u64, what: &str| if count == 0 { String::new() } else { format!(" · {count} {what}") };
     cleanup::CleanupLogEntry {
         id: format!("cleanup-{}-{at}", report.run_id),
         at,
@@ -678,10 +679,10 @@ pub(crate) fn cleanup_log_entry(report: &cleanup::CleanupReport, at: u64) -> cle
         failed: report.failed,
         status: cleanup_status(report).into(),
         detail: format!(
-            "{} moved to quarantine · {} skipped · {} failed · {}{}",
+            "{} moved to Recently removed{}{} · {}{}",
             report.quarantined,
-            report.skipped,
-            report.failed,
+            some(report.skipped, "skipped"),
+            some(report.failed, "failed"),
             human_bytes(report.bytes),
             if report.cancelled {
                 " · cancelled"
@@ -975,7 +976,7 @@ pub async fn restore_quarantine(
     let log = cleanup::CleanupLogEntry {
         id: format!("restore-{}-{at}", report.run_id),
         at,
-        title: "Restored quarantined files".into(),
+        title: "Put files back".into(),
         targets: Vec::new(),
         bytes: 0,
         files: report.restored,
@@ -1014,7 +1015,7 @@ pub async fn purge_quarantine(
     let log = cleanup::CleanupLogEntry {
         id: format!("purge-{}-{at}", report.run_id),
         at,
-        title: "Deleted a quarantine batch".into(),
+        title: "Deleted removed files for good".into(),
         targets: Vec::new(),
         bytes: report.freed_bytes,
         files: report.removed_files,
@@ -1976,7 +1977,7 @@ pub async fn restore_registry_backup(
     let log = cleanup::CleanupLogEntry {
         id: format!("restore-reg-{run_id}-{at}"),
         at,
-        title: "Restored registry backup from quarantine".into(),
+        title: "Put settings entries back".into(),
         targets: vec![format!("Batch {run_id}")],
         bytes: 0,
         files: 0,
@@ -2643,7 +2644,7 @@ pub async fn execute_force_delete_plan(
     .await??;
     let detail_text = if result.mode == "quarantine" {
         format!(
-            "Quarantined {} ({}) · restorable from History & Recovery",
+            "Moved {} ({}) to Recently removed",
             target_name,
             human_bytes(result.freed_bytes)
         )
@@ -2664,9 +2665,9 @@ pub async fn execute_force_delete_plan(
             title: format!(
                 "{}: {}",
                 if result.mode == "quarantine" {
-                    "Quarantined"
+                    "Removed"
                 } else {
-                    "Force Delete"
+                    "Deleted for good"
                 },
                 target_name
             ),
@@ -2802,9 +2803,9 @@ pub async fn execute_kill_process_plan(
                 history::HistoryEntry {
                     id: format!("hist-kp-{}", now),
                     kind: "app-scan".into(),
-                    title: format!("Terminated Process: {}", res.name),
+                    title: format!("Closed {}", res.name),
                     detail: format!(
-                        "Process {} (PID {}) terminated via Explorer action",
+                        "{} (process {}) closed from the right-click menu",
                         res.name, res.pid
                     ),
                     at: now,
@@ -2881,7 +2882,7 @@ pub async fn execute_end_task(
             history::HistoryEntry {
                 id: format!("hist-et-{now}"),
                 kind: "process-end".into(),
-                title: format!("Ended task: {}", result.name),
+                title: format!("Closed {}", result.name),
                 detail: format!(
                     "{} (PID {}) {} from the Performance process table",
                     result.name,

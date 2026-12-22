@@ -186,6 +186,9 @@ pub struct QuarantineBatch {
     pub file_count: u64,
     pub dir: String,
     pub target_ids: Vec<String>,
+    /// The folder everything in the batch came from, or one of the files when
+    /// they share nothing more telling than a drive.
+    pub came_from: String,
     /// The batch holds a `registry_backup.reg` that Restore must also apply.
     pub has_registry_backup: bool,
 }
@@ -1088,6 +1091,21 @@ fn remove_empty_dirs(dirs: &[PathBuf], root: &Path, removed: &mut u64) {
 
 /* -------------------------------------------------------------- quarantine */
 
+fn came_from(items: &[ManifestItem]) -> String {
+    let Some((first, rest)) = items.split_first() else { return String::new() };
+    let shared = rest.iter().fold(first.original_path.as_str(), |shared, item| {
+        let same = shared
+            .char_indices()
+            .zip(item.original_path.chars())
+            .find(|((_, left), right)| left != right)
+            .map_or(shared.len().min(item.original_path.len()), |((at, _), _)| at);
+        // Back to the last whole folder name, unless one path holds the other.
+        if same == shared.len() { shared } else { shared[..same].rsplit_once('\\').map_or("", |(folder, _)| folder) }
+    });
+    let path = if shared.matches('\\').count() < 2 { &first.original_path } else { shared };
+    path.strip_prefix(r"\\?\").unwrap_or(path).to_string()
+}
+
 /// Lists batches that still hold restorable files.
 pub fn list_quarantine(root: &Path) -> Vec<QuarantineBatch> {
     let mut batches = Vec::new();
@@ -1118,6 +1136,7 @@ pub fn list_quarantine(root: &Path) -> Vec<QuarantineBatch> {
         let file_count = (manifest.items.len() + if has_reg_backup { 1 } else { 0 }) as u64;
 
         batches.push(QuarantineBatch {
+            came_from: came_from(&manifest.items),
             run_id: manifest.run_id,
             created_at: manifest.created_at,
             expires_at: manifest.expires_at,
@@ -2137,6 +2156,22 @@ fn next_id(prefix: &str, at: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_batch_says_where_its_files_came_from() {
+        let from = |paths: &[&str]| {
+            let items: Vec<_> = paths
+                .iter()
+                .map(|path| ManifestItem { original_path: path.to_string(), stored_path: String::new(), size: 1 })
+                .collect();
+            came_from(&items)
+        };
+        assert_eq!(from(&[]), "");
+        assert_eq!(from(&[r"C:\Users\a\app\x.log"]), r"C:\Users\a\app\x.log");
+        assert_eq!(from(&[r"C:\Users\a\app\x.log", r"C:\Users\a\app\cache\y"]), r"C:\Users\a\app");
+        assert_eq!(from(&[r"C:\Users\a\app\one", r"C:\Users\a\apple\y"]), r"C:\Users\a");
+        assert_eq!(from(&[r"C:\ProgramData\app\x", r"D:\y"]), r"C:\ProgramData\app\x");
+    }
 
     struct Fixture {
         root: PathBuf,

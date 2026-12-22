@@ -21,7 +21,7 @@ use gpui_kit::{
 use super::{back, places, remove, skips, Notice};
 use crate::format;
 use crate::runtime::{self, core};
-use crate::storage_model as model;
+use crate::storage_model::{self as model, plain};
 use crate::theme::{metrics, PaletteExt, Tone};
 use crate::ui;
 
@@ -123,11 +123,19 @@ impl DiskMapView {
     fn take(&mut self, path: String, action: AnalyzerAction, window: &mut Window, cx: &mut Context<Self>) {
         remove(vec![path], action, window, cx, |view: &mut Self, notice, gone, cx| {
             view.notice = Some(notice);
+            // Taking out a file from another folder can move the ones on the
+            // way to the folder that was open.
+            if view.tab == Tab::Files {
+                view.trail.clear();
+            }
             if let Some(result) = &mut view.result {
                 for path in &gone {
                     model::take_out(&mut result.root, path);
                     let inside = format!("{}\\", path.trim_end_matches('\\'));
-                    result.largest_files.retain(|file| file.path != *path && !file.path.starts_with(&inside));
+                    result.largest_files.retain(|file| {
+                        let file = plain(&file.path);
+                        file != path && !file.starts_with(&inside)
+                    });
                 }
             }
             cx.notify();
@@ -152,12 +160,12 @@ impl DiskMapView {
         let share = if whole == 0 { 0.0 } else { size as f64 / whole as f64 };
         let folder = opens.is_some();
         let known = !path.is_empty();
-        let (path, view) = (path.to_string(), cx.entity());
+        let (path, view) = (plain(path).to_string(), cx.entity());
         let trash = path.clone();
         div()
             .id(id.clone())
             .w_full()
-            .h(px(44.))
+            .min_h(metrics::ROW_TALL)
             .px_3()
             .flex()
             .items_center()
@@ -165,7 +173,17 @@ impl DiskMapView {
             .rounded(metrics::RADIUS)
             .hover(|style| style.bg(p.surface_hover))
             .child(Icon::new(if folder { IconName::Folder } else { IconName::File }).text_color(p.text_muted))
-            .child(ui::truncate(name.to_string()).flex_1().text_size(metrics::TEXT_BODY).text_color(p.text_strong))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(ui::truncate(name.to_string()).text_size(metrics::TEXT_BODY).text_color(p.text_strong))
+                    // The biggest files come from everywhere, so say where.
+                    .when(self.tab == Tab::Files, |this| {
+                        let folder = path.rsplit_once('\\').map_or("", |(folder, _)| folder).to_string();
+                        this.child(ui::truncate(folder).text_size(px(12.)).text_color(p.text_muted))
+                    }),
+            )
             .child(div().w(px(120.)).flex_none().child(ui::meter(share, p.accent, cx)))
             .child(ui::muted(format::bytes(size), cx).w(px(76.)).flex_none().text_right())
             .child(div().w(px(32.)).flex_none().when(known, |this| {
@@ -225,7 +243,7 @@ impl DiskMapView {
             .children(shown.into_iter().zip(tiles).map(|(index, tile)| {
                 let child = &node.children[index];
                 let folder = child.kind == "dir";
-                let roomy = tile.w > 0.09 && tile.h > 0.14;
+                let roomy = tile.w > 0.07 && tile.h > 0.14;
                 div()
                     .id(("tile", index))
                     .absolute()
@@ -233,13 +251,13 @@ impl DiskMapView {
                     .top(relative(tile.y as f32))
                     .w(relative(tile.w as f32))
                     .h(relative(tile.h as f32))
-                    .p(px(1.))
+                    .p(px(1.5))
                     .child(
                         div()
                             .size_full()
                             .overflow_hidden()
                             .rounded(metrics::RADIUS_XS)
-                            .bg(if folder { p.accent_soft } else { p.fill })
+                            .bg(if folder { p.accent.opacity(0.1 + 0.25 * (tile.w * tile.h) as f32) } else { p.fill })
                             .when(roomy, |this| {
                                 this.p_2()
                                     .child(
@@ -293,7 +311,7 @@ impl DiskMapView {
                                     cx.notify();
                                 }))
                             })
-                            .child(node.name.clone()),
+                            .child(plain(&node.name).to_string()),
                     )
             }))
             .into_any_element()
@@ -473,7 +491,7 @@ impl Render for DiskMapView {
         let body = if self.job.is_some() {
             let detail = self.progress.as_ref().map_or_else(
                 || "Starting…".to_string(),
-                |now| format!("{}, {} so far. {}", format::files(now.files), format::bytes(now.bytes), now.current_dir),
+                |now| format!("{}, {} so far. {}", format::files(now.files), format::bytes(now.bytes), plain(&now.current_dir)),
             );
             working("Reading how big everything is", detail, Self::stop, cx)
         } else if let Some(result) = self.result.take() {

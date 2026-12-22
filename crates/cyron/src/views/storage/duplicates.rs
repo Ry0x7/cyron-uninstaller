@@ -21,7 +21,7 @@ use super::disk_map::working;
 use super::{back, name_of, places, remove, skips, Notice};
 use crate::format;
 use crate::runtime::{self, core};
-use crate::storage_model as model;
+use crate::storage_model::{self as model, plain};
 use crate::theme::{metrics, PaletteExt, Tone};
 use crate::ui;
 
@@ -172,7 +172,7 @@ impl DuplicatesView {
                                 }
                             })),
                     )
-                    .child(ui::truncate(path).flex_1().text_size(px(12.)).text_color(p.text))
+                    .child(ui::truncate(plain(&path).to_string()).flex_1().text_size(px(12.)).text_color(p.text))
                     .children(file.modified.map(|at| ui::muted(format::utc_date(at), cx).flex_none()))
             }))
             .into_any_element()
@@ -274,7 +274,7 @@ impl Render for DuplicatesView {
         let body = if self.job.is_some() {
             let detail = self.progress.as_ref().map_or_else(
                 || "Starting…".to_string(),
-                |now| format!("{} looked at. {}", format::files(now.files), now.current_path),
+                |now| format!("{} looked at. {}", format::files(now.files), plain(&now.current_path)),
             );
             working("Comparing files", detail, Self::stop, cx)
         } else if let Some(report) = self.report.take() {

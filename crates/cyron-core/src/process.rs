@@ -734,9 +734,9 @@ fn attempt_graceful_close(pid: u32) -> bool {
         }
     }
 
-    // Wait up to 1.5s for process to exit
+    // Busy apps save their state first, so give them a few seconds.
     let start = std::time::Instant::now();
-    while start.elapsed() < std::time::Duration::from_millis(1500) {
+    while start.elapsed() < std::time::Duration::from_secs(5) {
         if !is_process_running(pid) {
             return true;
         }

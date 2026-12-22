@@ -22,10 +22,13 @@ use crate::free_space_model::{run_copy, RunFacts, RunTone};
 use crate::review_sheet::{self, ReviewItem};
 use crate::runtime::{self, core, Preferences};
 use crate::safety::SafetyLevel;
+use crate::storage_model::plain;
 use crate::theme::{PaletteExt, Tone};
 use crate::ui;
 
 pub struct ProjectsView {
+    /// The one folder Explorer asked about, instead of the usual places.
+    only: Option<String>,
     scan: Option<DeveloperStorageScan>,
     looking: bool,
     busy: bool,
@@ -34,16 +37,19 @@ pub struct ProjectsView {
 }
 
 impl ProjectsView {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(only: Option<String>, cx: &mut Context<Self>) -> Self {
         let mut view =
-            Self { scan: None, looking: false, busy: false, ticked: HashSet::new(), notice: None };
+            Self { only, scan: None, looking: false, busy: false, ticked: HashSet::new(), notice: None };
         view.look(cx);
         view
     }
 
     fn look(&mut self, cx: &mut Context<Self>) {
         self.looking = true;
-        let folders = cx.global::<Preferences>().project_folders.clone();
+        let folders = match &self.only {
+            Some(only) => vec![only.clone()],
+            None => cx.global::<Preferences>().project_folders.clone(),
+        };
         let folders = (!folders.is_empty()).then_some(folders);
         let core = core(cx);
         runtime::run(
@@ -54,7 +60,15 @@ impl ProjectsView {
                 match result {
                     Ok(mut scan) => {
                         let size = |one: &DeveloperProject| one.artifacts.iter().map(|part| part.size).sum::<u64>();
-                        scan.projects.retain(|project| !project.artifacts.is_empty());
+                        // The scan also finds projects in the usual places.
+                        let only = view.only.as_ref().map(|only| plain(only).trim_end_matches('\\').to_lowercase());
+                        scan.projects.retain(|project| {
+                            !project.artifacts.is_empty()
+                                && only.as_ref().is_none_or(|only| {
+                                    let path = plain(&project.path).to_lowercase();
+                                    path.strip_prefix(only).is_some_and(|rest| rest.is_empty() || rest.starts_with('\\'))
+                                })
+                        });
                         scan.projects.sort_by_key(|project| std::cmp::Reverse(size(project)));
                         // Only what is safe and untouched for a while starts ticked.
                         view.ticked = scan
@@ -95,6 +109,7 @@ impl ProjectsView {
                     }
                 }
                 prefs.clone().save(&core);
+                view.only = None;
                 view.look(cx);
             });
         })
@@ -195,7 +210,7 @@ impl ProjectsView {
         ui::card(cx)
             .p_4()
             .child(ui::section_title(project.name.clone(), cx))
-            .child(ui::truncate(project.path.clone()).text_size(gpui_kit::px(12.)).text_color(cx.palette().text_muted).pb_2())
+            .child(ui::truncate(plain(&project.path).to_string()).text_size(gpui_kit::px(12.)).text_color(cx.palette().text_muted).pb_2())
             .children(rows)
             .into_any_element()
     }
@@ -236,7 +251,14 @@ impl Render for ProjectsView {
                             .child(
                                 div()
                                     .flex_1()
-                                    .child(ui::section_title(format!("{} picked", format::bytes(chosen)), cx))
+                                    .child(ui::section_title(
+                                        if self.ticked.is_empty() {
+                                            "Nothing picked yet".into()
+                                        } else {
+                                            format!("{} picked", format::bytes(chosen))
+                                        },
+                                        cx,
+                                    ))
                                     .child(ui::muted("Your code is never listed. The project makes these again when you need them.", cx)),
                             )
                             .child(
@@ -253,8 +275,8 @@ impl Render for ProjectsView {
             _ => ui::card(cx)
                 .child(ui::empty_state(
                     IconName::CodeXml,
-                    "No coding projects found",
-                    "Add the folder you keep them in, and Cyron looks there.",
+                    "Nothing to remove",
+                    "If you keep your projects somewhere else, add that folder.",
                     None,
                     cx,
                 ))
@@ -265,8 +287,8 @@ impl Render for ProjectsView {
             div()
                 .child(back())
                 .child(ui::page_header(
-                    "Coding projects",
-                    "Build files and downloads that your projects can make again.",
+                    "Project build files",
+                    "What your coding projects can make again.",
                     Some(add),
                     cx,
                 ))

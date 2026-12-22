@@ -14,21 +14,23 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::{Sizable, WindowExt};
 use gpui_kit::{
-    div, AnyElement, App, Context, IntoElement, ParentElement, PathPromptOptions, SharedString,
+    div, px, AnyElement, App, Context, IntoElement, ParentElement, PathPromptOptions, SharedString,
     StatefulInteractiveElement, Styled, Window,
 };
 
-use crate::components::plain_row;
+use crate::components::{icon_tile, plain_row};
 use crate::format;
 use crate::runtime::{self, core, Preferences};
 use crate::shell::CloseStorageTool;
+use crate::storage_model::plain;
 use crate::theme::{PaletteExt, Tone};
 use crate::ui;
 
 type Notice = (Tone, SharedString, SharedString);
 
 fn back() -> impl IntoElement {
-    div().flex().child(
+    // The button's padding would push its label right of the page's edge.
+    div().flex().ml(px(-10.)).child(
         Button::new("storage-back")
             .label("Free up space")
             .icon(IconName::ChevronLeft)
@@ -63,7 +65,7 @@ fn places<V: 'static>(
             };
             plain_row(
                 SharedString::from(format!("drive-{mount}")),
-                Some(ui::icon(IconName::HardDrive, p.text_muted).into_any_element()),
+                Some(icon_tile(IconName::HardDrive, p.text_muted, p.fill).into_any_element()),
                 name,
                 Some(format!("{} used, {} free", format::bytes(used), format::bytes(drive.free)).into()),
                 None,
@@ -75,7 +77,7 @@ fn places<V: 'static>(
         .collect();
     let folder = plain_row(
         "choose-folder",
-        Some(ui::icon(IconName::Folder, p.text_muted).into_any_element()),
+        Some(icon_tile(IconName::Folder, p.text_muted, p.fill).into_any_element()),
         "Choose a folder",
         Some("Faster than a whole drive.".into()),
         None,
@@ -136,9 +138,9 @@ fn remove<V: 'static>(
             };
             let mut note = format!("{}, {}.", format::files(plan.total_files), format::bytes(plan.total_bytes));
             note.push_str(if recycle {
-                " You can put them back from the Recycle Bin."
+                " You can still get this back from the Recycle Bin."
             } else {
-                " You can't get them back after this."
+                " You can't get this back afterwards."
             });
             for warning in plan.warnings.iter().take(3) {
                 note.push_str(&format!("\n{warning}"));
@@ -185,14 +187,14 @@ fn removal_result(result: Result<AnalyzerActionReport, String>, asked: &[String]
         Ok(report) => report,
         Err(reason) => return ((Tone::Danger, "Nothing was removed".into(), reason.into()), Vec::new()),
     };
-    // Deleting a folder reports every file in it, with Windows' long prefix.
+    // Deleting a folder reports every file in it.
     let done: HashSet<&str> = report
         .items
         .iter()
         .filter(|item| item.status == "completed")
-        .map(|item| item.path.trim_start_matches(r"\\?\"))
+        .map(|item| plain(&item.path))
         .collect();
-    let gone = asked.iter().filter(|path| done.contains(path.trim_end_matches('\\'))).cloned().collect();
+    let gone = asked.iter().filter(|path| done.contains(plain(path).trim_end_matches('\\'))).cloned().collect();
     let failed = report.items.iter().find_map(|item| item.error.clone());
     let size = format::bytes(report.completed_bytes);
     let notice = match failed {

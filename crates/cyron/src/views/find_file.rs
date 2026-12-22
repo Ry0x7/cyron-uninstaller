@@ -86,7 +86,7 @@ impl FindFile {
             }
             dialog
                 .title("Find a file")
-                .w(px(640.))
+                .w(px(700.))
                 .child(view.clone())
         });
     }
@@ -176,6 +176,7 @@ impl FindFile {
         div()
             .flex()
             .flex_wrap()
+            .justify_between()
             .gap_2()
             .child(ui::segmented("find-kind", &kinds, self.kind, pick(|view, index| view.kind = index), cx))
             .child(ui::segmented("find-order", &orders, self.order, pick(|view, index| view.order = index), cx))
@@ -271,7 +272,7 @@ impl FindFile {
                 .flex()
                 .flex_col()
                 .children(page.items.iter().enumerate().map(|(index, item)| {
-                    let (open, path, view) = (item.full_path.clone(), item.full_path.clone(), cx.entity());
+                    let (shown, path, view) = (item.full_path.clone(), item.full_path.clone(), cx.entity());
                     div()
                         .id(("find-row", index))
                         .h(metrics::ROW_TALL)
@@ -316,7 +317,8 @@ impl FindFile {
                             )
                         })
                         .cursor_pointer()
-                        .on_click(cx.listener(move |view, _, _, cx| view.open_item(&open, false, cx)))
+                        // Showing is the safe default: opening could start a program.
+                        .on_click(cx.listener(move |view, _, _, cx| view.open_item(&shown, true, cx)))
                         .context_menu(move |menu, _, _| {
                             let (open, show, copy) = (path.clone(), path.clone(), path.clone());
                             let (first, second) = (view.clone(), view.clone());
@@ -360,13 +362,13 @@ impl Render for FindFile {
             .map(|this| {
                 if ready {
                     let found = matches!(&self.results, Some(Ok(page)) if !page.items.is_empty());
-                    this.child(self.choices(cx)).child(self.results(cx)).when(found, |this| {
+                    this.when(self.results.is_some(), |this| this.child(self.choices(cx))).child(self.results(cx)).when(found, |this| {
                         this.child(
                             div().flex().items_center().justify_between().gap_3().child(
                                 match &self.note {
                                     Some(Ok(text)) => ui::muted(text.clone(), cx),
                                     Some(Err(reason)) => ui::inline_error(reason.clone(), cx),
-                                    None => ui::muted("Click to open. Right-click for more.", cx),
+                                    None => ui::muted("Click to show it in File Explorer. Right-click for more.", cx),
                                 }
                                 .min_w_0(),
                             )

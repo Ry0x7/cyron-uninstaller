@@ -10,7 +10,7 @@ use cyron_core::explorer::StartupRoute;
 use futures_channel::mpsc::UnboundedReceiver;
 use futures_util::StreamExt;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::Icon;
+use gpui_kit::component::{Icon, WindowExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     actions, div, px, App, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
@@ -238,15 +238,39 @@ impl Workspace {
             if let Some(job) = job {
                 self.navigate(Destination::Home, window, cx);
                 // The first frame has to exist before a dialog can sit on it.
-                window.defer(cx, move |window, cx| target_dialog::open(job, path, window, cx));
+                window.defer(cx, move |window, cx| {
+                    // A second request replaces the first rather than covering it.
+                    window.close_all_dialogs(cx);
+                    target_dialog::open(job, path, window, cx)
+                });
                 return;
             }
         }
         match route.view.as_str() {
             "uninstaller" | "applications" => {
                 self.navigate(Destination::Applications, window, cx);
-                if let (Some(apps), Some(target)) = (self.apps.clone(), route.target_app_id.clone()) {
-                    apps.update(cx, |apps, cx| apps.focus_app(target, cx));
+                match (self.apps.clone(), route.target_app_id, route.path) {
+                    (Some(apps), Some(target), _) => apps.update(cx, |apps, cx| apps.focus_app(target, cx)),
+                    // Right-clicked a program that Windows has no entry for.
+                    (_, None, Some(path)) => window.defer(cx, move |window, cx| {
+                        window.close_sheet(cx);
+                        window.open_alert_dialog(cx, move |dialog, _, _| {
+                            let file = path.clone();
+                            dialog
+                                .confirm()
+                                .title("This isn't an installed app")
+                                .description("Windows has no uninstaller for it. You can remove the file itself.")
+                                .ok_text("Remove the file")
+                                .on_ok(move |_, window, cx| {
+                                    let file = file.clone();
+                                    window.defer(cx, move |window, cx| {
+                                        target_dialog::open(Job::Delete, file, window, cx)
+                                    });
+                                    true
+                                })
+                        });
+                    }),
+                    _ => {}
                 }
             }
             "performance" => self.navigate(Destination::Performance, window, cx),
@@ -254,7 +278,9 @@ impl Workspace {
             "analyzer" if route.subview.as_deref() == Some("duplicates") => {
                 self.open_duplicates(route.path, window, cx)
             }
-            "analyzer" if route.subview.as_deref() == Some("storage") => self.open_projects(window, cx),
+            "analyzer" if route.subview.as_deref() == Some("storage") => {
+                self.open_projects(route.path, window, cx)
+            }
             "analyzer" => self.open_disk_map(route.path, window, cx),
             "duplicates" => self.open_duplicates(route.path, window, cx),
             "storage" | "cleaner" => self.navigate(Destination::Storage, window, cx),
@@ -292,9 +318,9 @@ impl Workspace {
         })));
     }
 
-    fn open_projects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_projects(&mut self, only: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.navigate(Destination::Storage, window, cx);
-        self.storage_tool = Some(StorageTool::Projects(cx.new(ProjectsView::new)));
+        self.storage_tool = Some(StorageTool::Projects(cx.new(|cx| ProjectsView::new(only, cx))));
     }
 
     pub fn navigate(&mut self, to: Destination, window: &mut Window, cx: &mut Context<Self>) {
@@ -620,7 +646,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|_, _: &OpenFindFile, w, cx| FindFile::open(w, cx)))
             .on_action(cx.listener(|this, _: &OpenDiskMap, w, cx| this.open_disk_map(None, w, cx)))
             .on_action(cx.listener(|this, _: &OpenDuplicates, w, cx| this.open_duplicates(None, w, cx)))
-            .on_action(cx.listener(|this, _: &OpenProjects, w, cx| this.open_projects(w, cx)))
+            .on_action(cx.listener(|this, _: &OpenProjects, w, cx| this.open_projects(None, w, cx)))
             .on_action(cx.listener(|this, _: &CloseStorageTool, w, cx| {
                 this.navigate(Destination::Storage, w, cx)
             }))

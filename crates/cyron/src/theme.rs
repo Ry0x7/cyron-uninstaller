@@ -271,7 +271,12 @@ pub fn apply(preference: ThemePreference, window: Option<&mut Window>, cx: &mut 
         theme.button_active = palette.fill_strong;
         theme.button_foreground = palette.text_strong;
         theme.danger = palette.danger;
-        theme.button_danger = palette.danger;
+        // The kit writes red on red otherwise. The same deep red in both modes,
+        // because white on the light red of dark mode is too faint to read.
+        theme.button_danger = rgb(0xc4271c).into();
+        theme.button_danger_hover = rgb(0xa51f16).into();
+        theme.button_danger_active = rgb(0xa51f16).into();
+        theme.button_danger_foreground = palette.on_accent;
         // The off track needs more weight in light mode so the white knob
         // still stands out on it.
         theme.switch = if palette.dark { palette.fill_strong } else { rgba(0x78788052).into() };

@@ -960,7 +960,7 @@ fn tools(cx: &App) -> AnyElement {
     let row = |id: &'static str, icon, title: &'static str, note: &'static str| {
         components::plain_row(
             id,
-            Some(ui::icon(icon, p.text_muted).into_any_element()),
+            Some(components::icon_tile(icon, p.text_muted, p.fill).into_any_element()),
             title,
             Some(note.into()),
             None,
@@ -988,8 +988,8 @@ fn tools(cx: &App) -> AnyElement {
                     row(
                         "tool-projects",
                         IconName::CodeXml,
-                        "Coding projects",
-                        "Build files and downloads that projects can make again.",
+                        "Project build files",
+                        "What your coding projects can make again.",
                     )
                     .on_click(|_, w, cx| w.dispatch_action(Box::new(crate::shell::OpenProjects), cx)),
                 ),

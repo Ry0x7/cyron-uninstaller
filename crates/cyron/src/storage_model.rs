@@ -5,15 +5,20 @@ use std::collections::HashSet;
 use cyron_core::duplicates::DuplicateGroup;
 use cyron_core::scan::ScanNode;
 
+/// A path without the prefix Windows puts on long ones.
+pub fn plain(path: &str) -> &str {
+    path.strip_prefix(r"\\?\").unwrap_or(path)
+}
+
 /// The folder at the end of `trail`, a list of child positions from the root.
 pub fn at<'a>(root: &'a ScanNode, trail: &[usize]) -> &'a ScanNode {
     trail.iter().fold(root, |node, index| node.children.get(*index).unwrap_or(node))
 }
 
 /// Takes a removed item out of the tree and its size out of every folder
-/// above it. Returns whether it was there.
+/// above it. `path` is a [`plain`] one. Returns whether it was there.
 pub fn take_out(node: &mut ScanNode, path: &str) -> bool {
-    if let Some(index) = node.children.iter().position(|child| child.path == path && !path.is_empty()) {
+    if let Some(index) = node.children.iter().position(|child| plain(&child.path) == path && !path.is_empty()) {
         let gone = node.children.remove(index);
         shrink(node, &gone);
         return true;
@@ -21,7 +26,7 @@ pub fn take_out(node: &mut ScanNode, path: &str) -> bool {
     // Only one branch can hold the path, so skip the folders it isn't under.
     for index in 0..node.children.len() {
         let child = &mut node.children[index];
-        if child.path.is_empty() || !path.starts_with(child.path.as_str()) {
+        if child.path.is_empty() || !path.starts_with(plain(&child.path)) {
             continue;
         }
         let before = (child.size, child.allocated, child.file_count, child.dir_count);

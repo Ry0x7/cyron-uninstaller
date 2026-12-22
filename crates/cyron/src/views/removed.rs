@@ -165,7 +165,7 @@ impl RemovedView {
                 .confirm()
                 .title(format!("Delete {} for good?", format::files(batch.file_count)))
                 .description(format!(
-                    "This frees {}. You can't get them back after this.",
+                    "This frees {}. You can't get this back afterwards.",
                     format::bytes(batch.bytes)
                 ))
                 .ok_text("Delete for good")
@@ -228,17 +228,21 @@ impl RemovedView {
         let p = *cx.palette();
         let busy = self.busy.as_deref() == Some(batch.run_id.as_str());
         let (back, gone) = (batch.clone(), batch.clone());
-        let title = if batch.file_count == 0 {
+        let title = if batch.came_from.is_empty() {
             "Settings entries".to_string()
         } else {
-            format!("{} · {}", format::files(batch.file_count), format::bytes(batch.bytes))
+            super::storage::name_of(&batch.came_from).to_string()
         };
-        let mut note = format!("Removed {}", format::relative_time(batch.created_at, now));
-        if batch.has_registry_backup && batch.file_count > 0 {
+        let mut note =
+            format!("{} · removed {}", format::bytes(batch.bytes), format::relative_time(batch.created_at, now));
+        if batch.has_registry_backup && !batch.came_from.is_empty() {
             note.push_str(" · with its settings entries");
         }
         if batch.expires_at > now {
             note.push_str(&format!(" · kept for {} more", format::days_left(batch.expires_at - now)));
+        }
+        if !batch.came_from.is_empty() {
+            note.push_str(&format!(" · {}", batch.came_from));
         }
         let buttons = div()
             .flex()
@@ -327,13 +331,7 @@ impl RemovedView {
             .log
             .iter()
             .take(SHOWN)
-            .map(|one| {
-                let detail = format!(
-                    "{} moved, {} skipped, {} failed. {}",
-                    one.quarantined, one.skipped, one.failed, one.detail
-                );
-                row(format!("log-{}", one.id), &one.status, &one.title, &detail, one.at)
-            })
+            .map(|one| row(format!("log-{}", one.id), &one.status, &one.title, &one.detail, one.at))
             .collect();
         div()
             .flex()

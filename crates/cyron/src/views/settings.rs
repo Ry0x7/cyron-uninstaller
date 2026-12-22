@@ -261,7 +261,7 @@ impl Render for SettingsView {
         if prefs.show_advanced || expert {
             explorer.push(setting_row(
                 "Advanced right-click actions",
-                "Force delete, see what is using a file, and close an app. Each one asks first.",
+                "Remove a file, see what is using it, or close an app. Each one asks first.",
                 Switch::new("explorer-advanced")
                     .checked(expert)
                     .accessibility_label("Advanced right-click actions")
