@@ -471,6 +471,14 @@ fn destructive_calls_stay_inside_reviewed_modules() {
         // application data folder. Indexed user files are opened read-only and
         // are never renamed, removed or written by this module.
         "searchindex.rs",
+        // Leftover removal: moves and deletes by checked handle only, after
+        // the guard, and only inside Cyron's own batches by path.
+        "secure_fs.rs",
+        "leftover_cleanup.rs",
+        // Cyron's own request, answer, undo and waiting-list files.
+        "leftover_store.rs",
+        "leftover_helper.rs",
+        "leftover_waiting.rs",
     ];
     let mut command_invocations = Vec::new();
 
@@ -498,9 +506,9 @@ fn destructive_calls_stay_inside_reviewed_modules() {
             }
 
             if lower.contains("shellexecute") || lower.contains("createprocesswithtokenw") {
-                assert_eq!(
-                    name, "privileges.rs",
-                    "Only Cyron's explicit self-relaunch may use these launch APIs"
+                assert!(
+                    name == "privileges.rs" || name == "leftover_helper.rs",
+                    "Only Cyron starting itself may use these launch APIs, found in {name}"
                 );
             }
 
@@ -531,11 +539,20 @@ fn destructive_calls_stay_inside_reviewed_modules() {
                 || lower.contains("regdelete")
             {
                 assert!(
-                    name == "leftovers.rs" || name == "explorer.rs",
-                    "Registry deletion is only permitted in leftovers.rs (with prior backup) or explorer.rs (unregistration), found in {}:{}",
+                    name == "leftovers.rs" || name == "explorer.rs" || name == "secure_reg.rs",
+                    "Registry deletion is only permitted in leftovers.rs and secure_reg.rs (with prior backup) or explorer.rs (unregistration), found in {}:{}",
                     file.display(),
                     line_number + 1
                 );
+            }
+
+            // The low-level leftover primitives have one home each.
+            for (call, home) in [
+                ("NtSetInformationFile(", "secure_fs.rs"),
+                ("NtDeleteKey(", "secure_reg.rs"),
+                ("DeleteService(", "leftover_system.rs"),
+            ] {
+                assert!(!code.contains(call) || name == home, "{call} belongs in {home}, found in {name}");
             }
 
             // Shell command invocations
@@ -1005,6 +1022,7 @@ fn leftover_cleanup_creates_registry_backup_before_deletion() {
         size: 0,
         file_count: 0,
         selected: true,
+        ..Default::default()
     }];
 
     let plan = leftovers::StoredLeftoverPlan {
@@ -1017,6 +1035,7 @@ fn leftover_cleanup_creates_registry_backup_before_deletion() {
             .unwrap()
             .as_secs()
             + 600,
+        ..Default::default()
     };
 
     // Attempting cleanup on nonexistent key creates backup file or handles safely

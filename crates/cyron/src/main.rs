@@ -10,6 +10,7 @@ mod components;
 mod format;
 mod free_space_model;
 mod instance;
+mod leftovers_model;
 mod plain_copy;
 mod review_sheet;
 mod runtime;
@@ -34,6 +35,12 @@ fn main() {
     // opening the window.
     if args.get(1).map(String::as_str) == Some("--mcp") {
         std::process::exit(cyron_core::mcp::run_stdio());
+    }
+
+    // Windows starts Cyron this way after the person allows it to remove
+    // leftovers that need an administrator. It does that one job and exits.
+    if args.get(1).map(String::as_str) == Some(cyron_core::leftover_helper::HELPER_ARG) {
+        std::process::exit(cyron_core::leftover_helper::main(&args[2..]));
     }
 
     // An administrator-mode restart waits here for the previous process to

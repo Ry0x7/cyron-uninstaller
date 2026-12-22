@@ -135,7 +135,7 @@ pub(crate) fn startup_target_path(command: &str) -> Option<String> {
 /// Maps a startup item to the exact registry value that owns it. Startup-folder
 /// shortcuts are intentionally excluded: resolving their shell-link target is a
 /// different operation, so they are never reported as dead by this scanner.
-fn startup_registry_target(item: &crate::system::StartupItem) -> Option<(String, String)> {
+pub(crate) fn startup_registry_target(item: &crate::system::StartupItem) -> Option<(String, String)> {
     let key = match item.location.as_str() {
         "HKCU\\Run" => r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
         "HKCU\\RunOnce" => r"HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce",
@@ -211,7 +211,7 @@ pub fn list_dead_startup() -> Vec<DeadStartupEntry> {
         let Some(target) = startup_target_path(&item.command) else {
             continue;
         };
-        if Path::new(&target).exists() {
+        if Path::new(&target).exists() || crate::leftover_system::on_missing_drive(&target) {
             continue;
         }
         let writable = can_write_key(&key_path);
@@ -283,7 +283,7 @@ pub fn list_dead_registry(warnings: &mut Vec<String>) -> Vec<DeadRegistryEntry> 
         if meta.is_protected || meta.system_component {
             continue;
         }
-        if crate::leftovers::verify_live_broken_status(&meta).is_err() {
+        if crate::leftovers::check_entry_is_broken(&meta.registry_key_path).is_err() {
             continue;
         }
         if !seen.insert(meta.registry_key_path.to_ascii_lowercase()) {

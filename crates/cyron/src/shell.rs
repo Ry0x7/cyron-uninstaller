@@ -22,7 +22,7 @@ use crate::runtime::{AppEvent, Preferences};
 use crate::theme::{metrics, PaletteExt};
 use crate::views::{
     apps::AppsView, overview::OverviewView, performance::{OpenStorage, PerformanceView},
-    find_file::FindFile, free_space::FreeSpaceView, placeholder::PlaceholderView, removed::RemovedView, settings::SettingsView,
+    find_file::FindFile, free_space::FreeSpaceView, leftovers::LeftoversView, removed::RemovedView, settings::SettingsView,
     storage::{disk_map::DiskMapView, duplicates::DuplicatesView, projects::ProjectsView}, target_dialog::{self, Job},
 };
 
@@ -135,7 +135,7 @@ pub struct Workspace {
     settings: Option<Entity<SettingsView>>,
     storage: Option<Entity<FreeSpaceView>>,
     storage_tool: Option<StorageTool>,
-    leftovers: Option<Entity<PlaceholderView>>,
+    leftovers: Option<Entity<LeftoversView>>,
     history: Option<Entity<RemovedView>>,
 }
 
@@ -215,6 +215,9 @@ impl Workspace {
                                 view.update(cx, |view, cx| view.on_host_event(&event, cx))
                             }
                             _ => {}
+                        }
+                        if let Some(leftovers) = workspace.leftovers.clone() {
+                            leftovers.update(cx, |view, cx| view.on_host_event(&event, cx));
                         }
                     }
                 });
@@ -358,8 +361,10 @@ impl Workspace {
                 }
             }
             Destination::Leftovers => {
-                if self.leftovers.is_none() {
-                    self.leftovers = Some(cx.new(|_| PlaceholderView::leftovers()));
+                // An uninstall may have left something since the last visit.
+                match self.leftovers.clone() {
+                    Some(leftovers) => leftovers.update(cx, |view, cx| view.check(cx)),
+                    None => self.leftovers = Some(cx.new(|cx| LeftoversView::new(window, cx))),
                 }
             }
             Destination::History => {

@@ -21,7 +21,10 @@ Child processes are strictly controlled:
    (`cmd.exe`, `powershell.exe`, batch scripts), and explicit operator confirmation.
 3. Processes can only be terminated if their executable resides strictly within the target application's
    install directory, and critical system processes are unconditionally protected.
-4. Registry key deletion for leftovers is strictly guarded and preceded by an automated `.reg` backup.
+4. Registry key deletion for leftovers is strictly guarded and preceded by an automated backup.
+5. Cyron starts itself as administrator for one job, removing or putting back leftovers the person just
+   reviewed. The request file is bound by its SHA-256 on the command line, the helper repeats every check
+   and reads the installed programs itself, and its answers and files live where only administrators can write.
 
 ## Trust boundaries
 

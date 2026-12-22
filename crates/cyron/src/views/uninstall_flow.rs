@@ -14,6 +14,7 @@ use std::collections::HashSet;
 
 use cyron_core::apps::InstalledApp;
 use cyron_core::commands;
+use cyron_core::leftover_cleanup::CleanupOutcome;
 use cyron_core::leftovers::{BrokenEntryPlan, LeftoverCandidate, LeftoverCleanReport, LeftoverScanReport};
 use cyron_core::process::AppProcess;
 use cyron_core::store::StoreUninstallPlan;
@@ -33,7 +34,7 @@ use crate::apps_model::{self as model, Outcome, Removal};
 use crate::runtime::{self, core};
 use crate::safety::{SafetyLevel, REVIEW_REASSURANCE};
 use crate::theme::{metrics, PaletteExt, Tone};
-use crate::{components, format, ui};
+use crate::{components, format, leftovers_model, ui};
 
 /// The Apps page reloads its list when something may have changed.
 pub enum FlowEvent {
@@ -467,10 +468,11 @@ impl UninstallFlow {
         self.step = Step::Moving;
         let core = core(cx);
         let id = self.app.id.clone();
+        let files_only = self.files_only;
         runtime::run(
             cx,
             async move {
-                commands::clean_app_leftovers(core.host.clone(), &core.state, id, plan_id, ids).await
+                commands::remove_leftovers(core.host.clone(), &core.state, id, plan_id, ids, files_only).await
             },
             move |flow, result, cx| {
                 flow.finish_leftovers(result, kept);
@@ -480,39 +482,21 @@ impl UninstallFlow {
         cx.notify();
     }
 
-    fn finish_leftovers(&mut self, result: Result<LeftoverCleanReport, String>, kept: usize) {
+    fn finish_leftovers(&mut self, result: Result<CleanupOutcome, String>, kept: usize) {
         self.step = match result {
-            Ok(report) => {
-                let mut moved = Vec::new();
-                if report.quarantined_files > 0 {
-                    moved.push(format!(
-                        "{} ({})",
-                        format::files(report.quarantined_files),
-                        format::bytes(report.quarantined_bytes)
-                    ));
+            Ok(outcome) => {
+                let copy = leftovers_model::result_copy(&outcome);
+                let mut body = copy.body;
+                match kept {
+                    0 => {}
+                    1 => body.push_str(" You kept 1 other item."),
+                    _ => body.push_str(&format!(" You kept {kept} other items.")),
                 }
-                if report.deleted_registry_keys > 0 {
-                    moved.push(format!(
-                        "{} settings {}",
-                        report.deleted_registry_keys,
-                        if report.deleted_registry_keys == 1 { "entry" } else { "entries" }
-                    ));
-                }
-                let clean = report.errors.is_empty();
-                let body = if moved.is_empty() {
-                    "Nothing was moved.".to_string()
-                } else {
-                    format!("Moved {} to Recently removed.", moved.join(" and "))
-                };
                 Step::Done {
-                    tone: if clean { Tone::Safe } else { Tone::Caution },
-                    title: if clean { "All cleaned up" } else { "Some things are still there" }.into(),
-                    body: match kept {
-                        0 => body.into(),
-                        1 => format!("{body} You kept 1 other item.").into(),
-                        _ => format!("{body} You kept {kept} other items.").into(),
-                    },
-                    problems: report.errors,
+                    tone: if copy.done { Tone::Safe } else { Tone::Caution },
+                    title: copy.title.into(),
+                    body: body.trim().to_string().into(),
+                    problems: outcome.items.into_iter().filter_map(|item| item.detail).collect(),
                 }
             }
             Err(reason) => Step::Done {

@@ -59,6 +59,14 @@ crates/cyron-core/            the backend
   src/store.rs                native current-user Store/MSIX inventory and package removal
   src/app_history.rs          persistent installed/removed application lifecycle history
   src/leftovers.rs            leftover scanning, registry backup, residual quarantine
+  src/leftover_cleanup.rs     the one engine that removes leftovers and puts them back
+  src/leftover_guard.rs       what may be removed, and whether the program is really gone
+  src/leftover_helper.rs      one-shot administrator helper
+  src/leftover_system.rs      services, scheduled tasks and startup entries
+  src/leftover_store.rs       administrator-only Recently removed folder and undo records
+  src/leftover_waiting.rs     what couldn't be removed yet
+  src/secure_fs.rs            handle-based file moves that never follow a link
+  src/secure_reg.rs           exact registry backup, delete and restore
   src/explorer.rs             Windows Explorer right-click shell verbs, CLI routing, path validation
   src/perf.rs                 live CPU/memory/disk/process sampling, startup and task evidence, baselines, optional WPR trace
   src/providers.rs            declarative cleanup provider system, schema validator, safety enforcement
@@ -99,7 +107,7 @@ scripts/                      MSVC env shim, build/bundle/binary/smoke/benchmark
 | `app_history.rs` | Persists a bounded (2,000-record) installed/removed lifecycle at `<app_data_dir>/app-history.json` with durable atomic replacement. A complete inventory can retire a missing record; a partial inventory never marks anything removed. Records are descriptive and never authorize cleanup. |
 | `perf.rs` | Samples system CPU times, memory and commit charge, PDH physical-disk counters, per-process CPU/working-set/I/O counters, fixed-volume capacity, startup registrations and boot/logon scheduled tasks. Reads the Diagnostics-Performance boot log and the recent System driver/device events only when Windows grants access, lists display/storage/network driver versions and package dates from the read-only class registry, records local baselines at `<app_data>\performance-baselines.json`, and optionally starts/stops a local WPR trace. A kernel-dominant sample is reported as kernel-mode activity without naming a driver it cannot attribute. It never changes services, memory, the page file, Defender, updates, drivers or the registry. |
 | `hardware.rs` | Read-only hardware inventory and thermal sensors for the Performance page. CPU identity and instruction sets come from CPUID; mainboard, BIOS and system identity from `HARDWARE\DESCRIPTION\System\BIOS`; memory modules from raw SMBIOS Type 17 records through `GetSystemFirmwareTable('RSMB')`. Temperature is reported only from sources the machine actually exposes: `ROOT\WMI:MSAcpi_ThermalZoneTemperature`, an already-running LibreHardwareMonitor or OpenHardwareMonitor WMI namespace, and the storage device temperature property through `IOCTL_STORAGE_QUERY_PROPERTY`. It installs no driver, requests no elevation, writes nothing, bounds WMI answers to three seconds, caches the profile for five minutes and thermal readings for ten seconds. Per-core current clock comes from the Windows `Processor Information` performance counters (`Processor Frequency` × `% Processor Performance`), read through a one-shot PDH query; a value outside a plausible range is left blank. Every reading carries its source and an availability flag; missing sensors or clocks stay missing with a note. |
-| `leftovers.rs` | Scans likely residual files and registry keys under AppData, ProgramData, and HKCU/HKLM. Enforces root guards, executes recursive multi-type `.reg` backups, verifies backup integrity, and cleans residual files into quarantine. Name-only file, shortcut and registry matches are `caution` and unselected; only exact install-location or exact registration identity is preselected as `safe`. |
+| `leftovers.rs` | Scans likely residual files and registry keys under AppData, ProgramData, and HKCU/HKLM. Enforces root guards, executes recursive multi-type `.reg` backups, verifies backup integrity, and cleans residual files into quarantine through `leftover_cleanup.rs`. Name-only file, shortcut and registry matches are `caution` and unselected; only exact install-location or exact registration identity is preselected as `safe`. |
 | `health.rs` | Read-only scan for dead startup entries and dead uninstall registrations. It expands `%VAR%` and considers only absolute Run/RunOnce executables that no longer exist (never Startup-folder shortcuts or bare PATH names), and reports an uninstall registration only when its uninstaller and install folder are both missing. Removal reuses the reviewed engines: a single-use `DeadStartupPlan` exports and verifies the exact value, writes a journal and manifest into quarantine, and refuses protected, changed or reappeared entries; dead registrations use the existing fingerprint-bound broken-entry plan. |
 | `volumes.rs` | Lists local fixed/removable volumes with label, file system, capacity and free space. Network and optical drives are skipped deliberately. |
 | `history.rs` | Reads/writes `history.json` in the app-data directory, newest first, capped at 100, atomic temp-file replace with a direct-write fallback. Corrupt files read as empty. |
@@ -154,7 +162,12 @@ they serialize (camelCase); in Rust they are snake_case.
 | `execute_store_uninstall` | `planId` | `StoreUninstallResult` | Consumes the plan, revalidates package identity, removes the package for the current user, and verifies absence in inventory. |
 | `scan_app_leftovers` | `appId` | `LeftoverScanReport` | Filesystem and registry candidates with risk tiers; falls back to persistent history for a removed app. |
 | `scan_named_remnants` | `appName`, `publisher?`, `installLocation?` | `LeftoverScanReport` | Explicit review-only scan for apps removed before Cyron; every match stays caution and unselected. |
-| `clean_app_leftovers` | `appId`, `planId`, `candidateIds[]` | `LeftoverCleanReport` | Journaled quarantine and multi-type `.reg` backups. |
+| `remove_leftovers` | `appId`, `planId`, `candidateIds[]`, `withoutUninstaller` | `CleanupOutcome` | Removes reviewed leftovers, asking Windows for permission once when some need it. Every item comes back as removed, waiting (with the reason) or kept. |
+| `scan_removed_programs` | — | `LeftoverScanReport[]` | Removed programs that still have something here, newest first. Read-only. |
+| `list_waiting_leftovers` | — | `WaitingLeftovers[]` | What earlier cleanups couldn't remove and is still there. |
+| `retry_waiting_leftovers` | `appId`, `itemIds[]`, `closeRunning` | `CleanupOutcome` | Tries the chosen waiting items again through the same checks. |
+| `forget_waiting_leftovers` | `appId` | — | Stops listing them. Nothing on the disk changes. |
+| `remove_broken_entries` | `ids[]` | `CleanupOutcome` | Startup and uninstall entries, each proven broken again right before it goes. |
 | `execute_batch_uninstall` | `planId` | `BatchUninstallReport` | Sequential with failure isolation; reconciles each app. |
 | `cancel_batch_uninstall` | `planId` | — | Stops after the running vendor uninstaller. |
 | `get_startup_route` | — | `StartupRoute \| null` | Consumes the CLI route once. |

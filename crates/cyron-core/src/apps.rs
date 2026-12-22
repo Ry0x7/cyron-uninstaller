@@ -156,6 +156,9 @@ fn read_hive(
 ) {
     let base = match root.open_subkey_with_flags(path, view) {
         Ok(key) => key,
+        // Most accounts have no 32-bit list of their own: nothing there is
+        // the full answer, not a gap in it.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
         Err(error) => {
             push_warning(
                 warnings,
