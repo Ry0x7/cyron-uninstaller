@@ -1,0 +1,54 @@
+name: Temporary GPUI check
+on:
+  push:
+    branches: [temp/gpui-windows-check]
+permissions:
+  contents: read
+concurrency:
+  group: temp-gpui-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    if: ${{ !contains(github.event.head_commit.message, '[shots]') }}
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+      - run: cargo test --workspace --locked --no-fail-fast
+      - if: always()
+        run: node scripts/verify-cleanup.mjs
+      - if: always()
+        run: node scripts/verify-e2e.mjs
+      - if: always()
+        run: node scripts/verify-docs.mjs
+  app:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+          key: app
+      - run: cargo build -p cyron --locked
+      - name: Use the app
+        timeout-minutes: 12
+        shell: pwsh
+        run: ./temp/shots.ps1
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: shots
+          path: shots
