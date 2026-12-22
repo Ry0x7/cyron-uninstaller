@@ -506,9 +506,12 @@ fn destructive_calls_stay_inside_reviewed_modules() {
             }
 
             if lower.contains("shellexecute") || lower.contains("createprocesswithtokenw") {
+                // uninstall_process.rs asks Windows' permission prompt for an
+                // uninstaller that needs it. The end of this test checks that
+                // only the validated command reaches it.
                 assert!(
-                    name == "privileges.rs" || name == "leftover_helper.rs",
-                    "Only Cyron starting itself may use these launch APIs, found in {name}"
+                    ["privileges.rs", "leftover_helper.rs", "uninstall_process.rs"].contains(&name.as_str()),
+                    "Only Cyron starting itself and the validated uninstaller may use these launch APIs, found in {name}"
                 );
             }
 
@@ -522,12 +525,12 @@ fn destructive_calls_stay_inside_reviewed_modules() {
                 );
             }
 
-            // TerminateProcess is restricted strictly to process.rs
+            // TerminateProcess is restricted to process.rs, and to stopping the
+            // uninstaller Cyron itself started, by the handle it got then.
             if lower.contains("terminateprocess(") {
-                assert_eq!(
-                    name,
-                    "process.rs",
-                    "TerminateProcess is only permitted in process.rs, found in {}:{}",
+                assert!(
+                    name == "process.rs" || name == "uninstall_process.rs",
+                    "TerminateProcess is only permitted in process.rs and uninstall_process.rs, found in {}:{}",
                     file.display(),
                     line_number + 1
                 );
@@ -600,7 +603,8 @@ fn destructive_calls_stay_inside_reviewed_modules() {
     }
 
     // Two reviewed process execution paths:
-    // 1. Validated uninstaller binary in uninstall.rs.
+    // 1. Validated uninstaller binary: uninstall.rs checks the command and
+    //    uninstall_process.rs starts it.
     // 2. Fixed Windows binaries in perf.rs, resolved under %SystemRoot% by
     //    windows_binary() and launched through one helper. Explorer (to reveal
     //    folders) goes through the same helper from commands.rs, so it is
@@ -621,8 +625,23 @@ fn destructive_calls_stay_inside_reviewed_modules() {
     assert!(
         command_invocations
             .iter()
-            .any(|(f, _, cmd)| f == "uninstall.rs" && cmd.contains("&cmd.executable")),
-        "uninstall.rs must launch validated uninstaller"
+            .any(|(f, _, cmd)| f == "uninstall_process.rs" && cmd.contains("Command::new(executable)")),
+        "uninstall_process.rs must launch only the command it was given"
+    );
+    let launches: Vec<_> = files
+        .iter()
+        .flat_map(|file| {
+            let text = without_test_modules(&fs::read_to_string(file).expect("read backend Rust source"));
+            text.lines()
+                .filter(|line| line.contains("uninstall_process::launch"))
+                .map(|line| line.trim().to_string())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert_eq!(
+        launches,
+        ["let mut running = match uninstall_process::launch(&cmd.executable, &cmd.arguments)? {"],
+        "only uninstall.rs may start an uninstaller, with the command it validated"
     );
     assert!(
         command_invocations
