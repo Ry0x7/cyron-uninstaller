@@ -17,7 +17,6 @@ Get **Cyron.Uninstaller.GPUI_0.3.0-beta.1_x64-setup.exe** below. It installs bes
 
 - Removing a Store app.
 - Windows' permission prompt, opened from Cyron.
-- Installing with the MSI file. Use the setup file unless you need the MSI.
 - Screen readers, and display scaling of 125% and 150%.
 
 **Check for updates** opens the download page for now. Get the next beta there.
