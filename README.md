@@ -12,16 +12,18 @@ Screenshots show the app's interface with sample data, not a real PC.
 
 Get the `x64-setup.exe` file (per-user install) and check it against `SHA256SUMS.txt`. The binaries are unsigned, so Windows may warn about an unknown publisher.
 
-Requires Windows 10 (1809 or later) or Windows 11 on x64, with the WebView2 Runtime.
+Requires Windows 10 (1809 or later) or Windows 11 on x64. Version 0.2.10 also needs the WebView2 Runtime.
+
+**Try the beta:** [Cyron 0.3.0 beta](https://github.com/Ry0x7/cyron-uninstaller/releases/tag/v0.3.0-beta.1) is a full rewrite in Rust and GPUI ([what's new](docs/RELEASE_NOTES_v0.3.0-beta.1.md)). It installs beside 0.2.10 and doesn't replace it. The pictures here show 0.2.10.
 
 ## Features
 
 - **Uninstall apps:** desktop apps, your Store packages, Steam games and portable apps. Find an app by its window, then review leftovers separately.
-- **Performance:** live CPU, memory, disk, network and GPU charts, processes with a guarded End task, hardware details, startup entries and slow-PC diagnostics.
+- **Speed:** live CPU, memory, disk, network and GPU charts, processes with a guarded End task, hardware details, startup apps and slow-PC checks.
 - **Search:** a local index of every fixed drive with Everything-style syntax (`report ext:pdf`, `size:>1gb`). It never reads file contents.
-- **Disk space:** a nested treemap, file list, duplicate finder and usage by type.
+- **Disk space:** a disk map, largest files, duplicate finder and usage by type.
 - **Cleanup:** developer, AI and Windows caches, project build folders, and dead startup or uninstall registry entries.
-- **Recovery:** cleanup moves files to quarantine, and restoring never overwrites anything.
+- **Recently removed:** cleanup moves files here first, and putting them back never overwrites anything.
 - **Explorer menu:** open a folder in Cyron from a right-click.
 
 Cleanup starts in read-only mode. Nothing is cleaned until you turn that off and confirm.
@@ -36,7 +38,7 @@ Cleanup starts in read-only mode. Nothing is cleaned until you turn that off and
 
 ## Updates and privacy
 
-There is no telemetry. **Settings → About → Software updates** checks the signed GitHub release feed only when you click. Version 0.2.1 needs one manual 0.2.2 install first, and MSI installs update from the release page.
+There is no telemetry. **Settings → About** checks GitHub for updates only when you click. The beta can't install updates by itself yet, so it opens the download page.
 
 Elevated tracing and some real-world uninstall paths are still unverified. See [implementation status](docs/IMPLEMENTATION_STATUS.md).
 

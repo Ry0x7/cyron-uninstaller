@@ -22,7 +22,7 @@ scanner. Runs are measured inside the Rust process; cold OS cache is not
 controlled.
 
 Options:
-  --path <dir>        Target to benchmark. Repeatable. Defaults: src/, %TEMP%,
+  --path <dir>        Target to benchmark. Repeatable. Defaults: crates/, %TEMP%,
                       C:\\Windows\\System32
   --runs <n>          Runs per target/method (default ${DEFAULT_RUNS}, max 20)
   --method <name>     directory | mft | auto | both (default: both when
@@ -107,7 +107,7 @@ function runExample(target, method, runs) {
     "--quiet",
     "--release",
     "--manifest-path",
-    "src-tauri/Cargo.toml",
+    "crates/cyron-core/Cargo.toml",
     "--example",
     "scan_bench",
     "--",
@@ -290,7 +290,7 @@ function main() {
   const targets =
     options.targets.length > 0
       ? options.targets
-      : [path.join(root, "src"), os.tmpdir(), "C:\\Windows\\System32"];
+      : [path.join(root, "crates"), os.tmpdir(), "C:\\Windows\\System32"];
 
   let methods;
   if (options.method === "both") methods = elevated ? ["directory", "mft"] : ["directory"];

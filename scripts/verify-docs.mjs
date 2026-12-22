@@ -6,7 +6,7 @@
  * Validates:
  * 1. Broken internal Markdown links and local file references.
  * 2. Documented commands against package.json scripts and scripts/ directory.
- * 3. Release version consistency between package.json, tauri.conf.json, and docs.
+ * 3. Release version consistency between package.json, the Cargo workspace, and docs.
  * 4. Correct installer artifact naming conventions.
  * 5. Mechanically detectable obsolete feature claims.
  * 6. Duplicate headings and missing canonical sections.
@@ -53,7 +53,6 @@ const LOCAL_ONLY_ROOTS = [
   ".unlazy",
   ".chryypt",
   "node_modules",
-  "dist",
   "tmp",
   "screenshots",
   "target",
@@ -63,7 +62,6 @@ function localOnlyRoot(resolved) {
   const rel = path.relative(root, resolved);
   if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return null;
   const parts = rel.split(path.sep);
-  if (parts[0] === "src-tauri" && parts[1] === "target") return "src-tauri/target";
   return LOCAL_ONLY_ROOTS.includes(parts[0]) ? parts[0] : null;
 }
 
@@ -91,9 +89,9 @@ function extractHeadings(content) {
   return headings;
 }
 
-// 1. Read package.json and tauri.conf.json
+// 1. Read package.json and the Cargo workspace version
 const pkgJsonPath = path.join(root, "package.json");
-const tauriConfPath = path.join(root, "src-tauri", "tauri.conf.json");
+const cargoTomlPath = path.join(root, "Cargo.toml");
 
 if (!existsSync(pkgJsonPath)) {
   errors.push("package.json not found");
@@ -103,14 +101,17 @@ const pkgJson = JSON.parse(readFileSync(pkgJsonPath, "utf8"));
 const packageVersion = pkgJson.version;
 const packageScripts = new Set(Object.keys(pkgJson.scripts || {}));
 
-let tauriVersion = null;
-if (existsSync(tauriConfPath)) {
-  const tauriConf = JSON.parse(readFileSync(tauriConfPath, "utf8"));
-  tauriVersion = tauriConf.version;
+// The workspace sets one version for every crate under [workspace.package].
+let cargoVersion = null;
+if (existsSync(cargoTomlPath)) {
+  const cargoToml = readFileSync(cargoTomlPath, "utf8");
+  const section = cargoToml.match(/^\[workspace\.package\]([\s\S]*?)(?=^\[|(?![\s\S]))/m);
+  const version = section && section[1].match(/^version\s*=\s*"([^"]+)"/m);
+  cargoVersion = version ? version[1] : null;
 }
 
-if (packageVersion !== tauriVersion) {
-  errors.push(`Version mismatch: package.json (${packageVersion}) != tauri.conf.json (${tauriVersion})`);
+if (packageVersion !== cargoVersion) {
+  errors.push(`Version mismatch: package.json (${packageVersion}) != Cargo.toml workspace (${cargoVersion})`);
 }
 
 // 2. Canonical Docs Existence Check
@@ -135,6 +136,8 @@ for (const req of requiredDocs) {
   }
 }
 
+const HISTORICAL = /^(GATES|HANDOFF|GPUI_MIGRATION_HANDOFF)\.md$|^docs\/(archive|evidence)\/|IMPLEMENTATION_STATUS|RELEASE_(NOTES|AUDIT)/;
+
 // 3. Scan all Markdown files
 const mdFiles = getMarkdownFiles(root);
 
@@ -142,6 +145,9 @@ for (const filePath of mdFiles) {
   const content = readFileSync(filePath, "utf8");
   const dir = path.dirname(filePath);
   const headings = extractHeadings(content);
+  // Dated records name the files and commands of their day. Only living docs
+  // must match what is in the repository now.
+  const historical = HISTORICAL.test(path.relative(root, filePath).split(path.sep).join("/"));
 
   // Check Duplicate Consecutive Headings
   for (let i = 0; i < headings.length - 1; i++) {
@@ -215,6 +221,7 @@ for (const filePath of mdFiles) {
       continue;
     }
     if (!existsSync(resolvedPath)) {
+      if (historical) continue;
       error(filePath, `Broken link to missing file: "${target}" (resolved to ${path.relative(root, resolvedPath)})`);
     } else if (targetAnchor) {
       if (resolvedPath.endsWith(".md")) {
@@ -229,6 +236,8 @@ for (const filePath of mdFiles) {
       }
     }
   }
+
+  if (historical) continue;
 
   // Check Documented npm run commands
   const npmMatches = [...content.matchAll(/npm\s+run\s+([a-zA-Z0-9:_-]+)/g)];
@@ -253,7 +262,7 @@ for (const filePath of mdFiles) {
 // Summary Report
 console.log("=== Cyron Documentation Verification Report ===");
 console.log(`Audited Markdown Files: ${mdFiles.length}`);
-console.log(`Package Version: ${packageVersion} | Tauri Version: ${tauriVersion}`);
+console.log(`Package Version: ${packageVersion} | Cargo workspace version: ${cargoVersion}`);
 
 if (warnings.length > 0) {
   console.log(`\nWarnings (${warnings.length}):`);

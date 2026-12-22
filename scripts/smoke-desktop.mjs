@@ -20,10 +20,8 @@ if (process.platform !== "win32") {
 }
 
 const candidates = [
-  "src-tauri/target/debug/cyron.exe",
-  "src-tauri/target/debug/Cyron.exe",
-  "src-tauri/target/release/cyron.exe",
-  "src-tauri/target/release/Cyron.exe",
+  "target/debug/cyron.exe",
+  "target/release/cyron.exe",
 ];
 const binary = candidates
   .map((relative) => path.join(root, relative))

@@ -1,12 +1,12 @@
-# Search and performance
+# Search and speed
 
-## Search
+## Find a file
 
-**Search** finds files and folders on your fixed drives using Cyron's own index. You don't need Everything, and search never uses the network.
+**Find a file** (Ctrl+K) finds files and folders on your fixed drives using Cyron's own index. You don't need Everything, and search never uses the network.
 
-Choose **Build index** on first use. It stores names, paths, sizes, dates and attributes, not file contents. A large drive can take several minutes, and you can cancel. The index is saved to `%APPDATA%\dev.cyron.uninstaller\search-index.bin`. While Cyron runs, it follows file changes. Use **Rebuild index** to pick up changes made while it was closed.
+Choose **Read file lists** on first use. It stores names, paths, sizes, dates and attributes, not file contents. A large drive can take several minutes. If you press **Stop**, you can still search what was read. The index is saved to `%APPDATA%\dev.cyron.uninstaller\search-index.bin`. While Cyron runs, it follows file changes. Use **Read lists again** to pick up changes made while it was closed.
 
-Matching ignores case by default. Click a column to sort, or press Enter to show a file in Explorer. Chips filter by kind, and toggles set match case, whole word, match path and regex. Check rows (Space, Shift+Arrow, Ctrl+A) to copy their paths or export them as CSV or TXT. The footer buttons export every result.
+Matching ignores case by default. Filter by kind, and sort by name, size or date. Click a result to show it in File Explorer, or right-click for more. With advanced tools on, tick **Match capitals**, **Whole words**, **Look in folder names too** or **Regular expression**. **Save as a list** exports every match as CSV or TXT.
 
 | Query | Meaning |
 |---|---|
@@ -30,26 +30,14 @@ Matching ignores case by default. Click a column to sort, or press Enter to show
 
 Only fixed drives are indexed, not removable, network or optical ones. The index stops at 3,000,000 entries. Junctions and symlinks are listed but not followed, and unreadable folders show as warnings.
 
-## Performance
+## Speed
 
-![Performance monitor (sample data)](screenshots/performance-cpu.png)
+- **Check-up:** what slows this PC now. Pick what feels slow, and Cyron shows the advice that fits. **Watch now** catches a short slowdown and says whether an app, Windows or the disk led it. **Before and after** compares two measurements; it shows association, not cause.
+- **Startup apps:** switch apps that open with Windows on or off, one at a time or several at once. Windows security entries are protected. Scheduled tasks are read-only.
+- **Right now** (advanced): processor, memory, disk, network and graphics charts with a minute of history.
+- **Running apps** (advanced): **End task** shows the program, tries a graceful close and offers force. The approval works once and expires after two minutes. Protected processes and Cyron are refused.
+- **This PC** (advanced): read-only processor, mainboard, BIOS and memory details. Temperatures appear only if your PC exposes them. Cyron installs no sensor drivers.
 
-The page has five tabs. Monitor and Processes update every second while visible. **Pause** stops updates and **Refresh** takes a sample now.
-
-- **Monitor:** CPU, memory, disk, network and GPU charts with 60 seconds of history. CPU can show one chart per logical processor.
-- **Processes:** apps, background and Windows processes. Sort, search, or open the file location. **End task** shows the program and PID, tries a graceful close and offers force. The approval works once and expires after two minutes. Protected processes and Cyron are refused.
-- **Hardware:** read-only CPU, mainboard, BIOS and memory module details. Temperatures appear only if your PC exposes them. Cyron installs no sensor drivers.
-- **Startup:** turn startup entries on or off (reversible, with confirmation). Machine-wide entries and boot impact need administrator rights. Windows security entries are protected. Scheduled tasks are read-only.
-- **Diagnose:** slow-PC checks, described below.
-
-### Diagnose
-
-- **Why is my PC slow?** Pick a symptom. Cyron only recommends what the sample supports.
-- **Record 20 seconds** catches a short spike and says whether a process, the kernel or the disk led it.
-- **Kernel and drivers:** when kernel time dominates, Cyron shows driver versions and dates and related System log errors from the last seven days. A recent driver is a lead, not proof.
-- **Before and after** compares two measurements. It shows association, not cause.
-- **Advanced trace** needs Windows Performance Recorder and administrator mode. The trace stays on your PC.
+**Windows performance recording** needs Windows Performance Recorder and administrator mode. The recording stays on your PC.
 
 There is no RAM booster, registry cleaner or service disabling, and Cyron never installs, rolls back or removes a driver.
-
-![Processes tab (sample data)](screenshots/performance-processes.png)

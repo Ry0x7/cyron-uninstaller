@@ -4,7 +4,7 @@ Cyron uninstalls software, moves files to quarantine and edits the Windows regis
 
 ## Supported versions
 
-Only the latest release receives security fixes. Update from **Settings → About → Software updates** or from the [releases page](https://github.com/Ry0x7/cyron-uninstaller/releases).
+Only the latest release receives security fixes. Update from **Settings → About** or from the [releases page](https://github.com/Ry0x7/cyron-uninstaller/releases).
 
 ## Reporting a vulnerability
 

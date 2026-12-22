@@ -7,7 +7,7 @@
 Claude Code (PowerShell):
 
 ```powershell
-claude mcp add cyron -- "$env:LOCALAPPDATA\Cyron Uninstaller\cyron.exe" --mcp
+claude mcp add cyron -- "$env:LOCALAPPDATA\Cyron Uninstaller GPUI\cyron.exe" --mcp
 ```
 
 Other stdio clients. Use the full path, since many do not expand `%LOCALAPPDATA%`:
@@ -16,7 +16,7 @@ Other stdio clients. Use the full path, since many do not expand `%LOCALAPPDATA%
 {
   "mcpServers": {
     "cyron": {
-      "command": "C:\\Users\\<you>\\AppData\\Local\\Cyron Uninstaller\\cyron.exe",
+      "command": "C:\\Users\\<you>\\AppData\\Local\\Cyron Uninstaller GPUI\\cyron.exe",
       "args": ["--mcp"]
     }
   }
@@ -46,7 +46,7 @@ The agent shows you the plan. If you agree, it calls execute, and Cyron sends yo
 - A plan expires after 10 minutes and is consumed by any execution attempt. At most 16 can be pending.
 - A file changed after review is skipped.
 
-Files go to `%APPDATA%\dev.cyron.uninstaller\quarantine\<run-id>\`. Restore or delete them under **History & Recovery → Recovery** in the app.
+Files go to `%APPDATA%\dev.cyron.uninstaller\quarantine\<run-id>\`. Restore or delete them under **Recently removed** in the app.
 
 ## Refused paths
 
@@ -59,13 +59,13 @@ Exclusions must be absolute, non-root, at most 128.
 - **Cyron cannot tell who answered.** If your client auto-answers or passes the request to the model, confirmation means nothing. Use only clients that show it to you.
 - Anyone at the client's screen can type the code.
 - The app's Read-only switch and Settings exclusions do not apply. Pass exclusions in the plan.
-- Runs appear in Recovery and the cleanup log, not in Activity.
+- Runs appear in Recently removed and the cleanup log, not in Activity.
 - The server has your user's rights and never elevates.
 
 ## Tests
 
-`src-tauri/src/mcp.rs` covers refusal cases against disposable fixtures; `src-tauri/tests/mcp_stdio.rs` runs the flow over real pipes.
+`crates/cyron-core/src/mcp.rs` covers refusal cases against disposable fixtures; `crates/cyron-core/tests/mcp_stdio.rs` runs the flow over real pipes.
 
 ```powershell
-node scripts/msvc-env.mjs cargo test --manifest-path src-tauri/Cargo.toml mcp
+node scripts/msvc-env.mjs cargo test --workspace mcp
 ```

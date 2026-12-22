@@ -1,6 +1,6 @@
 # Contributing
 
-Cyron is a Windows 10 and 11 app built with Tauri v2, Rust, React 19, TypeScript and Vite 7, calling Win32 directly. Contributions of all sizes are welcome. Follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+Cyron is a Windows 10 and 11 app written in Rust with GPUI, calling Win32 directly. The code up to 0.2.10 used Tauri and React; it is at the `v0.2.10` tag. Contributions of all sizes are welcome. Follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Ways to help
 
@@ -15,20 +15,17 @@ Cyron is a Windows 10 and 11 app built with Tauri v2, Rust, React 19, TypeScript
 2. Run the checks below and note the results in the PR template.
 3. Open the PR against `main`.
 
-`main` is protected. The **Frontend (typecheck, tests, build)** and **Rust core (tests)** checks must pass and a maintainer reviews. PRs land as a merge or squash.
+`main` is protected. The **Frontend (typecheck, tests, build)** (docs and website now, under its old name) and **Rust core (tests)** checks must pass and a maintainer reviews. PRs land as a merge or squash.
 
 **Never rebase or force-push.** Published releases record commit hashes. Update with `git merge main`, run `npm run setup:hooks` once per clone, and set `git config pull.rebase false`.
 
 ## Setup
 
-You need Windows x64, Visual Studio 2022 with *Desktop development with C++*, Node.js 22.23.4+ or 24.22.1+, and Rust `stable-x86_64-pc-windows-msvc`. Git's `link.exe` shadows the MSVC linker, so run Cargo through `scripts/msvc-env.mjs`.
+You need Windows x64, Visual Studio 2022 with *Desktop development with C++*, Node.js 22.23.4+ or 24.22.1+, and Rust `stable-x86_64-pc-windows-msvc`. Git's `link.exe` shadows the MSVC linker, so run Cargo through `scripts/msvc-env.mjs`, as the npm scripts do. There is nothing to `npm install`.
 
 ```powershell
-npm install
-npm run typecheck
-npm test
-node scripts/msvc-env.mjs cargo test --manifest-path src-tauri/Cargo.toml
-npm run dev:desktop
+npm run dev    # build and open the app
+npm test       # every Rust test
 ```
 
 ## Safety rules
@@ -40,17 +37,16 @@ npm run dev:desktop
 - Registry deletes need a verified `.reg` backup. Shared vendor keys and roots are protected.
 - Processes are matched by image path, never by name. Critical processes are never ended.
 - No shells, interpreters or unregistered executables, and no string interpolation into commands.
-- No telemetry. The only network request is the update check the user starts.
+- No telemetry. The only network requests are the update check and download the user starts, in `updates.rs`.
 
 ## Checks
 
 ```powershell
-npm run typecheck
 npm test
-npm run build
 npm run docs:check
-node scripts/verify-dist.mjs
-node scripts/msvc-env.mjs cargo test --manifest-path src-tauri/Cargo.toml
+npm run landing:check
+node scripts/verify-cleanup.mjs
+node scripts/verify-e2e.mjs
 ```
 
 Run the [release checklist](docs/RELEASE_CHECKLIST.md) for release, installer or cleanup changes.

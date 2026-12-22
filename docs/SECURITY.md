@@ -2,15 +2,15 @@
 
 Cyron reads app and file metadata, moves caches and leftovers to quarantine, runs registered uninstallers, ends processes and samples performance. It protects source code, credentials, settings, AI chats and model weights, Docker and WSL data, browser profiles, the registry, Windows servicing files, critical processes and its own recovery journals.
 
-**Limit:** Cyron does not defend against malware already running as your user. It could read the quarantine and logs or tamper with plans. Cyron defends against its own mistakes, hostile input through IPC, and UI accidents.
+**Limit:** Cyron does not defend against malware already running as your user. It could read the quarantine and logs or tamper with plans. Cyron defends against its own mistakes, hostile input from Explorer, uninstallers and MCP clients, and UI accidents.
 
 ## Trust boundaries
 
-- **Webview to Rust:** the webview is untrusted. Cleanup takes catalog or artifact IDs, never paths. Plans stay in the backend, work once and expire within 10 minutes. A project scan lasts one hour. Paths are checked again at execution.
+- **Window to backend:** cleanup takes catalog or artifact IDs, never paths. Plans stay in the backend, work once and expire within 10 minutes. A project scan lasts one hour. Paths are checked again at execution.
 - **Links:** junctions, symlinks and mount points are never followed. Before a move, the file must be a regular file whose real parent is inside the target.
 - **Quarantine:** batches live in per-user app data. Restore and purge validate the run ID. Each batch folder is flat, so file names can't escape it.
-- **Programs launched:** Explorer, registered uninstallers and fixed Windows tools. The webview cannot choose the program.
-- **Webview permissions:** a strict CSP; beyond Tauri's core, only window theme, file dialogs, updater and restart.
+- **Programs launched:** Explorer, registered uninstallers, fixed Windows tools, and a checked Cyron update. The window cannot choose the program.
+- **Administrator helper:** Cyron starts itself as administrator for one job, removing or putting back leftovers you just reviewed. The helper repeats every check, and its files live where only administrators can write.
 - **MCP client:** the agent is untrusted. It can scan and plan, but execution asks you to confirm the exact plan with a one-time code that never appears in tool results. A client without MCP elicitation cannot execute. This relies on the client showing the prompt to you, not the model. See [MCP.md](MCP.md).
 
 ## Files
@@ -48,7 +48,7 @@ Search reads names and metadata, never contents. It writes only its own cache, p
 
 ## Network
 
-No telemetry or accounts. The only request the app makes is the update check you click. It uses a fixed GitHub Releases URL, verifies the package signature and asks before installing. MSI installs are never given the per-user package. The signing key is not in the app or repository. Release binaries are not Authenticode-signed yet.
+No telemetry or accounts. Cyron goes online only when you press **Check for updates** or **Update**. It uses fixed GitHub Releases addresses over HTTPS. A setup runs only when its signature fits Cyron's public key and names that exact version, and the file stays locked until it starts. The signing key is not in the app or repository. Release binaries are not Authenticode-signed yet.
 
 ## Administrator mode
 

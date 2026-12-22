@@ -4,46 +4,41 @@ A calm utility shell modelled on macOS System Settings and Activity Monitor, whi
 
 ## Direction
 
-- **One accent.** `--accent` is the only interactive color. Success, warning and danger colors show state only.
+- **One accent** is the only interactive color. Success, warning and danger colors show state only.
 - **Cool greys** in light and dark.
 - **Structure from spacing, headings and hairlines,** not card grids. Panels group real work.
-- **Cards, not borders:** `--surface` with `--shadow-card`; controls use `--fill`; primary buttons use `--accent-fill`.
+- **Cards, not borders.** One primary button per screen.
 - **Monospace only** for paths, sizes, identifiers and tabular numbers.
-- **Blur only on the sticky header,** with an opaque fallback. No gradients, neon, glow or uppercase eyebrows.
+- **No** gradients, neon, glow, uppercase eyebrows or sparkle icons.
 - **Native titlebar.** No fake window controls.
 
 ## Navigation
 
-Home, Search, Applications, Storage & Cleanup, Performance, History & Recovery, with Settings in the sidebar footer. Hunter Mode is an action inside Applications.
+Overview, Free up space, Apps, Leftovers and Speed, with Recently removed, Settings and Support Cyron in the sidebar footer. Ctrl+K opens **Find a file** from anywhere. Expert tools, like the disk map and running apps, show when **Show advanced tools** is on.
 
 ## Tokens
 
-Defined in `src/styles/tokens.css`. Feature CSS adds no other colors, radii or shadows.
+Defined in `crates/cyron/src/theme.rs`: `Palette` holds the colors for light and dark, `metrics` the sizes. A screen adds no colors, radii or sizes of its own.
 
 | Role | Rule |
 |---|---|
-| Type | Segoe UI Variable Display for headings, Variable Text for UI, Cascadia Mono for paths and figures |
-| Page title | 28px / 700 / -0.028em |
-| Section title | 15px / 600 / -0.012em |
-| Body | 13px / 1.5 |
-| Secondary | 12px / 1.5 |
-| Caption | 11.5px / 1.45 |
-| Radius | 5 xs, 7 controls, 9 buttons and inputs, 14 cards, 20 dialogs |
-| Spacing | 4, 8, 12, 16, 20, 24, 32, 48 |
-| Shadow | `--shadow-card` panels; `--shadow-1` raised rows and segment thumbs; `--shadow-2` dialogs only |
-| Fill | `--fill` controls and tracks; `--fill-strong` hover and pressed |
-| Motion | 120–190ms `--ease`, no page-load animation |
+| Type | Segoe UI Variable for the interface, Cascadia Mono for figures and paths |
+| Body | 14px; secondary 12 to 13px |
+| Radius | 5 tiles, 7 small controls, 9 buttons and rows, 14 cards |
+| Rows | 36px, 52px with a second line |
+| Page | 32px padding, 232px sidebar |
 
 ## Components
 
-Shared primitives are in `src/components/ui.tsx`: `ViewHeader`, `SectionHeader`, `PageTabs`, `Panel`, `Stat`, `Badge`, `Button`, `IconButton`, `SearchField`, `Segmented`, `Toggle`, `Select`, `Field`, `ProgressBar`, `Spinner`, `Skeleton`, `EmptyState`, `Banner`, `Drawer`, `Modal`, `KeyValue`.
+Shared pieces are in `crates/cyron/src/ui.rs` and `components.rs`:
 
-- `PageTabs` for destination tabs; `Segmented` for filters and local modes.
-- A destructive action names its target and consequence. Never shorten safety copy away.
-- Give a panel a header only if it has a title or action. Avoid nested panels.
-- Long names wrap or truncate, never overflow. Buttons never shrink to zero.
+- `page`, `page_header`, `section_title` and `card` lay out a screen.
+- `plain_row`, `check_row` and `icon_tile` build lists.
+- `segmented` makes the tabs and filters. Buttons, switches and inputs come from `gpui-kit`.
+- `banner`, `empty_state`, `skeleton`, `meter` and `scan_ring` show state.
+- `review_sheet` is the last look before anything is removed.
 
-**Performance** tabs: Monitor, Processes, Hardware, Startup, Diagnose. Live tabs poll once a second while visible and not paused. **Disk space** is a nested canvas treemap with a name and size header on each folder.
+A destructive action names its target and consequence. Never shorten safety copy away. Long names truncate, never overflow. **Select several** turns a list's rows into checkboxes, and only what is ticked on screen is acted on.
 
 ## States
 
@@ -51,18 +46,13 @@ Cover every reachable state: loading, empty, error or stale, disabled, in progre
 
 ## Accessibility
 
-- Visible `:focus-visible` ring on every control.
-- Dialogs and drawers trap focus, close on Escape and return focus.
-- Controls at least 32px high; sidebar rows 36px.
+- Visible focus on every control; dialogs trap focus, close on Escape and return it.
 - Contrast 4.5:1 for body and placeholder text, 3:1 for large text.
-- `prefers-reduced-motion` removes movement. Forced colors keep borders and selection visible.
-- Icon-only controls have labels.
+- Icon-only controls have labels. Checkboxes name the thing they pick.
 
 ## Screenshots and website
 
-`npm run preview:screenshots` renders the frontend with sample data into `docs/screenshots/`. Call these previews, never native captures. Website pairs: `npm run preview:screenshots -- --scale 2 --themes light,dark --out <dir>`, stored as WebP in `landing/assets/ui/`.
-
-The site in `landing/` follows the same style. Its motion stops under reduced motion, it reads fully without JavaScript, and its live monitor is a labelled simulation that never reads the visitor's computer.
+Screenshots come from the running app with sample data. The website's pairs are stored as WebP in `landing/assets/ui/`. The site in `landing/` follows the same style. Its motion stops under reduced motion, it reads fully without JavaScript, and its live monitor is a labelled simulation that never reads the visitor's computer.
 
 ## Verification
 
