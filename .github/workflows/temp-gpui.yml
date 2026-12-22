@@ -1,0 +1,34 @@
+name: Temporary gpui-kit 1.0 check
+on:
+  push:
+    branches: [temp/gpui-kit-1-check]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: temp-gpui-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  app:
+    if: ${{ !contains(github.event.head_commit.message, '[install]') }}
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+          key: app-release
+      - run: cargo build -p cyron --release --locked
+      - name: Use the app
+        timeout-minutes: 25
+        shell: pwsh
+        run: ./temp/shots.ps1
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: shots
+          path: shots
