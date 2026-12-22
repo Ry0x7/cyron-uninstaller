@@ -260,8 +260,10 @@ impl Workspace {
                 }
             }
             Destination::Leftovers => {
-                if self.leftovers.is_none() {
-                    self.leftovers = Some(cx.new(|cx| LeftoversView::new(window, cx)));
+                // An uninstall may have left something since the last visit.
+                match self.leftovers.clone() {
+                    Some(leftovers) => leftovers.update(cx, |view, cx| view.check(cx)),
+                    None => self.leftovers = Some(cx.new(|cx| LeftoversView::new(window, cx))),
                 }
             }
             Destination::History => {
