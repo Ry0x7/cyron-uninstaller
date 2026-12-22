@@ -778,7 +778,7 @@ impl UninstallFlow {
         } else {
             place.to_string()
         };
-        let name = one.path.rsplit('\\').find(|part| !part.is_empty()).unwrap_or(&one.path);
+        let name = one.path.rsplit(['\\', '|']).find(|part| !part.is_empty()).unwrap_or(&one.path);
         let path: SharedString = one.path.clone().into();
         components::check_row(
             SharedString::from(format!("left-{}", one.id)),
@@ -786,7 +786,7 @@ impl UninstallFlow {
             self.ticked.contains(&one.id),
             name.to_string(),
             Some(kind.into()),
-            if one.kind == "registry_key" { String::new() } else { format::bytes(one.size) },
+            if matches!(one.kind.as_str(), "file" | "directory") { format::bytes(one.size) } else { String::new() },
             move |on, _, cx| entity.update(cx, |flow, cx| flow.toggle(&id, on, cx)),
             cx,
         )
