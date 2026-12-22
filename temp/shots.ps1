@@ -25,7 +25,7 @@ public class W {
 try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "resolution: $_" }
 $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; "screen $($s.Width)x$($s.Height)"
 Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion | Format-Table | Out-String
-$exe = (Resolve-Path target/debug/cyron.exe).Path
+$exe = (Resolve-Path target/release/cyron.exe).Path
 $prefs = "$env:APPDATA\dev.cyron.uninstaller"; New-Item -ItemType Directory $prefs -Force | Out-Null
 function Start-App($theme, $advanced) {
   Get-Process cyron -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1
