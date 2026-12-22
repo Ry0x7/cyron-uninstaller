@@ -43,7 +43,6 @@ pub struct Palette {
     pub dark: bool,
     pub bg: Hsla,
     pub surface: Hsla,
-    pub surface_2: Hsla,
     pub surface_hover: Hsla,
     pub fill: Hsla,
     pub fill_strong: Hsla,
@@ -95,7 +94,6 @@ impl Palette {
             dark: false,
             bg: c(0xf5f5f7),
             surface: c(0xffffff),
-            surface_2: c(0xfafafc),
             surface_hover: c(0xf0f0f3),
             fill: ca(0x7676801a),
             fill_strong: ca(0x76768029),
@@ -136,7 +134,6 @@ impl Palette {
             dark: true,
             bg: c(0x121214),
             surface: c(0x1c1c1e),
-            surface_2: c(0x202023),
             surface_hover: c(0x2a2a2d),
             fill: ca(0x76768033),
             fill_strong: ca(0x76768047),
@@ -203,7 +200,6 @@ pub mod metrics {
     pub const RADIUS: Pixels = px(9.);
     pub const RADIUS_LG: Pixels = px(14.);
     pub const SIDEBAR_W: Pixels = px(232.);
-    pub const CONTROL_H: Pixels = px(32.);
     pub const ROW_H: Pixels = px(36.);
     // The redesign's roomier rhythm, used by the new plain-language screens
     // only. Existing pages keep the sizes above, so nothing already built

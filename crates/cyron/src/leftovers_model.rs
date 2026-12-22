@@ -6,7 +6,7 @@ use cyron_core::leftover_waiting::WaitingLeftovers;
 
 use crate::format;
 
-fn things(count: usize) -> String {
+pub fn things(count: usize) -> String {
     if count == 1 { "1 thing".into() } else { format!("{count} things") }
 }
 

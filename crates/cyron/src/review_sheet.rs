@@ -58,18 +58,8 @@ pub struct ReviewSheet {
 }
 
 impl ReviewSheet {
-    pub fn new(
-        verb: impl Into<SharedString>,
-        items: Vec<ReviewItem>,
-        on_confirm: impl Fn(Vec<String>, &mut Window, &mut App) + 'static,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        Self::with_ticked(verb, items, None, on_confirm, cx)
-    }
-
-    /// Like `new`, but starts with the caller's ticks instead of the
-    /// defaults: a screen that already chose (Free up space) shows exactly
-    /// that choice. Ids that aren't selectable are dropped, so a kept-safe
+    /// Starts with the caller's ticks, or the defaults without any: a screen
+    /// that already chose (Free up space) shows exactly that choice. Ids that aren't selectable are dropped, so a kept-safe
     /// item can never arrive ticked.
     pub fn with_ticked(
         verb: impl Into<SharedString>,
@@ -313,19 +303,6 @@ impl Render for ReviewSheet {
 /// Settings and entries have no size worth showing.
 fn size_text(size: u64) -> String {
     if size == 0 { String::new() } else { format::bytes(size) }
-}
-
-/// Builds the sheet entity and opens it. Convenience for screens.
-pub fn review(
-    verb: impl Into<SharedString>,
-    items: Vec<ReviewItem>,
-    on_confirm: impl Fn(Vec<String>, &mut Window, &mut App) + 'static,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let verb = verb.into();
-    let sheet = cx.new(|cx| ReviewSheet::new(verb, items, on_confirm, cx));
-    ReviewSheet::open(sheet, window, cx);
 }
 
 /// Opens the sheet with every listed item ticked: the caller has already

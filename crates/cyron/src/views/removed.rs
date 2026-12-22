@@ -14,6 +14,7 @@ use gpui_kit::{
 
 use crate::components::plain_row;
 use crate::format;
+use crate::leftovers_model::things;
 use crate::runtime::{core, run, AllowOnce, Preferences};
 use crate::theme::{PaletteExt, Tone};
 use crate::ui;
@@ -79,12 +80,15 @@ impl RemovedView {
             let batch = batch.clone();
             async move {
                 let id = batch.run_id;
-                let files = if batch.file_count > 0 && !overwrite {
+                // Leftovers from an uninstall put their settings entries back
+                // in the same step. Older batches keep them in a file.
+                let apart = std::path::Path::new(&batch.dir).join("registry_backup.reg").exists();
+                let files = if !overwrite && (batch.file_count > 0 || !apart) {
                     Some(commands::restore_quarantine(&core.state, core.host.clone(), id.clone()).await?)
                 } else {
                     None
                 };
-                let settings = if batch.has_registry_backup {
+                let settings = if apart {
                     let _allowed = AllowOnce::new(&core);
                     Some(
                         commands::restore_registry_backup(core.host.clone(), &core.state, id, Some(overwrite))
@@ -114,15 +118,15 @@ impl RemovedView {
                         let left = files.as_ref().map_or(0, |report| report.skipped + report.failed);
                         let mut parts = Vec::new();
                         if let Some(report) = &files {
-                            parts.push(format!("{} put back.", format::files(report.restored)));
+                            parts.push(format!("{} put back.", things(report.restored as usize)));
                         }
                         if let Some(Ok(report)) = settings {
                             parts.push(format!("{} settings entries put back.", report.keys_restored));
                         }
                         if left > 0 {
                             parts.push(format!(
-                                "{} stayed here, because a file with that name is already in the old place.",
-                                format::files(left)
+                                "{} stayed here, because something with that name is already in the old place.",
+                                things(left as usize)
                             ));
                         }
                         (
@@ -228,18 +232,23 @@ impl RemovedView {
         let p = *cx.palette();
         let busy = self.busy.as_deref() == Some(batch.run_id.as_str());
         let (back, gone) = (batch.clone(), batch.clone());
-        let title = if batch.came_from.is_empty() {
+        let title = if let Some(app) = &batch.app_name {
+            format!("Leftovers of {app}")
+        } else if batch.came_from.is_empty() {
             "Settings entries".to_string()
         } else {
             super::storage::name_of(&batch.came_from).to_string()
         };
         let mut note =
             format!("{} · removed {}", format::bytes(batch.bytes), format::relative_time(batch.created_at, now));
-        if batch.has_registry_backup && !batch.came_from.is_empty() {
+        if (batch.has_registry_backup || batch.system_entries > 0) && !batch.came_from.is_empty() {
             note.push_str(" · with its settings entries");
         }
         if batch.expires_at > now {
             note.push_str(&format!(" · kept for {} more", format::days_left(batch.expires_at - now)));
+        }
+        if batch.needs_admin {
+            note.push_str(" · Windows asks before putting it back");
         }
         if !batch.came_from.is_empty() {
             note.push_str(&format!(" · {}", batch.came_from));

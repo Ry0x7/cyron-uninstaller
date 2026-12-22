@@ -41,43 +41,6 @@ pub fn page(id: &'static str, content: Div) -> gpui_kit::Stateful<Div> {
         )
 }
 
-/// A card for a part of a screen that hasn't been rebuilt yet: says so
-/// plainly and lists what is coming, instead of showing an empty page.
-pub fn coming_soon(title: &'static str, tools: &[(&'static str, &'static str)], cx: &App) -> Div {
-    let p = cx.palette();
-    card(cx)
-        .flex()
-        .flex_col()
-        .gap_3()
-        .child(section_title(title, cx))
-        .child(muted(
-            "These parts haven't been rebuilt for the new window yet. Your data is untouched, and they'll pick it up when they arrive.",
-            cx,
-        ))
-        .children(tools.iter().map(|(name, detail)| {
-            div()
-                .flex()
-                .gap_3()
-                .items_start()
-                .py_1()
-                .child(div().pt(px(2.)).child(icon(IconName::Clock, p.text_faint)))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.))
-                        .child(
-                            div()
-                                .text_size(metrics::TEXT_BODY)
-                                .text_color(p.text_strong)
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(*name),
-                        )
-                        .child(muted(*detail, cx)),
-                )
-        }))
-}
-
 /// The title block at the top of every destination.
 pub fn page_header(
     title: impl Into<SharedString>,
