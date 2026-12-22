@@ -10,7 +10,7 @@ concurrency:
 jobs:
   core:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -19,8 +19,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo build -p cyron-core --locked --examples
       - name: Leftover tests
+        timeout-minutes: 4
         if: always()
-        run: cargo test -p cyron-core --locked --test leftover_cleanup -- --nocapture
+        run: cargo test -p cyron-core --locked --test leftover_cleanup -- --nocapture --test-threads=1
       - name: Store squatting
         if: always()
         env:
