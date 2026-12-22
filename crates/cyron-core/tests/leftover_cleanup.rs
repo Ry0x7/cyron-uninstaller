@@ -704,13 +704,17 @@ fn another_drive_keeps_contents_times_and_rules() {
     let file = fixture.folder.join("app.txt");
     fs::write(format!("{}:extra", file.display()), b"stream").unwrap();
     lock_down(&fixture);
-    let rules = security(&file);
     let outcome = fixture.remove(vec![fixture.folder_item()]);
     assert_removed(&outcome);
     assert!(!fixture.folder.exists());
     let report = fixture.put_back(&outcome);
     assert_eq!((report.restored, report.failed), (2, 0), "{report:?}");
-    assert_eq!(security(&file), rules);
+    // Not compared with a look taken before: nobody can see into the locked
+    // folder then. The folder itself is made again with ordinary rules.
+    const INSTALLER: &str = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
+    let rules = security(&file);
+    assert!(rules.starts_with(&format!("O:{INSTALLER}G:")), "{rules}");
+    assert!(rules.ends_with(&format!("D:PAI(A;;FA;;;{INSTALLER})")), "{rules}");
     let _ = Command::new("takeown").args(["/f"]).arg(&fixture.folder).args(["/r", "/d", "y"]).output();
     fixture.icacls(&fixture.folder, &["/reset", "/t", "/q"]);
     assert_eq!(fs::read(&file).unwrap(), b"program");
