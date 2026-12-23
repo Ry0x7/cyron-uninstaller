@@ -47,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [bar, rest]
+        part: [bar, final]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
