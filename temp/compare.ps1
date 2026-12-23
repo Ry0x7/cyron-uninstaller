@@ -29,7 +29,20 @@ function Old-Tour($t) {
 }
 function New-Search($t) { $script:n = "new-$t"; $script:exe = $newExe; Start-App $t false; Keys "^k" 3; if ($t -eq "light") { Click 367 208 1 }; foreach ($i in 1..($t -eq "light" ? 12 : 1)) { Start-Sleep 25; Shot "searching-$t"; if (Test-Path "$env:APPDATA\dev.cyron.uninstaller\*index*") { break } }; Get-ChildItem "$env:APPDATA\dev.cyron.uninstaller", "$env:LOCALAPPDATA\dev.cyron.uninstaller" -ErrorAction SilentlyContinue | Format-Table Name, Length | Out-String; Start-Sleep 5; Click 600 138 0.5; Keys "sunset" 5; S search }
 function Old-Search($t) { $script:n = "old-$t"; $script:exe = $oldExe; Start-App $t false; Start-Sleep 10; Press "Search" 6; if ($t -eq "light") { Dump search }; Press "Build index" 60 1; Press "Search indexed*" 1; Keys "sunset" 5; S search }
+$index = "$env:APPDATA\dev.cyron.uninstaller\search-index.bin"
+function Read-All($which, $what) {
+  Get-Process cyron -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1; Get-ChildItem $env:APPDATA, $env:LOCALAPPDATA -Filter search-index.bin* -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force
+  if ($which -eq "old") { $script:exe = $oldExe; Start-App light false; Start-Sleep 10; Press "Search" 5; Press "Build index" 0 1 } else { $script:exe = $newExe; Start-App light false; Keys "^k" 3; Click 367 208 0 }
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  while ($clock.Elapsed.TotalSeconds -lt 420 -and -not (Get-ChildItem $env:APPDATA, $env:LOCALAPPDATA -Filter search-index.bin -Recurse -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 500 }
+  "TIME $what $([int]$clock.Elapsed.TotalSeconds) s"; Start-Sleep 3
+}
 ./temp/seed.ps1
-Start-Process (Get-ChildItem old -Filter *setup.exe).FullName /S -Wait; "old installed $(Test-Path $oldExe)"
-foreach ($t in "light", "dark") { Theme $t; New-Tour $t; Old-Tour $t }
-foreach ($t in "light", "dark") { Theme $t; New-Search $t; Old-Search $t }
+Start-Process (Get-ChildItem old -Filter *setup.exe).FullName /S -Wait
+Read-All old "old, first time"
+Read-All new "beta, second"
+$script:n = "new-light"; Click 600 138 0.5; Keys "sunset" 5; S search
+Read-All old "old, third"
+Press "Search indexed*" 1; Keys "sunset" 5; $script:n = "old-light"; S search
+Read-All new "beta, fourth"
+foreach ($t in "dark") { Theme $t; $script:n = "new-$t"; $script:exe = $newExe; Start-App $t false; Start-Sleep 8; Keys "^k" 3; Keys "sunset" 5; S search }
