@@ -17,7 +17,7 @@ New to 0.3.0? The [beta 1 notes](https://github.com/Ry0x7/cyron-uninstaller/blob
 
 ## Not in this beta
 
-- Installing updates inside the app. **Check for updates** opens the download page, so get the next beta there.
+- Installing updates inside the app. **Check for updates** gives you a link to the download page, so get the next beta there.
 - The disk map's folder tree, file type colors and size filter.
 - Choosing which drives to clean.
 

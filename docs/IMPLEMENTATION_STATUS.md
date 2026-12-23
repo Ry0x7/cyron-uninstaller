@@ -28,7 +28,7 @@ Last updated 2026-12-23, for the 0.3.0 beta.
 | Vendor and MSI uninstall | Tested with harmless fixtures only |
 | Windows permission prompt | Test machines are always administrator, so the prompt was never seen |
 | Boot impact, WPR trace | Need administrator rights; not run live |
-| MSI install | Needs elevation; not run |
+| MSI install through the permission prompt | Not run. Install, update from beta 1 and removal pass as administrator |
 | Clean-VM install and update | Not run |
 | Screen readers, high contrast, two screens with different scaling | Not checked; 125% and 150% on one screen are fine |
 | Public code signing | Not available; local self-signed only |
