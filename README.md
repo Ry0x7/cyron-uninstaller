@@ -14,7 +14,7 @@ Get the `x64-setup.exe` file (per-user install) and check it against `SHA256SUMS
 
 Requires Windows 10 (1809 or later) or Windows 11 on x64. Version 0.2.10 also needs the WebView2 Runtime.
 
-**Try the beta:** [Cyron 0.3.0 beta](https://github.com/Ry0x7/cyron-uninstaller/releases/tag/v0.3.0-beta.1) is a full rewrite in Rust and GPUI ([what's new](docs/RELEASE_NOTES_v0.3.0-beta.1.md)). It installs beside 0.2.10 and doesn't replace it. The pictures here show 0.2.10.
+**Try the beta:** [Cyron 0.3.0 beta 2](https://github.com/Ry0x7/cyron-uninstaller/releases/tag/v0.3.0-beta.2) is a full rewrite in Rust and GPUI ([what's new](docs/RELEASE_NOTES_v0.3.0-beta.2.md)). It installs beside 0.2.10 and doesn't replace it. The pictures here show 0.2.10.
 
 ## Features
 

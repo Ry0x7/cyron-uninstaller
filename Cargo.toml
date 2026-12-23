@@ -4,7 +4,7 @@ members = ["crates/cyron-core", "crates/cyron"]
 default-members = ["crates/cyron"]
 
 [workspace.package]
-version = "0.3.0-beta.1"
+version = "0.3.0-beta.2"
 authors = ["Chryypt"]
 edition = "2021"
 homepage = "https://ry0x7.github.io/cyron-uninstaller/"
