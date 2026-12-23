@@ -251,7 +251,7 @@ impl TargetDialog {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .child(ui::truncate(program.name.clone()).text_color(p.text_strong))
+                        .child(ui::truncate(program.name.clone()).text_size(metrics::TEXT_BODY).text_color(p.text_strong))
                         .child(ui::truncate(detail).text_size(px(12.)).text_color(p.text_muted)),
                 )
                 .child(if program.is_critical {
@@ -354,6 +354,7 @@ impl Render for TargetDialog {
                     .flex()
                     .items_center()
                     .gap_3()
+                    .text_size(metrics::TEXT_BODY)
                     .child(Spinner::new().color(p.accent))
                     .child("Checking…")
                     .into_any_element(),

@@ -368,11 +368,11 @@ pub fn segmented(
                     index as u64,
                 ))
                 .px_3()
-                .h(px(26.))
+                .h(px(28.))
                 .flex()
                 .items_center()
                 .rounded(metrics::RADIUS_SM)
-                .text_size(px(12.))
+                .text_size(px(13.))
                 .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
                 .text_color(if active { p.text_strong } else { p.text_muted })
                 .when(active, |this| this.bg(p.surface).shadow_xs())
