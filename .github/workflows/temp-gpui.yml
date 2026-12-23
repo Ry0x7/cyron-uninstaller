@@ -46,7 +46,7 @@ jobs:
           key: app-release
       - run: cargo build -p cyron --release --locked
       - name: Use the app
-        timeout-minutes: 25
+        timeout-minutes: 35
         shell: pwsh
         run: ./temp/shots.ps1
       - if: always()
@@ -57,13 +57,13 @@ jobs:
   install:
     if: ${{ contains(github.event.head_commit.message, '[install]') }}
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
       - shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          STEPS: install
+          STEPS: ${{ contains(github.event.head_commit.message, '[compare]') && 'compare' || 'install' }}
         run: |
           New-Item -ItemType Directory pkg, old, target/release -Force | Out-Null
           $source = Get-Content temp/source.txt
