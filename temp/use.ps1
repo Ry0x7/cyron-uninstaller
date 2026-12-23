@@ -30,7 +30,7 @@ public class W {
 [W]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null
 [W]::SystemParametersInfo(0x1043, 0, [IntPtr]1, 3) | Out-Null
 try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "resolution: $_" }
-$A = [System.Windows.Automation.AutomationElement]; $D = [System.Windows.Automation.TreeScope]::Descendants
+$A = [System.Windows.Automation.AutomationElement]; $Tree = [System.Windows.Automation.TreeScope]::Descendants
 $new = (Resolve-Path new/cyron.exe).Path; $old = (Resolve-Path old/cyron.exe).Path; $exe = $new
 $prefs = "$env:APPDATA\dev.cyron.uninstaller"; New-Item -ItemType Directory $prefs -Force | Out-Null
 $u = $env:USERPROFILE
@@ -40,6 +40,7 @@ function Theme($t) {
   foreach ($n in "AppsUseLightTheme", "SystemUsesLightTheme") { New-ItemProperty $k $n -Value ([int]($t -eq "light")) -PropertyType DWord -Force | Out-Null }
 }
 # The person's PC has "Show accent colour on title bars" on, with Windows blue.
+function Wheel($n) { $o = Origin; At ($o.x + 700) ($o.y + 600); foreach ($i in 1..$n) { [W]::mouse_event(0x0800, 0, 0, -120, 0); Start-Sleep -Milliseconds 30 } }
 function Accent {
   $k = "HKCU:\Software\Microsoft\Windows\DWM"; New-Item $k -Force -ErrorAction SilentlyContinue | Out-Null
   New-ItemProperty $k ColorPrevalence -Value 1 -PropertyType DWord -Force | Out-Null
@@ -62,7 +63,7 @@ function Rect { $r = New-Object W+R; [W]::GetWindowRect($script:h, [ref]$r) | Ou
 function Frame { $r = New-Object W+R; [W]::DwmGetWindowAttribute($script:h, 9, [ref]$r, 16) | Out-Null; $r }
 function Snap($name, $l, $t, $w, $h2) { $b = New-Object Drawing.Bitmap ($w, $h2); $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($l, $t, 0, 0, $b.Size); $b.Save("$PWD\shots\$name.png"); $g.Dispose(); $b.Dispose(); "shot $name" }
 function Shot($name, $park = $true) { if ($park) { Park }; $r = Frame; Snap "$name-$script:n" $r.l $r.t ($r.r - $r.l) ($r.b - $r.t) }
-function Screen($name) { $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; Snap "$name-$script:n" 0 0 $s.Width $s.Height }
+function Screen($name) { Snap "$name-$script:n" 0 0 1700 700 }
 function At($x, $y) { foreach ($d in 3, 1, 0) { [W]::SetCursorPos($x + $d, $y) | Out-Null; Start-Sleep -Milliseconds 60 }; Start-Sleep -Milliseconds 200 }
 function Down { [W]::mouse_event(2,0,0,0,0) } function Up { [W]::mouse_event(4,0,0,0,0) }
 function ClickAt($x, $y, $wait = 1.2) { At $x $y; Down; Start-Sleep -Milliseconds 60; Up; Start-Sleep $wait }
@@ -71,7 +72,7 @@ function Park { $o = Origin; At ($o.x + 700) ($o.y + 12); Start-Sleep -Milliseco
 function Keys($k, $wait = 1.5) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep $wait }
 function Hold($keys) { foreach ($k in $keys) { [W]::keybd_event($k, 0, 0, [IntPtr]0) }; Start-Sleep -Milliseconds 80; [array]::Reverse($keys); foreach ($k in $keys) { [W]::keybd_event($k, 0, 2, [IntPtr]0) }; Start-Sleep 1.5 }
 function Open-Route($flag, $path, $wait = 4) { Start-Process $exe -ArgumentList $flag, "`"$path`"" -Wait; Start-Sleep $wait }
-function Find($name, $type = "Button") { @($A::FromHandle($script:h).FindAll($D, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -like $name -and $_.Current.ControlType.ProgrammaticName -eq "ControlType.$type" -and $_.Current.BoundingRectangle.Width -gt 0 }) }
+function Find($name, $type = "Button") { @($A::FromHandle($script:h).FindAll($Tree, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -like $name -and $_.Current.ControlType.ProgrammaticName -eq "ControlType.$type" -and $_.Current.BoundingRectangle.Width -gt 0 }) }
 function Middle($e) { $r = $e.Current.BoundingRectangle; @([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)) }
 function Press($name, $wait = 2, $nth = 0, $type = "Button") { $f = Find $name $type; if ($f.Count -le $nth) { "NOT FOUND $name"; return }; $m = Middle $f[$nth]; ClickAt $m[0] $m[1] $wait; "pressed $name" }
 . ./temp/$part.ps1

@@ -14,8 +14,8 @@ use gpui_kit::component::{Icon, TitleBar, WindowExt, TITLE_BAR_HEIGHT};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     actions, deferred, div, img, px, transparent_black, App, AppContext, Context, Entity,
-    FocusHandle, Focusable, FontWeight, InteractiveElement, IntoElement, KeyBinding, ParentElement,
-    Render, SharedString, StatefulInteractiveElement, Styled, Window, WindowControlArea,
+    FocusHandle, Focusable, FontWeight, InteractiveElement, IntoElement, KeyBinding, MouseButton,
+    MouseUpEvent, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window, WindowControlArea,
 };
 
 use crate::runtime::{AppEvent, Preferences};
@@ -512,6 +512,7 @@ impl Workspace {
                 // The top of the window, so it moves the window like a title bar.
                 div()
                     .window_control_area(WindowControlArea::Drag)
+                    .on_mouse_up(MouseButton::Right, show_window_menu)
                     .pt_4()
                     .flex()
                     .items_center()
@@ -665,7 +666,13 @@ impl Render for Workspace {
                     .h_full()
                     .flex()
                     .flex_col()
-                    .child(div().h(TITLE_BAR_HEIGHT).flex_none().window_control_area(WindowControlArea::Drag))
+                    .child(
+                        div()
+                            .h(TITLE_BAR_HEIGHT)
+                            .flex_none()
+                            .window_control_area(WindowControlArea::Drag)
+                            .on_mouse_up(MouseButton::Right, show_window_menu),
+                    )
                     .child(div().flex_1().min_h_0().children(content)),
             )
             .child(window_buttons(window, cx))
@@ -681,5 +688,21 @@ fn window_buttons(window: &Window, cx: &App) -> impl IntoElement {
         .bg(transparent_black())
         .border_color(transparent_black())
         .text_color(if window.is_window_active() { p.text } else { p.text_faint });
-    deferred(div().absolute().top_0().right_0().child(bar)).with_priority(gpui_kit::base::TOP_PRIORITY)
+    // Without `occlude` the title bar under them takes their presses.
+    deferred(div().absolute().top_0().right_0().occlude().child(bar)).with_priority(gpui_kit::base::TOP_PRIORITY)
+}
+
+/// Windows opens the window menu (Move, Size, Close) by itself only on a title
+/// bar it draws.
+fn show_window_menu(_: &MouseUpEvent, _: &mut Window, _: &mut App) {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow, PostMessageW};
+    /// What the taskbar sends a window for the same menu.
+    const WM_POPUPSYSTEMMENU: u32 = 0x0313;
+    let mut at = POINT { x: 0, y: 0 };
+    unsafe {
+        GetCursorPos(&mut at);
+        // The press has just brought this window to the front.
+        PostMessageW(GetForegroundWindow(), WM_POPUPSYSTEMMENU, 0, ((at.y << 16) | (at.x & 0xffff)) as isize);
+    }
 }

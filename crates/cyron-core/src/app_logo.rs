@@ -9,6 +9,8 @@ use windows_sys::Win32::Graphics::Gdi::{
     CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO,
     BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP,
 };
+use windows_sys::w;
+use windows_sys::Win32::System::ApplicationInstallationAndServicing::MsiGetProductInfoW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DestroyIcon, GetIconInfo, PrivateExtractIconsW, HICON, ICONINFO,
 };
@@ -16,7 +18,13 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 /// Where to look for a program's logo.
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub enum LogoSource {
-    Program { name: String, icon: Option<String>, folder: Option<String> },
+    Program {
+        name: String,
+        icon: Option<String>,
+        /// The Windows Installer product code.
+        product: Option<String>,
+        folder: Option<String>,
+    },
     /// Steam's number for the game.
     Steam(String),
     /// The Store package's family name.
@@ -37,13 +45,17 @@ impl LogoSource {
             _ => Self::Program {
                 name: app.name.clone(),
                 icon: app.display_icon.clone(),
+                product: crate::apps::msi_product_code(
+                    app.uninstall_string.as_deref().unwrap_or_default(),
+                    app.registry_key_name.as_deref().unwrap_or_default(),
+                ),
                 folder: app.install_location.clone(),
             },
         }
     }
 
     pub fn file(path: &str) -> Self {
-        Self::Program { name: String::new(), icon: Some(path.into()), folder: None }
+        Self::Program { name: String::new(), icon: Some(path.into()), product: None, folder: None }
     }
 
     /// Reads the disk, so never call it on the UI thread.
@@ -51,9 +63,10 @@ impl LogoSource {
         match self {
             Self::Store(family) => store_logo(family, size),
             Self::Steam(number) => registered_icon(&steam_icon(number)?, size),
-            Self::Program { name, icon, folder } => icon
+            Self::Program { name, icon, product, folder } => icon
                 .as_deref()
                 .and_then(|icon| registered_icon(icon, size))
+                .or_else(|| registered_icon(&installer_icon(product.as_deref()?)?, size))
                 .or_else(|| file_icon(&main_program(folder.as_deref()?, name)?, 0, size)),
         }
     }
@@ -118,6 +131,16 @@ fn main_program(folder: &str, name: &str) -> Option<PathBuf> {
 
 fn letters(text: &str) -> String {
     text.chars().filter(|one| one.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+/// The icon file Windows Installer keeps for a product it installed.
+fn installer_icon(product: &str) -> Option<String> {
+    let mut path = [0u16; 260];
+    let mut length = path.len() as u32;
+    let failed = unsafe {
+        MsiGetProductInfoW(HSTRING::from(product).as_ptr(), w!("ProductIcon"), path.as_mut_ptr(), &mut length)
+    };
+    (failed == 0 && length > 0).then(|| String::from_utf16_lossy(&path[..length as usize]))
 }
 
 /// Steam registers each installed game with its own icon file.
@@ -250,6 +273,7 @@ mod tests {
         let app = |name: &str, icon: &str| LogoSource::Program {
             name: name.into(),
             icon: Some(folder.join(icon).to_string_lossy().into()),
+            product: None,
             folder: Some(folder.to_string_lossy().into()),
         };
         assert!(app("Paint Shop 11", "broken.ico").load(32).is_some(), "falls back to its program");
