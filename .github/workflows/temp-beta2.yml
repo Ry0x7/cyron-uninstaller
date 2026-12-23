@@ -1,0 +1,29 @@
+name: Temporary beta 2 check
+on:
+  push:
+    branches: [temp/beta-2-check]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  use:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [fresh, upgrade]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Use the packages
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory new, old, old210 -Force | Out-Null
+          $source = Get-Content temp/source.txt
+          if ($source -like "run *") { gh run download $source.Substring(4) --name packages --dir new } else { gh release download $source --dir new }
+          gh release download v0.3.0-beta.1 --dir old
+          gh release download v0.2.10 --dir old210
+          Get-ChildItem new, old, old210 -Recurse -File | Format-Table FullName, Length -AutoSize | Out-String -Width 300
+          ./temp/use.ps1 ${{ matrix.part }}
