@@ -403,7 +403,7 @@ impl RemovedView {
             dialog
                 .confirm()
                 .title("Clear the activity list?")
-                .description("Your removed files stay here. You can't get the list of what Cyron did back.")
+                .description("Your removed files stay here, but the record of what Cyron did is gone for good.")
                 .ok_text("Clear the list")
                 .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, _, cx| {
