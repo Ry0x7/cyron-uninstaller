@@ -1,0 +1,62 @@
+name: Temporary window check
+on:
+  push:
+    branches: [temp/window-buttons-check]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: temp-window-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+          key: window
+      - run: cargo build -p cyron --release --locked --config profile.release.lto=false --config profile.release.codegen-units=16
+      - uses: actions/upload-artifact@v7
+        with:
+          name: exe
+          path: target/release/cyron.exe
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+          key: window
+      - run: cargo test -p cyron --locked
+      - run: cargo test -p cyron-core --lib --locked app_logo
+  use:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [bar, old, apps, buttons]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: exe
+          path: new
+      - run: gh release download v0.3.0-beta.1 -p cyron.exe -D old
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Use the app
+        shell: pwsh
+        run: ./temp/use.ps1 ${{ matrix.part }}
