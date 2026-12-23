@@ -424,9 +424,6 @@ impl RemovedView {
         if (batch.has_registry_backup || batch.system_entries > 0) && !batch.came_from.is_empty() {
             note.push_str(" · with its settings entries");
         }
-        if batch.expires_at > now {
-            note.push_str(&format!(" · kept for {} more", format::days_left(batch.expires_at - now)));
-        }
         if batch.needs_admin {
             note.push_str(" · Windows asks before putting it back");
         }

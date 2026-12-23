@@ -325,6 +325,9 @@ impl Workspace {
     }
 
     pub fn navigate(&mut self, to: Destination, window: &mut Window, cx: &mut Context<Self>) {
+        // The box being typed in may leave with the old screen, and the keyboard
+        // shortcuts only work while something on screen has the focus.
+        self.focus.focus(window, cx);
         self.active = to;
         self.storage_tool = None;
         match to {
