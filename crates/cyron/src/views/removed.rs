@@ -187,8 +187,12 @@ impl RemovedView {
             dialog
                 .confirm()
                 .title("Replace the newer settings entries?")
-                .description("The app has saved new settings since. Putting the old ones back changes them.")
+                .description(
+                    "The app has saved new settings since. The old ones take their place, and you can't get the \
+                     new ones back.",
+                )
                 .ok_text("Replace")
+                .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, window, cx| {
                     let batch = batch.clone();
                     view.update(cx, |view, cx| view.put_back(batch, true, window, cx));
@@ -343,7 +347,7 @@ impl RemovedView {
         };
         let (count, busy) = (picked.len(), self.busy.is_some());
         let word = |word: &str| if count == 0 { word.to_string() } else { format!("{word} {count}") };
-        bar.child(Button::new("removed-cancel").label("Cancel").ghost().small().disabled(busy).on_click(cx.listener(
+        bar.child(Button::new("removed-cancel").label("Cancel").small().disabled(busy).on_click(cx.listener(
             |view, _, _, cx| {
                 view.picked = None;
                 cx.notify();
@@ -352,6 +356,7 @@ impl RemovedView {
         .child(
             Button::new("removed-delete")
                 .label("Delete for good")
+                .with_variant(ui::danger_quiet(cx))
                 .small()
                 .disabled(count == 0 || busy)
                 .on_click(cx.listener(|view, _, window, cx| view.ask_delete_picked(window, cx))),
@@ -398,8 +403,9 @@ impl RemovedView {
             dialog
                 .confirm()
                 .title("Clear the activity list?")
-                .description("Your removed files stay here. Only the list of what Cyron did is cleared.")
-                .ok_text("Clear")
+                .description("Your removed files stay here, but the record of what Cyron did is gone for good.")
+                .ok_text("Clear the list")
+                .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, _, cx| {
                     view.update(cx, |view, cx| {
                         let core = core(cx);
@@ -439,7 +445,7 @@ impl RemovedView {
             .child(
                 Button::new(SharedString::from(format!("delete-{}", batch.run_id)))
                     .label("Delete for good")
-                    .ghost()
+                    .with_variant(ui::danger_quiet(cx))
                     .small()
                     .on_click(cx.listener(move |view, _, window, cx| view.ask_delete(gone.clone(), window, cx))),
             )
@@ -576,6 +582,7 @@ impl RemovedView {
                 this.child(div().flex().child(
                     Button::new("activity-clear")
                         .label("Clear the list")
+                        .with_variant(ui::danger_quiet(cx))
                         .on_click(cx.listener(|view, _, window, cx| view.ask_clear(window, cx))),
                 ))
             })

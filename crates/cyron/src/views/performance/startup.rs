@@ -120,7 +120,7 @@ impl PerformanceView {
                 .disabled(count == 0 || self.switching)
                 .on_click(cx.listener(move |view, _, _, cx| view.switch_picked(on, cx)))
         };
-        bar.child(Button::new("startup-cancel").label("Cancel").ghost().small().disabled(self.switching).on_click(
+        bar.child(Button::new("startup-cancel").label("Cancel").small().disabled(self.switching).on_click(
             cx.listener(|view, _, _, cx| {
                 view.picked = None;
                 cx.notify();

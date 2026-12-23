@@ -5,6 +5,7 @@
 //! 32px minimum control height, and names that truncate instead of overflow.
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{ButtonCustomVariant, ButtonVariant};
 use gpui_kit::component::{Icon, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
@@ -297,6 +298,19 @@ pub fn empty_state(
                 .child(body.into()),
         )
         .when_some(action, |this, action| this.child(div().pt_2().child(action)))
+}
+
+/// Red words, for a button that leads to something nobody can undo but still
+/// asks first. The step that does it is filled red (`danger()`), and anything
+/// Cyron can put back is never red.
+pub fn danger_quiet(cx: &App) -> ButtonVariant {
+    let p = cx.palette();
+    ButtonVariant::Custom(
+        ButtonCustomVariant::new(cx)
+            .foreground(p.danger)
+            .hover(p.danger_soft)
+            .active(p.danger.opacity(0.08)),
+    )
 }
 
 /// A label/value row for detail panes.
