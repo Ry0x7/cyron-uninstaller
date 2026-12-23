@@ -15,37 +15,21 @@ function S($name) { Shot "$name-$script:n" }
 function New-Tour($t) {
   $script:n = "new-$t"; $script:exe = $newExe; Start-App $t false
   if ($t -eq "light") {
-    foreach ($f in "Documents\thesis draft.docx", "Pictures\Phone backup") { Open-Route "--force-delete" "$u\$f" 4; Click 846 221 4; Click 895 264 1; Keys "{ESC}" 1 }
-    Keys "^k" 2; Click 367 208 3; Keys "{ESC}" 1
+    Keys "^3" 8; Click 500 135 0.5; Keys "Painter" 1; Keys "^4" 5; Keys "^5" 5; S keys-after-search; Keys "^2" 3; S keys-after-search-2; Click 700 60 1; Keys "^5" 5; S keys-after-click
   }
-  Keys "^1" 2; Click 775 205 45; S home
-  Keys "^2" 20; S clean
-  Keys "^3" 10; S apps; Click 500 135 0.5; Keys "Painter" 1.5; Click 1200 193 3; S uninstall; Keys "{ESC}" 1
-  Keys "^4" 14; S leftovers
-  Keys "^5" 15; S speed; Click 415 135 3; S startup; Click 498 135 20; S monitor
-  Keys "^6" 3; S removed
-  Keys "^," 2; S settings
-  Open-Route "--analyze" "$u" 15; S disk-map
+  Click 116 190 1; Keys "^5" 15; S speed; Click 415 135 4; S startup
+  Start-App $t true; Keys "^2" 20; S clean-advanced; Keys "^5" 12; Click 498 135 25; S monitor
   Open-Route "--duplicates" "$u\Pictures" 6; S duplicates
-  Keys "^k" 3; Keys "sunset" 4; S search; Keys "{ESC}" 1
 }
 function Old-Tour($t) {
-  $script:n = "old-$t"; $script:exe = $oldExe; Start-App $t false; Start-Sleep 25; S home; if ($t -eq "light") { Dump home }
-  Press "Search" 4; Press "*index*" 3; S search-start; if ($t -eq "light") { Dump search }
-  Press "Applications" 8; S apps; if ($t -eq "light") { Dump apps }
-  Press "Sample Painter*" 3; S app-details; if ($t -eq "light") { Dump details }
-  Press "Uninstall*" 4; S uninstall; if ($t -eq "light") { Dump uninstall }; Keys "{ESC}" 1; Keys "{ESC}" 1
-  Press "Storage & Cleanup" 25; S clean; if ($t -eq "light") { Dump clean }
-  Press "System health" 3; Press "Scan registry" 8; S broken; if ($t -eq "light") { Dump health }
-  Press "Disk space" 5; S disk-start; if ($t -eq "light") { Dump disk }
-  Press "Performance" 20; S monitor; if ($t -eq "light") { Dump performance }
-  Press "Startup" 6; S startup; Press "Diagnose" 5; S speed; if ($t -eq "light") { Dump diagnose }
-  Press "History & Recovery" 4; S activity; Press "Recovery" 4; S removed; if ($t -eq "light") { Dump recovery }
-  Press "Settings" 4; S settings; if ($t -eq "light") { Dump settings }
-  Start-Process $oldExe -ArgumentList "--analyze", "`"$u`"" -Wait; Start-Sleep 20; S disk-map; if ($t -eq "light") { Dump map }
-  Start-Process $oldExe -ArgumentList "--duplicates", "`"$u\Pictures`"" -Wait; Start-Sleep 10; S duplicates; if ($t -eq "light") { Dump duplicates }
-  Press "Search" 3; Press "Search indexed*" 1; Keys "sunset" 4; S search; if ($t -eq "light") { Dump search2 }
+  $script:n = "old-$t"; $script:exe = $oldExe; Start-App $t false; Start-Sleep 12
+  Press "Applications" 8; Press "Search name*" 1; Keys "Painter" 3; S apps-search; Press "Uninstall" 4; S uninstall; if ($t -eq "light") { Dump uninstall }; Keys "{ESC}" 1; Keys "{ESC}" 1
+  Start-Process $oldExe -ArgumentList "--analyze", "`"$u`"" -Wait; Start-Sleep 20; Wheel 7; S disk-map
+  Start-Process $oldExe -ArgumentList "--duplicates", "`"$u\Pictures`"" -Wait; Start-Sleep 8; Press "Duplicates" 3; if ($t -eq "light") { Dump duplicates }; Press "Find duplicates*" 8; Wheel 5; S duplicates
 }
+function New-Search($t) { $script:n = "new-$t"; $script:exe = $newExe; Start-App $t false; Keys "^k" 3; if ($t -eq "light") { Click 367 208 1 }; foreach ($i in 1..($t -eq "light" ? 12 : 1)) { Start-Sleep 25; Shot "searching-$t"; if (Test-Path "$env:APPDATA\dev.cyron.uninstaller\*index*") { break } }; Get-ChildItem "$env:APPDATA\dev.cyron.uninstaller", "$env:LOCALAPPDATA\dev.cyron.uninstaller" -ErrorAction SilentlyContinue | Format-Table Name, Length | Out-String; Start-Sleep 5; Click 600 138 0.5; Keys "sunset" 5; S search }
+function Old-Search($t) { $script:n = "old-$t"; $script:exe = $oldExe; Start-App $t false; Start-Sleep 10; Press "Search" 6; if ($t -eq "light") { Dump search }; Press "Build index" 60 1; Press "Search indexed*" 1; Keys "sunset" 5; S search }
 ./temp/seed.ps1
 Start-Process (Get-ChildItem old -Filter *setup.exe).FullName /S -Wait; "old installed $(Test-Path $oldExe)"
 foreach ($t in "light", "dark") { Theme $t; New-Tour $t; Old-Tour $t }
+foreach ($t in "light", "dark") { Theme $t; New-Search $t; Old-Search $t }
