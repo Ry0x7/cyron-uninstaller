@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [walk]
+        part: [fresh, upgrade]
     steps:
       - uses: actions/checkout@v7
       - name: Use the packages
