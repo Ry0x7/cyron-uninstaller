@@ -30,7 +30,7 @@ Last updated 2026-12-23, for the 0.3.0 beta.
 | Boot impact, WPR trace | Need administrator rights; not run live |
 | MSI install | Needs elevation; not run |
 | Clean-VM install and update | Not run |
-| 125% and 150% scaling, screen readers | Not checked |
+| Screen readers, high contrast, two screens with different scaling | Not checked; 125% and 150% on one screen are fine |
 | Public code signing | Not available; local self-signed only |
 
 ## Known limits
