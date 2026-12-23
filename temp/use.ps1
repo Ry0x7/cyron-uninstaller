@@ -63,7 +63,7 @@ function Rect { $r = New-Object W+R; [W]::GetWindowRect($script:h, [ref]$r) | Ou
 function Frame { $r = New-Object W+R; [W]::DwmGetWindowAttribute($script:h, 9, [ref]$r, 16) | Out-Null; $r }
 function Snap($name, $l, $t, $w, $h2) { $b = New-Object Drawing.Bitmap ($w, $h2); $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($l, $t, 0, 0, $b.Size); $b.Save("$PWD\shots\$name.png"); $g.Dispose(); $b.Dispose(); "shot $name" }
 function Shot($name, $park = $true) { if ($park) { Park }; $r = Frame; Snap "$name-$script:n" $r.l $r.t ($r.r - $r.l) ($r.b - $r.t) }
-function Screen($name) { Snap "$name-$script:n" 0 0 1700 700 }
+function Screen($name) { Snap "$name-$script:n" 0 0 1700 1000 }
 function At($x, $y) { foreach ($d in 3, 1, 0) { [W]::SetCursorPos($x + $d, $y) | Out-Null; Start-Sleep -Milliseconds 60 }; Start-Sleep -Milliseconds 200 }
 function Down { [W]::mouse_event(2,0,0,0,0) } function Up { [W]::mouse_event(4,0,0,0,0) }
 function ClickAt($x, $y, $wait = 1.2) { At $x $y; Down; Start-Sleep -Milliseconds 60; Up; Start-Sleep $wait }

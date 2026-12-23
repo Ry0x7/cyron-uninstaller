@@ -6,7 +6,7 @@ $feed = (Get-ChildItem new -Recurse -Filter latest.json).FullName
 Invoke-WebRequest "https://github.com/Ry0x7/cyron-uninstaller/releases/latest/download/latest.json" -OutFile live.json
 Check "0.2.x is offered 0.2.10 now" ((Get-Content live.json -Raw | ConvertFrom-Json).version -eq "0.2.10")
 Check "the packed feed is the same file" ((Hash live.json) -eq (Hash $feed))
-$q = Start-Process $setup -PassThru; Start-Sleep 5; Screen setup-1; Keys "{ENTER}" 2; Screen setup-2; Keys "{ENTER}" 10; Screen setup-3; Keys "{ENTER}" 2
+$q = Start-Process $setup -PassThru; Start-Sleep 5; Screen setup-1; Keys "{ENTER}" 2; Screen setup-2; Keys "{ENTER}" 10; Screen setup-3; Keys "{ENTER}" 2; Screen setup-4; Keys "{ENTER}" 2
 Check "setup finished" ($q.WaitForExit(20000)) "exit $($q.ExitCode)"
 Watch; Check "Cyron opened from the setup" ($script:p.Path -eq "$here\cyron.exe") $script:p.Path
 Check "it is the packed program" ((Hash "$here\cyron.exe") -eq (Hash $packed))
