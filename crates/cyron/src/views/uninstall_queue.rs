@@ -274,7 +274,7 @@ impl Render for UninstallQueue {
             _ => this.child(close("Cancel")).child(
                 Button::new("queue-start")
                     .label(format!("Uninstall {}", model::apps_count(self.apps.len())))
-                    .primary()
+                    .danger()
                     .loading(matches!(self.phase, Phase::Preparing))
                     .disabled(!matches!(self.phase, Phase::Ready(_)))
                     .on_click(cx.listener(|queue, _, _, cx| queue.start(cx))),

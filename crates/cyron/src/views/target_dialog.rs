@@ -301,6 +301,7 @@ impl TargetDialog {
                 .child(
                     Button::new("target-for-good")
                         .label("Delete for good")
+                        .with_variant(ui::danger_quiet(cx))
                         .disabled(self.busy)
                         .on_click(cx.listener(|view, _, window, cx| view.ask_for_good(window, cx))),
                 )

@@ -20,7 +20,7 @@ use cyron_core::process::AppProcess;
 use cyron_core::store::StoreUninstallPlan;
 use cyron_core::uninstall::UninstallPlan;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable, Icon, Placement, WindowExt};
@@ -646,6 +646,7 @@ impl UninstallFlow {
                     .child(
                         Button::new("flow-close-app")
                             .label(if self.offer_force { "Close it anyway" } else { "Close it" })
+                            .when(self.offer_force, |this| this.danger())
                             .loading(self.closing || self.checking_running)
                             .on_click(cx.listener(|flow, _, _, cx| {
                                 let force = flow.offer_force;
@@ -915,13 +916,14 @@ impl UninstallFlow {
                     Plan::Listing(_) => !self.needs_allow(cx),
                     Plan::Preparing | Plan::Failed(_) => false,
                 };
-                let label = if self.files_only {
-                    "Find its files"
+                // Only the uninstall itself can't be undone, so only it is red.
+                let (label, variant) = if self.files_only {
+                    ("Find its files", ButtonVariant::Primary)
                 } else {
                     match self.removal {
-                        Removal::ListingOnly => "Clear entry",
-                        Removal::Steam => "Open Steam",
-                        _ => "Uninstall",
+                        Removal::ListingOnly => ("Clear entry", ButtonVariant::Primary),
+                        Removal::Steam => ("Open Steam", ButtonVariant::Primary),
+                        _ => ("Uninstall", ButtonVariant::Danger),
                     }
                 };
                 // When the uninstaller itself can't run, the way forward is
@@ -933,7 +935,7 @@ impl UninstallFlow {
                     } else {
                         Button::new("flow-start")
                             .label(label)
-                            .primary()
+                            .with_variant(variant)
                             .loading(matches!(self.plan, Plan::Preparing))
                             .disabled(!ready || self.closing)
                             .on_click(cx.listener(|flow, _, _, cx| flow.start(cx)))

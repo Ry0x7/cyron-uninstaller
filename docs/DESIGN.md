@@ -4,7 +4,7 @@ A calm utility shell modelled on macOS System Settings and Activity Monitor, whi
 
 ## Direction
 
-- **One accent** is the only interactive color. Success, warning and danger colors show state only.
+- **One accent** is the interactive color. Success and warning colors show state only, and red also marks what can't be undone.
 - **Cool greys** in light and dark.
 - **Structure from spacing, headings and hairlines,** not card grids. Panels group real work.
 - **Cards, not borders.** One primary button per screen.
@@ -37,6 +37,18 @@ Shared pieces are in `crates/cyron/src/ui.rs` and `components.rs`:
 - `segmented` makes the tabs and filters. Buttons, switches and inputs come from `gpui-kit`.
 - `banner`, `empty_state`, `skeleton`, `meter` and `scan_ring` show state.
 - `review_sheet` is the last look before anything is removed.
+
+Buttons have one role each, and every state keeps 4.5:1:
+
+| Button | Looks like | For |
+|---|---|---|
+| Main | Blue, white words | The next step. One per screen, sheet or dialog |
+| Normal | Grey | Everything else, Cancel included |
+| Quiet | No fill until pointed at | Small extras beside a row |
+| Danger, quiet | Red words (`ui::danger_quiet`) | Leads to something nobody can undo, and still asks first |
+| Danger | Red, white words (`danger()`) | The step that does it: delete for good, uninstall, close without saving |
+
+Anything Cyron or the Recycle Bin can put back is blue or grey, never red, and so is Uninstall in a list. Red is never the only sign: the words say what can't be undone.
 
 A destructive action names its target and consequence. Never shorten safety copy away. Long names truncate, never overflow. **Select several** turns a list's rows into checkboxes, and only what is ticked on screen is acted on.
 
