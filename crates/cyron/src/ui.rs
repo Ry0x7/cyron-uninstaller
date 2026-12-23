@@ -30,6 +30,7 @@ pub fn page(id: &'static str, content: Div) -> gpui_kit::Stateful<Div> {
         .size_full()
         .overflow_y_scroll()
         .p(metrics::PAGE_PAD)
+        .pt(metrics::PAGE_TOP)
         .child(
             content
                 .w_full()
