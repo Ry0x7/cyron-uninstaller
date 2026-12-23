@@ -1178,6 +1178,7 @@ dependencies = [
  "futures-channel",
  "futures-util",
  "gpui-kit",
+ "image",
  "serde",
  "serde_json",
  "windows-sys 0.101.0",

@@ -17,6 +17,8 @@ path = "src/main.rs"
 cyron-core = { path = "../cyron-core" }
 gpui-kit = "1.0"
 futures-channel = "0.3"
+# gpui draws its frames. Already built for it, so this adds nothing.
+image = { version = "0.25", default-features = false }
 futures-util = { version = "0.3", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

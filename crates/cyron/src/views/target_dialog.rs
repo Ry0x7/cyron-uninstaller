@@ -1,6 +1,7 @@
 //! What Explorer's right-click menu opens for one file, folder or program:
 //! remove it, see what is using it, or close it.
 
+use cyron_core::app_logo::LogoSource;
 use cyron_core::commands;
 use cyron_core::explorer::{FileTargetInspection, ForceDeleteResult, LockingProcessInfo};
 use cyron_core::process::ProcessTerminateResult;
@@ -13,6 +14,7 @@ use gpui_kit::{
     Render, SharedString, StatefulInteractiveElement, Styled, Window,
 };
 
+use crate::components::app_logo;
 use crate::format;
 use crate::runtime::{self, core};
 use crate::theme::{metrics, PaletteExt, Tone};
@@ -239,6 +241,12 @@ impl TargetDialog {
                 .items_center()
                 .gap_3()
                 .py_2()
+                .child(app_logo(
+                    LogoSource::file(program.path.as_deref().unwrap_or_default()),
+                    &program.name,
+                    metrics::TILE,
+                    cx,
+                ))
                 .child(
                     div()
                         .flex_1()

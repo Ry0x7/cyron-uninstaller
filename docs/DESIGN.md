@@ -34,6 +34,7 @@ Shared pieces are in `crates/cyron/src/ui.rs` and `components.rs`:
 
 - `page`, `page_header`, `section_title` and `card` lay out a screen.
 - `plain_row`, `check_row` and `icon_tile` build lists.
+- `app_logo` shows a program's own logo wherever Cyron names one, or its first letter on a tile.
 - `segmented` makes the tabs and filters. Buttons, switches and inputs come from `gpui-kit`.
 - `banner`, `empty_state`, `skeleton`, `meter` and `scan_ring` show state.
 - `review_sheet` is the last look before anything is removed.

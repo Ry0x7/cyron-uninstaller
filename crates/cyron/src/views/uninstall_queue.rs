@@ -5,6 +5,7 @@
 //! killing it. Leftovers stay a separate, reviewed step on Leftovers.
 
 
+use cyron_core::app_logo::LogoSource;
 use cyron_core::commands::{self, BatchUninstallItemResult, BatchUninstallReport};
 use cyron_core::host::HostEvent;
 use cyron_core::uninstall::BatchUninstallPlan;
@@ -18,6 +19,7 @@ use gpui_kit::{
     IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window,
 };
 
+use crate::components::app_logo;
 use crate::apps_model::{self as model, OutcomeTone};
 use crate::runtime::{self, core};
 use crate::theme::{metrics, PaletteExt, Tone};
@@ -30,6 +32,7 @@ pub struct QueuedApp {
     pub id: String,
     pub name: SharedString,
     pub silent_only: bool,
+    pub logo: Option<LogoSource>,
 }
 
 enum Phase {
@@ -195,6 +198,7 @@ impl UninstallQueue {
             .flex()
             .items_center()
             .gap_3()
+            .children(app.logo.clone().map(|logo| app_logo(logo, &app.name, metrics::TILE, cx)))
             .child(
                 div()
                     .flex_1()
