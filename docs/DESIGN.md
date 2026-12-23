@@ -10,7 +10,7 @@ A calm utility shell modelled on macOS System Settings and Activity Monitor, whi
 - **Cards, not borders.** One primary button per screen.
 - **Monospace only** for paths, sizes, identifiers and tabular numbers.
 - **No** gradients, neon, glow, uppercase eyebrows or sparkle icons.
-- **Native titlebar.** No fake window controls.
+- **One-piece window.** The sidebar and page run to the top edge. The window buttons sit on the page's own colour, stay reachable over sheets and dialogs, and Windows handles their presses.
 
 ## Navigation
 
@@ -26,7 +26,7 @@ Defined in `crates/cyron/src/theme.rs`: `Palette` holds the colors for light and
 | Body | 14px; secondary 12 to 13px |
 | Radius | 5 tiles, 7 small controls, 9 buttons and rows, 14 cards |
 | Rows | 36px, 52px with a second line |
-| Page | 32px padding, 232px sidebar |
+| Page | 32px padding, 8px under the title bar, 232px sidebar |
 
 ## Components
 

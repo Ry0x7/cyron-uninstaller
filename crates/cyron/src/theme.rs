@@ -206,6 +206,8 @@ pub mod metrics {
     // changes look.
     pub const ROW_TALL: Pixels = px(52.);
     pub const PAGE_PAD: Pixels = px(32.);
+    /// The title bar above a page already leaves room.
+    pub const PAGE_TOP: Pixels = px(8.);
     pub const TEXT_BODY: Pixels = px(14.);
     pub const TILE: Pixels = px(32.);
 }
@@ -289,6 +291,5 @@ pub fn apply(preference: ThemePreference, window: Option<&mut Window>, cx: &mut 
         theme.scrollbar_thumb_hover = palette.text_faint;
         theme.link = palette.accent;
         theme.overlay = palette.scrim;
-        theme.sheet.margin_top = px(0.);
     });
 }

@@ -10,12 +10,12 @@ use cyron_core::explorer::StartupRoute;
 use futures_channel::mpsc::UnboundedReceiver;
 use futures_util::StreamExt;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, WindowExt};
+use gpui_kit::component::{Icon, TitleBar, WindowExt, TITLE_BAR_HEIGHT};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    actions, div, img, px, App, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
-    InteractiveElement, IntoElement, KeyBinding, ParentElement, Render, SharedString,
-    StatefulInteractiveElement, Styled, Window,
+    actions, deferred, div, img, px, transparent_black, App, AppContext, Context, Entity,
+    FocusHandle, Focusable, FontWeight, InteractiveElement, IntoElement, KeyBinding, ParentElement,
+    Render, SharedString, StatefulInteractiveElement, Styled, Window, WindowControlArea,
 };
 
 use crate::runtime::{AppEvent, Preferences};
@@ -507,10 +507,12 @@ impl Workspace {
             .border_r_1()
             .border_color(p.line_soft)
             .px_2()
-            .pt_4()
             .pb_3()
             .child(
+                // The top of the window, so it moves the window like a title bar.
                 div()
+                    .window_control_area(WindowControlArea::Drag)
+                    .pt_4()
                     .flex()
                     .items_center()
                     .gap_2()
@@ -582,6 +584,8 @@ impl Workspace {
             .justify_center()
             .rounded(metrics::RADIUS_SM)
             .cursor_pointer()
+            // Keeps a press on it from moving the window.
+            .occlude()
             .hover(|style| style.bg(p.fill))
             .child(
                 Icon::new(if collapsed { IconName::PanelLeftOpen } else { IconName::PanelLeftClose })
@@ -606,7 +610,7 @@ impl Focusable for Workspace {
 }
 
 impl Render for Workspace {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *cx.palette();
         let content = match self.active {
             Destination::Home => self.overview.clone().map(|v| v.into_any_element()),
@@ -654,6 +658,28 @@ impl Render for Workspace {
             .font_family("Segoe UI Variable Text")
             .text_size(px(13.))
             .child(self.sidebar(cx))
-            .child(div().flex_1().min_w_0().h_full().children(content))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .child(div().h(TITLE_BAR_HEIGHT).flex_none().window_control_area(WindowControlArea::Drag))
+                    .child(div().flex_1().min_h_0().children(content)),
+            )
+            .child(window_buttons(window, cx))
     }
+}
+
+/// Minimize, maximize and close. Windows itself handles the presses, so snap
+/// layouts work. Painted above sheets and dialogs, which cover the whole window.
+fn window_buttons(window: &Window, cx: &App) -> impl IntoElement {
+    let p = cx.palette();
+    let bar = TitleBar::new()
+        .pl_0()
+        .bg(transparent_black())
+        .border_color(transparent_black())
+        .text_color(if window.is_window_active() { p.text } else { p.text_faint });
+    deferred(div().absolute().top_0().right_0().child(bar)).with_priority(gpui_kit::base::TOP_PRIORITY)
 }

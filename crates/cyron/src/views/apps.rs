@@ -687,7 +687,7 @@ impl Render for AppsView {
         }
         let progress = self.progress(cx);
         let list = self.list(cx);
-        div().size_full().p(metrics::PAGE_PAD).child(
+        div().size_full().p(metrics::PAGE_PAD).pt(metrics::PAGE_TOP).child(
             div()
                 .size_full()
                 .max_w(ui::PAGE_MAX_W)
