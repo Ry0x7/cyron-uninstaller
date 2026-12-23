@@ -251,7 +251,9 @@ pub fn apply(preference: ThemePreference, window: Option<&mut Window>, cx: &mut 
     Theme::update(cx, |theme| {
         theme.font_family = "Segoe UI Variable Text".into();
         theme.mono_font_family = FONT_MONO.into();
-        theme.font_size = px(13.);
+        // The kit sizes its controls from this: at 16, buttons are 32px high (24px
+        // in rows) with 14px words, like Windows' own. Cyron's text sets its size.
+        theme.font_size = px(16.);
         theme.radius = metrics::RADIUS;
         theme.radius_lg = metrics::RADIUS_LG;
         theme.background = palette.bg;
