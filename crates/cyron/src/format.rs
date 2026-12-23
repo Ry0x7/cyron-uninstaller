@@ -109,12 +109,6 @@ pub fn duration_secs(seconds: u64) -> String {
     }
 }
 
-/// `1 day`, `29 days`, never less than a day.
-pub fn days_left(seconds: u64) -> String {
-    let days = seconds.div_ceil(86_400);
-    format!("{days} {}", if days == 1 { "day" } else { "days" })
-}
-
 pub fn duration_ms(ms: u64) -> String {
     if ms < 1_000 {
         return format!("{ms}ms");

@@ -22,8 +22,7 @@ mod ui;
 mod views;
 
 use gpui_kit::{
-    point, px, size, AppContext, Bounds, SharedString, TitlebarOptions, WindowBounds,
-    WindowOptions,
+    px, size, AppContext, Bounds, SharedString, TitlebarOptions, WindowBounds, WindowOptions,
 };
 
 use runtime::{AppEvent, CoreHandle, Preferences};
@@ -92,8 +91,9 @@ fn main() {
                 window_min_size: Some(size(px(1000.), px(680.))),
                 titlebar: Some(TitlebarOptions {
                     title: Some(SharedString::from("Cyron Uninstaller")),
-                    appears_transparent: false,
-                    traffic_light_position: Some(point(px(0.), px(0.))),
+                    // The shell draws the bar in the app's own colours.
+                    appears_transparent: true,
+                    ..Default::default()
                 }),
                 ..Default::default()
             };

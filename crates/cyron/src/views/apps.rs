@@ -9,6 +9,7 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
+use cyron_core::app_logo::LogoSource;
 use cyron_core::apps::{AppInventory, InstalledApp};
 use cyron_core::commands;
 use cyron_core::host::HostEvent;
@@ -26,6 +27,7 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, Subscription, UniformListScrollHandle, Window,
 };
 
+use crate::components::app_logo;
 use crate::apps_model::{self as model, AppFacts, Filter, Removal, SortBy, Source};
 use crate::format;
 use crate::runtime::{self, core};
@@ -240,6 +242,7 @@ impl AppsView {
                 id: app.id.clone(),
                 name: app.name.clone().into(),
                 silent_only: app.silent_only,
+                logo: self.apps.iter().find(|one| one.id == app.id).map(LogoSource::app),
             })
             .collect();
         if chosen.is_empty() {
@@ -368,13 +371,6 @@ impl AppsView {
         let click_app = full.clone();
         let click_id = app.id.clone();
 
-        let mark = if app.source == Source::Store {
-            IconName::Package
-        } else if app.source == Source::Game {
-            IconName::Gamepad2
-        } else {
-            IconName::AppWindow
-        };
         let content = div()
             .id(SharedString::from(format!("app-{}", app.id)))
             .w_full()
@@ -399,7 +395,7 @@ impl AppsView {
                         .on_click(cx.listener(move |view, _, _, cx| view.toggle(id.clone(), cx))),
                 )
             })
-            .child(crate::components::icon_tile(mark, p.text_muted, p.fill))
+            .child(app_logo(LogoSource::app(&full), &app.name, metrics::TILE, cx))
             .child(
                 div()
                     .flex_1()
@@ -687,7 +683,7 @@ impl Render for AppsView {
         }
         let progress = self.progress(cx);
         let list = self.list(cx);
-        div().size_full().p(metrics::PAGE_PAD).child(
+        div().size_full().p(metrics::PAGE_PAD).pt(metrics::PAGE_TOP).child(
             div()
                 .size_full()
                 .max_w(ui::PAGE_MAX_W)

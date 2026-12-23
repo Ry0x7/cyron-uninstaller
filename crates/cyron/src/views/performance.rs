@@ -385,6 +385,7 @@ impl Render for PerformanceView {
             return div()
                 .size_full()
                 .p(metrics::PAGE_PAD)
+                .pt(metrics::PAGE_TOP)
                 .child(content.size_full().max_w(ui::PAGE_MAX_W).mx_auto())
                 .into_any_element();
         }

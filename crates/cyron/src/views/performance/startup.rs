@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use cyron_core::app_logo::LogoSource;
 use cyron_core::commands;
 use cyron_core::perf::{ScheduledStartupTask, StartupEvidence};
 use gpui_kit::assets::IconName;
@@ -17,10 +18,10 @@ use gpui_kit::{
 };
 
 use super::{advanced, PerformanceView};
-use crate::components::plain_row;
+use crate::components::{app_logo, plain_row};
 use crate::format;
 use crate::runtime::{self, core};
-use crate::theme::Tone;
+use crate::theme::{metrics, Tone};
 use crate::ui;
 
 impl PerformanceView {
@@ -120,7 +121,7 @@ impl PerformanceView {
                 .disabled(count == 0 || self.switching)
                 .on_click(cx.listener(move |view, _, _, cx| view.switch_picked(on, cx)))
         };
-        bar.child(Button::new("startup-cancel").label("Cancel").ghost().small().disabled(self.switching).on_click(
+        bar.child(Button::new("startup-cancel").label("Cancel").small().disabled(self.switching).on_click(
             cx.listener(|view, _, _, cx| {
                 view.picked = None;
                 cx.notify();
@@ -169,9 +170,18 @@ impl PerformanceView {
                 }))
                 .into_any_element()
         });
+        let logo = LogoSource::file(item.launch_path.as_deref().unwrap_or_default());
         plain_row(
             SharedString::from(format!("startup-{}", item.id)),
-            tick,
+            Some(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .children(tick)
+                    .child(app_logo(logo, &item.name, metrics::TILE, cx))
+                    .into_any_element(),
+            ),
             item.name.clone(),
             Some(notes.join(" · ").into()),
             Some(switch.into_any_element()),

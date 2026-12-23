@@ -184,11 +184,11 @@ impl DiskMapView {
             ))
         };
         let label = if picked.is_empty() { "Move to the Recycle Bin".into() } else { format!("Move {} to the Recycle Bin", picked.len()) };
-        bar.child(Button::new("map-cancel").label("Cancel").ghost().small().on_click(cx.listener(|view, _, _, cx| {
+        bar.child(Button::new("map-cancel").label("Cancel").small().on_click(cx.listener(|view, _, _, cx| {
             view.picked = None;
             cx.notify();
         })))
-        .child(act("map-delete", "Delete for good".into(), AnalyzerAction::Permanent))
+        .child(act("map-delete", "Delete for good".into(), AnalyzerAction::Permanent).with_variant(ui::danger_quiet(cx)))
         .child(act("map-recycle", label, AnalyzerAction::Recycle).primary())
         .into_any_element()
     }

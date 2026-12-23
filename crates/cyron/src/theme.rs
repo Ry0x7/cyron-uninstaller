@@ -46,6 +46,7 @@ pub struct Palette {
     pub surface_hover: Hsla,
     pub fill: Hsla,
     pub fill_strong: Hsla,
+    pub fill_pressed: Hsla,
     pub sidebar: Hsla,
     pub sidebar_selection: Hsla,
     pub line: Hsla,
@@ -58,6 +59,7 @@ pub struct Palette {
     pub accent_soft: Hsla,
     pub accent_fill: Hsla,
     pub accent_fill_hover: Hsla,
+    pub accent_fill_pressed: Hsla,
     pub on_accent: Hsla,
     pub safe: Hsla,
     pub safe_soft: Hsla,
@@ -97,6 +99,7 @@ impl Palette {
             surface_hover: c(0xf0f0f3),
             fill: ca(0x7676801a),
             fill_strong: ca(0x76768029),
+            fill_pressed: ca(0x7676803d),
             sidebar: c(0xededf0),
             sidebar_selection: ca(0x00000011),
             line: c(0xe3e3e8),
@@ -109,6 +112,7 @@ impl Palette {
             accent_soft: c(0xe9f2fd),
             accent_fill: c(0x0866d6),
             accent_fill_hover: c(0x0558b8),
+            accent_fill_pressed: c(0x044a9c),
             on_accent: c(0xffffff),
             safe: c(0x1a7f37),
             safe_soft: c(0xe9f6ec),
@@ -137,6 +141,7 @@ impl Palette {
             surface_hover: c(0x2a2a2d),
             fill: ca(0x76768033),
             fill_strong: ca(0x76768047),
+            fill_pressed: ca(0x7676805c),
             sidebar: c(0x19191b),
             sidebar_selection: ca(0xffffff14),
             line: c(0x2c2c30),
@@ -148,7 +153,8 @@ impl Palette {
             accent: c(0x2f8bff),
             accent_soft: c(0x102843),
             accent_fill: c(0x1d6fd8),
-            accent_fill_hover: c(0x2a7ce6),
+            accent_fill_hover: c(0x1a63c4),
+            accent_fill_pressed: c(0x1656ab),
             on_accent: c(0xffffff),
             safe: c(0x5fd57d),
             safe_soft: c(0x12261a),
@@ -192,6 +198,9 @@ pub enum Tone {
 
 impl Global for Palette {}
 
+/// A red button at rest, under the pointer and pressed.
+const DANGER_FILLS: [u32; 3] = [0xc4271c, 0xa51f16, 0x8a1911];
+
 /// Radii and sizes from the token table in docs/DESIGN.md.
 pub mod metrics {
     use super::*;
@@ -206,6 +215,8 @@ pub mod metrics {
     // changes look.
     pub const ROW_TALL: Pixels = px(52.);
     pub const PAGE_PAD: Pixels = px(32.);
+    /// The title bar above a page already leaves room.
+    pub const PAGE_TOP: Pixels = px(8.);
     pub const TEXT_BODY: Pixels = px(14.);
     pub const TILE: Pixels = px(32.);
 }
@@ -240,7 +251,9 @@ pub fn apply(preference: ThemePreference, window: Option<&mut Window>, cx: &mut 
     Theme::update(cx, |theme| {
         theme.font_family = "Segoe UI Variable Text".into();
         theme.mono_font_family = FONT_MONO.into();
-        theme.font_size = px(13.);
+        // The kit sizes its controls from this: at 16, buttons are 32px high (24px
+        // in rows) with 14px words, like Windows' own. Cyron's text sets its size.
+        theme.font_size = px(16.);
         theme.radius = metrics::RADIUS;
         theme.radius_lg = metrics::RADIUS_LG;
         theme.background = palette.bg;
@@ -252,26 +265,29 @@ pub fn apply(preference: ThemePreference, window: Option<&mut Window>, cx: &mut 
         theme.muted_foreground = palette.text_muted;
         theme.primary = palette.accent_fill;
         theme.primary_hover = palette.accent_fill_hover;
-        theme.primary_active = palette.accent_fill_hover;
+        theme.primary_active = palette.accent_fill_pressed;
         theme.primary_foreground = palette.on_accent;
         theme.button_primary = palette.accent_fill;
         theme.button_primary_hover = palette.accent_fill_hover;
-        theme.button_primary_active = palette.accent_fill_hover;
+        theme.button_primary_active = palette.accent_fill_pressed;
         theme.button_primary_foreground = palette.on_accent;
         theme.secondary = palette.fill;
         theme.secondary_hover = palette.fill_strong;
-        theme.secondary_active = palette.fill_strong;
+        theme.secondary_active = palette.fill_pressed;
         theme.secondary_foreground = palette.text_strong;
         theme.button = palette.fill;
         theme.button_hover = palette.fill_strong;
-        theme.button_active = palette.fill_strong;
+        theme.button_active = palette.fill_pressed;
         theme.button_foreground = palette.text_strong;
-        theme.danger = palette.danger;
         // The kit writes red on red otherwise. The same deep red in both modes,
-        // because white on the light red of dark mode is too faint to read.
-        theme.button_danger = rgb(0xc4271c).into();
-        theme.button_danger_hover = rgb(0xa51f16).into();
-        theme.button_danger_active = rgb(0xa51f16).into();
+        // because white on the light red of dark mode is too faint to read. The
+        // window's close button takes the plain names, the app's buttons the rest.
+        theme.danger = c(DANGER_FILLS[0]);
+        theme.danger_active = c(DANGER_FILLS[2]);
+        theme.danger_foreground = palette.on_accent;
+        theme.button_danger = theme.danger;
+        theme.button_danger_hover = c(DANGER_FILLS[1]);
+        theme.button_danger_active = theme.danger_active;
         theme.button_danger_foreground = palette.on_accent;
         // The off track needs more weight in light mode so the white knob
         // still stands out on it.
@@ -289,6 +305,40 @@ pub fn apply(preference: ThemePreference, window: Option<&mut Window>, cx: &mut 
         theme.scrollbar_thumb_hover = palette.text_faint;
         theme.link = palette.accent;
         theme.overlay = palette.scrim;
-        theme.sheet.margin_top = px(0.);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// WCAG contrast, with `back` painted over `under` first.
+    fn contrast(text: Hsla, back: Hsla, under: Hsla) -> f32 {
+        let (back, under) = (back.to_rgb(), under.to_rgb());
+        let mix = |back_part: f32, under_part: f32| back_part * back.a + under_part * (1. - back.a);
+        let light = |parts: [f32; 3]| {
+            let [r, g, b] = parts.map(|v| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) });
+            0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
+        };
+        let text = text.to_rgb();
+        let text = light([text.r, text.g, text.b]);
+        let fill = light([mix(back.r, under.r), mix(back.g, under.g), mix(back.b, under.b)]);
+        text.max(fill) / text.min(fill)
+    }
+
+    #[test]
+    fn button_words_stay_readable_in_every_state() {
+        for p in [Palette::light(), Palette::dark()] {
+            for under in [p.bg, p.surface] {
+                let main = [p.accent_fill, p.accent_fill_hover, p.accent_fill_pressed].map(|fill| (p.on_accent, fill));
+                let normal = [p.fill, p.fill_strong, p.fill_pressed].map(|fill| (p.text_strong, fill));
+                let danger = DANGER_FILLS.map(|fill| (p.on_accent, c(fill)));
+                let danger_quiet = [under, p.danger_soft, p.danger.opacity(0.08)].map(|fill| (p.danger, fill));
+                for (text, fill) in [main, normal, danger, danger_quiet].concat() {
+                    let ratio = contrast(text, fill, under);
+                    assert!(ratio >= 4.5, "{ratio} with dark = {}: {text:?} on {fill:?}", p.dark);
+                }
+            }
+        }
+    }
 }

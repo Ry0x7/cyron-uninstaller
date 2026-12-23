@@ -1,5 +1,6 @@
 //! Right now: a minute of processor, memory, disk, network and graphics use.
 
+use cyron_core::app_logo::LogoSource;
 use cyron_core::perf_live::{LivePerformance, LiveProcess};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
@@ -8,6 +9,7 @@ use gpui_kit::{
 };
 
 use super::{advanced, chart, waiting, PerformanceView, Tab};
+use crate::components::app_logo;
 use crate::format;
 use crate::speed_model::{self, Kind, Resource};
 use crate::theme::{metrics, PaletteExt, Tone};
@@ -164,6 +166,7 @@ impl PerformanceView {
                         .flex()
                         .items_center()
                         .gap_3()
+                        .child(app_logo(LogoSource::file(one.path.as_deref().unwrap_or_default()), &one.name, px(20.), cx))
                         .child(ui::truncate(one.name.clone()).w(px(180.)).text_size(px(13.)).text_color(p.text))
                         .child(div().flex_1().child(ui::meter(value(one) / peak, p.accent, cx)))
                         .child(ui::muted(show(value(one)), cx).w(px(80.)).text_right())
