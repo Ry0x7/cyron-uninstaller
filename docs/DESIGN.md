@@ -26,6 +26,7 @@ Defined in `crates/cyron/src/theme.rs`: `Palette` holds the colors for light and
 | Body | 14px; secondary 12 to 13px |
 | Radius | 5 tiles, 7 small controls, 9 buttons and rows, 14 cards |
 | Rows | 36px, 52px with a second line |
+| Controls | 32px high, 24px inside rows, 14px words. `font_size` in the theme sizes the ones from `gpui-kit` |
 | Page | 32px padding, 8px under the title bar, 232px sidebar |
 
 ## Components
