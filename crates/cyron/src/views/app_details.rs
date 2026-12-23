@@ -1,6 +1,7 @@
 //! One program's details: what it is, how much space it really takes, and
 //! how to remove it.
 
+use cyron_core::app_logo::LogoSource;
 use cyron_core::apps::InstalledApp;
 use cyron_core::commands;
 use cyron_core::scan::Measured;
@@ -12,9 +13,10 @@ use gpui_kit::{
     IntoElement, ParentElement, Render, StatefulInteractiveElement, Styled, Window,
 };
 
+use crate::components::app_logo;
 use crate::apps_model::{AppFacts, Removal, Source};
 use crate::runtime;
-use crate::theme::PaletteExt;
+use crate::theme::{metrics, PaletteExt};
 use crate::views::apps::{facts, AppsView};
 use crate::{components, format, ui};
 
@@ -156,10 +158,18 @@ impl Render for AppDetails {
             .gap_4()
             .child(
                 div()
-                    .text_size(px(20.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(p.text_strong)
-                    .child(facts.name.clone()),
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(app_logo(LogoSource::app(&self.app), &facts.name, metrics::TILE, cx))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .text_size(px(20.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text_strong)
+                            .child(facts.name.clone()),
+                    ),
             )
             .child(
                 div()

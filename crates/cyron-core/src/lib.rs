@@ -1,4 +1,5 @@
 pub mod app_history;
+pub mod app_logo;
 pub mod apps;
 pub mod analyzer_actions;
 pub mod caches;

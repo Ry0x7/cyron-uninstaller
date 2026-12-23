@@ -4,6 +4,7 @@
 
 use std::ops::Range;
 
+use cyron_core::app_logo::LogoSource;
 use cyron_core::commands;
 use cyron_core::perf_live::LiveProcess;
 use cyron_core::process::{EndTaskOutcome, EndTaskPlanPreview};
@@ -20,6 +21,7 @@ use gpui_kit::{
 };
 
 use super::{waiting, PerformanceView};
+use crate::components::app_logo;
 use crate::format;
 use crate::runtime::core;
 use crate::speed_model::{self, Group, Order};
@@ -156,6 +158,7 @@ impl PerformanceView {
             .border_b_1()
             .border_color(p.line_soft)
             .hover(|style| style.bg(p.surface_hover))
+            .child(app_logo(LogoSource::file(one.path.as_deref().unwrap_or_default()), &one.name, metrics::TILE, cx))
             .child(
                 div()
                     .flex_1()

@@ -6,14 +6,18 @@
 //! details" disclosure and the scan ring. The Review sheet lives in
 //! `review_sheet.rs`.
 
+use std::future::Future;
+use std::sync::Arc;
+
+use cyron_core::app_logo::LogoSource;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{Disableable, Icon, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    canvas, div, point, px, AnyElement, App, Div, ElementId, FontWeight, Hsla,
-    InteractiveElement, IntoElement, ParentElement, PathBuilder, Pixels, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, Window,
+    canvas, div, img, point, px, AnyElement, App, Asset, Div, ElementId, FontWeight, Hsla, Img,
+    InteractiveElement, IntoElement, ParentElement, PathBuilder, Pixels, RenderImage, SharedString,
+    Stateful, StatefulInteractiveElement, Styled, StyledImage, Window,
 };
 
 use crate::category::Category;
@@ -97,6 +101,62 @@ pub fn icon_tile(glyph: IconName, fg: Hsla, bg: Hsla) -> Div {
         .items_center()
         .justify_center()
         .child(Icon::new(glyph).text_color(fg))
+}
+
+/* ---------------------------------------------------------------- app logo */
+
+/// Loads each logo once, off the UI thread, and redraws the views waiting on it.
+struct Logos;
+
+impl Asset for Logos {
+    /// The size is in real pixels, so a logo is sharp at any scaling.
+    type Source = (LogoSource, u32);
+    type Output = Option<Arc<RenderImage>>;
+
+    fn load((source, size): Self::Source, _: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
+        async move {
+            let logo = source.load(size)?;
+            let pixels = image::RgbaImage::from_raw(logo.size, logo.size, logo.bgra)?;
+            Some(Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))
+        }
+    }
+}
+
+/// An app's own logo. Its first letter stands in while there is none.
+pub fn app_logo(source: LogoSource, name: &str, size: Pixels, cx: &App) -> Img {
+    let p = *cx.palette();
+    let letter: SharedString =
+        name.chars().find(|one| one.is_alphanumeric()).unwrap_or('?').to_uppercase().to_string().into();
+    let tones = [
+        (p.cat_ai, p.cat_ai_soft),
+        (p.cat_code, p.cat_code_soft),
+        (p.cat_browser, p.cat_browser_soft),
+        (p.cat_windows, p.cat_windows_soft),
+    ];
+    let (ink, tile) = tones[name.bytes().map(usize::from).sum::<usize>() % tones.len()];
+    let stand_in = move || {
+        div()
+            .size(size)
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(size * 0.28)
+            .bg(tile)
+            .text_color(ink)
+            .text_size(size * 0.5)
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(letter.clone())
+            .into_any_element()
+    };
+    img(move |window: &mut Window, cx: &mut App| {
+        let pixels = (f32::from(size) * window.scale_factor()).round() as u32;
+        let logo = window.use_asset::<Logos>(&(source.clone(), pixels), cx)?;
+        Some(logo.ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound).into()))
+    })
+    .size(size)
+    .flex_none()
+    .with_loading(stand_in.clone())
+    .with_fallback(stand_in)
 }
 
 /* --------------------------------------------------------------- plain row */

@@ -12,6 +12,7 @@
 
 use std::collections::HashSet;
 
+use cyron_core::app_logo::LogoSource;
 use cyron_core::apps::InstalledApp;
 use cyron_core::commands;
 use cyron_core::leftover_cleanup::CleanupOutcome;
@@ -30,6 +31,7 @@ use gpui_kit::{
     IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window,
 };
 
+use crate::components::app_logo;
 use crate::apps_model::{self as model, Outcome, Removal};
 use crate::runtime::{self, core};
 use crate::safety::{SafetyLevel, REVIEW_REASSURANCE};
@@ -1041,6 +1043,7 @@ impl Render for UninstallFlow {
                     .flex()
                     .items_center()
                     .gap_3()
+                    .child(app_logo(LogoSource::app(&self.app), &self.app.name, metrics::TILE, cx))
                     .when_some(mark, |this, (icon, tone)| {
                         this.child(Icon::new(icon).text_color(p.tone(tone).0))
                     })
